@@ -7,6 +7,8 @@
 A small language that is simpler than Python, with an AI model inside its compiler.<br>
 One script becomes a web app, a website, a Helm chart or a terminal app.
 
+[![Same program everywhere](https://github.com/master3716/VPP/actions/workflows/same.yml/badge.svg)](https://github.com/master3716/VPP/actions/workflows/same.yml)
+
 [Quick start](#quick-start) · [What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [Docs](docs/docs.vpp) · [Spec](SPEC.md)
 
 </div>
@@ -102,6 +104,8 @@ What we saw with real AI subagents on a new app:
 | 4 agents with no lockfile | 3 different programs. They split on 3 of 15 look and color values, and on whether "today" means the database's date or UTC |
 
 So keep the lockfile in git. It is what makes the guarantee hold.
+
+Every push also [compiles all five scripts](.github/workflows/same.yml) on Linux, Windows and Mac, and fails unless the generated code is the same on all of them.
 
 ## No mystery code
 
