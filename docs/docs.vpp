@@ -392,7 +392,8 @@ with web-ui:
                     text("Press the play button above a script to run it. Press F1 and type V++ to see all commands.")
                 tab("Neovim"):
                     code("vpp editor nvim").lang(shell)
-                    text("Tested with Neovim 0.13. The plugin lands in Neovim's own package folder, so you need no plugin manager.")
+                    text("Tested with Neovim 0.13, with and without LazyVim. You need no plugin manager.")
+                    text("**LazyVim:** the same command also adds `lua/plugins/vpp.lua` to your Neovim settings, because LazyVim only loads plugins that are listed. Suggestions come in LazyVim's own menu, its keys such as `gd` and `<leader>ca` work, and `.vpp` files get a purple V icon. After updating V++, run the command again.")
                     text("`:VppRun`, `:VppBuild`, `:VppCheck`, `:VppExplain` and `:VppReview` work on the open script, or on its whole project.")
                 tab("Another editor"):
                     text("Any editor with language server support works. Tell it to run this for `.vpp` files:")
@@ -409,7 +410,7 @@ with web-ui:
                 line("Outline and formatting", "Lists what is in the script, and tidies tabs and spaces")
             text("A quiet note marks code that the AI has not written yet, or that agents still have to approve.")
         section("If nothing happens"):
-            list("Run `vpp --version` in a new terminal. If that fails, V++ is not on your PATH, so [install it](/start) again.", "In VS Code, set `vpp.command`, for example to `[\"python\", \"-m\", \"vpp\"]`.", "In Neovim, set `vim.g.vpp_command` to the same kind of list, before you open a script.")
+            list("Run `vpp --version` in a new terminal. If that fails, V++ is not on your PATH, so [install it](/start) again.", "In LazyVim, run `vpp editor nvim` again with the newest V++, and check that `lua/plugins/vpp.lua` exists.", "In VS Code, set `vpp.command`, for example to `[\"python\", \"-m\", \"vpp\"]`.", "In Neovim, set `vim.g.vpp_command` to the same kind of list, before you open a script.")
 
     page("Fix a problem", "/problems").group("Guides"):
         hero("Fix a problem", "Messages you may see, and what to do.")

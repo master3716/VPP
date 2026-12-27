@@ -11,6 +11,17 @@ local function command()
   return type(c) == "table" and vim.deepcopy(c) or { c }
 end
 
+-- blink.cmp (LazyVim has it) and nvim-cmp show the suggestions themselves. A second menu would get in their way.
+local function other_menu()
+  local ok, lazy = pcall(require, "lazy.core.config")
+  for name, file in pairs({ ["blink.cmp"] = "lua/blink/cmp/init.lua", ["nvim-cmp"] = "lua/cmp/init.lua" }) do
+    if (ok and lazy.plugins[name]) or #vim.api.nvim_get_runtime_file(file, false) > 0 then
+      return true
+    end
+  end
+  return false
+end
+
 function M.start()
   local cmd = command()
   if vim.fn.executable(cmd[1]) == 0 then
@@ -23,7 +34,7 @@ function M.start()
     cmd = vim.list_extend(cmd, { "lsp" }),
     root_dir = file ~= "" and vim.fs.dirname(file) or vim.fn.getcwd(),
     on_attach = function(client, buffer)
-      if M.config.completion and vim.lsp.completion then -- Neovim 0.11 and newer
+      if M.config.completion and vim.lsp.completion and not other_menu() then -- Neovim 0.11 and newer
         vim.lsp.completion.enable(true, client.id, buffer, { autotrigger = true })
       end
     end,

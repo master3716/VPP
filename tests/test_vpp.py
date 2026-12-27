@@ -12,9 +12,10 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 from vpp import agents, agree, colors, compiler, keywords, library, pick, race, resolve, review
-from vpp import project
+from vpp import editor, project
 from vpp.parser import VppError
 
 ROOT = Path(__file__).parent.parent
@@ -166,6 +167,31 @@ class Projects(Base):
             self.assertEqual(Path(project.find("../web.vpp")).name, "main.vpp")
         Path("other.vpp").write_text("# not part of it")
         self.assertEqual(project.find("other.vpp"), "other.vpp")
+
+
+class Neovim(Base):
+    def install(self):
+        env = {"XDG_CONFIG_HOME": str(self.dir / "config"), "XDG_DATA_HOME": str(self.dir / "data"), "NVIM_APPNAME": "nv"}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()) as out:
+            editor.install("nvim")
+        return out.getvalue()
+
+    def test_plain_neovim_gets_no_lazy_file(self):
+        self.assertNotIn("lazy.nvim", self.install())
+        self.assertFalse((self.dir / "config").exists())
+
+    def test_lazyvim_gets_a_file_that_is_never_written_over(self):
+        data = self.dir / "data" / ("nv-data" if os.name == "nt" else "nv")
+        plugins = self.dir / "config" / "nv" / "lua" / "plugins"
+        (data / "lazy" / "lazy.nvim").mkdir(parents=True)
+        self.assertIn("Add this to your list", self.install())
+        plugins.mkdir(parents=True)
+        self.install()
+        self.assertIn("site/pack/vpp/start/vpp", (plugins / "vpp.lua").read_text())
+        self.assertTrue((data / "site/pack/vpp/start/vpp/lua/vpp/init.lua").exists())
+        (plugins / "vpp.lua").write_text("mine")
+        self.install()
+        self.assertEqual((plugins / "vpp.lua").read_text(), "mine")
 
 
 class Icons(Base):
