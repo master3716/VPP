@@ -48,7 +48,7 @@ You write `Task` once. The database, the Rust server and the React pages all fol
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/terminal.png" alt="A to-do app in the terminal"><br><sub>A terminal app from <a href="examples/todo-tui.vpp">29 lines</a></sub></td>
+<td width="50%"><img src="docs/images/terminal.png" alt="A to-do app in the terminal"><br><sub>A terminal app from <a href="examples/todo-tui.vpp">25 lines</a></sub></td>
 <td width="50%"><img src="docs/images/tasks.png" alt="A table of tasks with a pixel-style button and a chart"><br><sub>The arcade button is <code>.style("90s arcade")</code></sub></td>
 </tr>
 </table>
