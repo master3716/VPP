@@ -140,29 +140,26 @@ def check(req, value):
     return bad
 
 
-def ask_claude(req, model, problems=None):
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        raise VppError(
-            f"{req.word!r} needs the AI, and no API key is set", req.loc,
-            "set ANTHROPIC_API_KEY, or let an agent answer with 'vpp ask' and 'vpp answer'")
-    prompt = req.prompt
-    if problems:
-        prompt += "\n\nYour last answer was rejected:\n- " + "\n- ".join(problems)
-    body = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
-            "output_config": {"format": {"type": "json_schema", "schema": req.schema}}}
+def call_claude(path, key, body=None):
     base = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
-    r = urllib.request.Request(base + "/v1/messages", json.dumps(body).encode(), {
+    r = urllib.request.Request(base + path, json.dumps(body).encode() if body else None, {
         "content-type": "application/json", "x-api-key": key, "anthropic-version": "2026-10-21"})
     try:
         with urllib.request.urlopen(r, timeout=600) as f:
-            res = json.load(f)
+            return json.load(f)
     except urllib.error.HTTPError as e:
-        raise VppError(f"the Claude API answered {e.code}: {e.read().decode(errors='replace')[:400]}", req.loc)
+        raise VppError(f"the Claude API answered {e.code}: {e.read().decode(errors='replace')[:400]}",
+                       hint="run 'vpp compiler login' to use another key" if e.code == 401 else None)
     except (urllib.error.URLError, TimeoutError) as e:
-        raise VppError(f"could not reach the Claude API: {getattr(e, 'reason', e)}", req.loc)
+        raise VppError(f"could not reach the Claude API: {getattr(e, 'reason', e)}")
+
+
+def ask_claude(prompt, schema, model, key):
+    res = call_claude("/v1/messages", key, {
+        "model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
+        "output_config": {"format": {"type": "json_schema", "schema": schema}}})
     if res.get("stop_reason") != "end_turn":
-        raise VppError(f"the AI stopped early ({res.get('stop_reason')})", req.loc)
+        raise VppError(f"the AI stopped early ({res.get('stop_reason')})")
     texts = [b["text"] for b in res["content"] if b.get("type") == "text"]
     try:
         return json.loads(texts[-1])
@@ -215,9 +212,8 @@ class Lock:
             self.path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def resolve(reqs, lock, model, pending_ok=False, ask=None):
-    """Fill in every request. Returns (values, still pending). ask replaces the Claude API."""
-    ask = ask or ask_claude
+def resolve(reqs, lock, ask=None, pending_ok=False):
+    """Fill in every request. Returns (values, still pending). ask is an agents.Asker."""
     values, pending = {}, []
     for r in reqs:
         if r.id in values:
@@ -231,16 +227,19 @@ def resolve(reqs, lock, model, pending_ok=False, ask=None):
                 if r.id not in [p.id for p in pending]:
                     pending.append(r)
                 continue
+            elif ask is None:
+                raise VppError(f"{r.word!r} needs the AI, and no agent is set", r.loc,
+                               "choose one with 'vpp compiler agent', or let an agent answer with 'vpp ask' and 'vpp answer'")
             else:
                 problems = None
                 for _ in range(RETRIES):
-                    ans = ask(r, model, problems)
+                    ans = ask(r, problems)
                     problems = check(r, ans)
                     if not problems:
                         break
                 else:
                     raise VppError(f"the AI's answers for {r.word!r} failed the checks: {'; '.join(problems)}", r.loc)
-                v = lock.put(r, ans, model)
+                v = lock.put(r, ans, ask.label)
                 lock.save()
         values[r.id] = v
     return values, pending

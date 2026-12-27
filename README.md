@@ -92,7 +92,7 @@ Add `--fresh` to see how AI agents answer *without* your lockfile. It lists each
 | Agents | How |
 | --- | --- |
 | Separate processes, free and fast | `vpp agree app.vpp` |
-| The Claude API | `vpp agree app.vpp --fresh` |
+| The agent you chose | `vpp agree app.vpp --fresh` |
 | Real subagents in a coding agent such as Claude Code | Say "Follow [agents/agree.md](agents/agree.md) for app.vpp" |
 | Any command line agent | `vpp agree app.vpp --fresh --with "my-agent --print"` |
 
@@ -166,10 +166,23 @@ vpp run notes.vpp    # builds it and starts it on http://localhost:8080
 
 The first build takes a few minutes. `vpp run` uses Docker to start the database. If you have your own PostgreSQL, set `DATABASE_URL` and you don't need Docker.
 
-The starter app needs no API key, because it only uses built-in words. To use your own words, choose one:
+## Choose your agent
 
-- **With the Claude API:** set `ANTHROPIC_API_KEY`, then build.
-- **With a coding agent:** `vpp ask app.vpp` prints the questions and `vpp answer app.vpp answers.json` checks and locks the answers. Then have it follow [agents/review.md](agents/review.md).
+The starter app uses only built-in words, so it needs no AI. For your own words, pick the agent that does the AI's part:
+
+```console
+$ vpp compiler agent
+Which agent should compile your scripts?
+  Search: _
+> claude      Claude Code
+  codex       Codex
+  pi          Pi
+  opencode    OpenCode
+  gemini      Gemini CLI
+  claude-api  Claude API
+```
+
+It helps you sign in, lets you pick a model, and checks that it works before saving. `vpp compiler model` changes the model later. Any other command line agent works too: `vpp compiler agent custom --command "my-agent --print"`.
 
 ## Examples
 

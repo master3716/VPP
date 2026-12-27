@@ -7,7 +7,6 @@ An approval is a seal in the lockfile. It covers one sentence and one exact piec
 """
 import hashlib
 import json
-import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -130,24 +129,24 @@ def judge(app, votes):
     return messages
 
 
-def answer(req, model, command):
+def answer(req, ask):
     problems = None
     for _ in range(resolve.RETRIES):
-        a = agree.ask_command(command, req, problems) if command else resolve.ask_claude(req, model, problems)
+        a = ask(req, problems)
         problems = resolve.check(req, a)
         if not problems:
             return a
     raise VppError(f"a reviewer's answers failed the checks: {'; '.join(problems)}", req.loc)
 
 
-def review(app, model, command=None):
+def review(app, ask):
     """Asks REVIEWERS separate conversations about each piece of code."""
     todo = unsealed(app)
     if not todo:
         return []
     jobs = [question(r, v) for r, v in todo for _ in range(REVIEWERS)]
     with ThreadPoolExecutor(6) as pool:
-        got = list(pool.map(lambda q: answer(q, model, command), jobs))
+        got = list(pool.map(lambda q: answer(q, ask), jobs))
     votes = {}
     for q, a in zip(jobs, got):
         votes.setdefault(q.word, []).append(a)
@@ -196,28 +195,27 @@ def check(app, folder):
     return judge(app, votes)
 
 
-def gate(src, model, command=None, agents=AGENTS, show=print):
+def gate(src, ask=None, agents=AGENTS, show=print):
     """Raises Refused unless the script may ship. Returns the app and what to write in the pass."""
     if agents < AGENTS:
         raise VppError(f"shipping needs at least {AGENTS} agents")
-    ask = (lambda req, _model, problems: agree.ask_command(command, req, problems)) if command else None
-    app = compiler.load(src, model, ask=ask)
+    app = compiler.load(src, ask)
     app.lock.save()
     for last in (False, True):  # code that is thrown away gets one more try
         if not unsealed(app):
             break
-        if not command and not os.environ.get("ANTHROPIC_API_KEY"):
+        if ask is None:
             raise Refused([fail("V001", r.loc, app, [f"{REVIEWERS} agents must approve it before it can ship"],
-                                "set ANTHROPIC_API_KEY, or have your own agents do it with 'vpp review --prepare'") for r, v in unsealed(app)])
+                                "choose an agent with 'vpp compiler agent', or start your own with 'vpp review --prepare'") for r, v in unsealed(app)])
         show(f"{REVIEWERS} agents review {len(unsealed(app))} piece(s) of AI-written code…")
-        messages = review(app, model, command)
+        messages = review(app, ask)
         if messages and (last or not all("[V002]" in m for m in messages)):
             raise Refused(messages)
         if messages:
             show("Agents found a mistake. Asking for new code…")
-            app = compiler.load(src, model, ask=ask)
+            app = compiler.load(src, ask)
             app.lock.save()
-    r = agree.locked(src, agents, model)
+    r = agree.locked(src, agents)
     if r["bad"] or r["differ"]:
         notes = r["bad"] + [f"{p}: {len(k)} versions" for p, k in r["differ"].items()]
         raise Refused([fail("V004", None, app, notes, "this is a bug in V++ or in this computer's setup. Please report it")])

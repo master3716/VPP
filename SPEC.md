@@ -13,7 +13,7 @@ V++ is a declarative programming language that is simpler to write than Python, 
 
 It aims to be for vibecoding what C was for assembly: the user works at a higher level and does not need to read what the compiler generates.
 
-The compiler uses an existing model, such as Claude Opus 5.6. Training a new model is out of scope.
+The compiler uses an existing model, such as Claude Opus 5.6. Training a new model is out of scope. The user picks the agent and model with `vpp compiler agent`.
 
 ## 2. The guarantee (Core)
 

@@ -79,12 +79,10 @@ with web-ui:
                         cd build/notes
                         docker compose up --build
                     """).lang(shell)
-        section("Do I need an API key?"):
-            text("Only for words the language does not know. The starter script uses built-in names, so it builds without one.")
-            static-table("You want to", "Do this"):
-                line("Use only built-in words", "Nothing")
-                line("Let the Claude API answer", "Set `ANTHROPIC_API_KEY` before you build")
-                line("Let a coding agent answer", "[Use vpp ask and vpp answer](/agents)")
+        section("Choose your agent"):
+            text("The starter script uses built-in names, so it needs no AI. For your own words, choose the agent that does the AI's part:")
+            code("vpp compiler agent").lang(shell)
+            text("Pick an agent you already use, sign in, and pick a model. [More about agents](/agents)")
 
     page("Tutorial", "/tutorial").group("Start"):
         hero("Build a task app", "Six steps, from an empty file to something you can deploy. Each step adds to the same file, `tasks.vpp`.")
@@ -214,6 +212,7 @@ with web-ui:
                 vpp build app.vpp      # make it ready to ship
                 vpp review app.vpp     # have agents review the AI's code
                 vpp explain app.vpp    # what did it decide for me?
+                vpp compiler agent     # choose the agent and model
             """).lang(shell)
 
     page("Examples", "/examples").group("Guides"):
@@ -323,14 +322,16 @@ with web-ui:
                 line("would let people edit accounts", "Use `login(User)` for accounts, not `crud(User)`.")
         section("While you build"):
             static-table("Message", "What to do"):
-                line("needs the AI, and no API key is set", "Use a [built-in name](/shared#built-in-styles), set `ANTHROPIC_API_KEY`, or [let an agent answer](/agents).")
+                line("needs the AI, and no agent is set", "Run `vpp compiler agent`, or use a [built-in name](/shared#built-in-styles).")
+                line("is not signed in", "Run `vpp compiler login`.")
+                line("answered, but not the way the compiler needs", "The model is too small for this work. Pick another with `vpp compiler model`.")
                 line("cargo is not installed", "Install [Rust](https://rustup.rs), then open a new terminal.")
                 line("npm is not installed", "Install [Node.js](https://nodejs.org), then open a new terminal.")
                 line("the generated Rust did not compile", "The message names your script line. If it has `.does()`, delete its entry in the lockfile and build again.")
                 line("already holds other files", "Choose an empty folder with `--out`.")
         section("When the gate says no"):
             static-table("Error", "What it means", "What to do"):
-                line("V001", "Code from the AI has not been reviewed", "Run `vpp review`, with an API key or [your own agents](/gate#choose-the-reviewers)")
+                line("V001", "Code from the AI has not been reviewed", "Run `vpp compiler agent` and build again, or [use your own reviewers](/gate#choose-the-reviewers)")
                 line("V002", "Agents found a mistake in the code", "Build again. The bad code is already thrown away")
                 line("V003", "Your sentence can mean more than one thing", "Reword it. The message shows both readings")
                 line("V004", "Agents got different programs", "This is a bug in V++ or your setup. Please report it")
@@ -366,7 +367,7 @@ with web-ui:
             static-table("Check", "Who does it", "How often"):
                 line("Every piece of code the AI wrote is correct, and its sentence is clear", "3 agents, who must all agree", "Once, until the sentence or the code changes")
                 line("The script gives the same program every time", "4 separate compiles, compared byte for byte", "Every build")
-            text("Scripts without `.does()` or `widget()` have no AI-written code, so only the second check runs. It takes seconds and needs no API key.")
+            text("Scripts without `.does()` or `widget()` have no AI-written code, so only the second check runs. It takes seconds and needs no AI.")
         section("When it says no"):
             code("""
                 error[V003]: this sentence can mean more than one thing
@@ -382,14 +383,11 @@ with web-ui:
             text("`delete tasks that are done and were made more than 30 days ago` passes. [All error codes](/problems#when-the-gate-says-no)")
         section("Choose the reviewers"):
             tabs:
-                tab("Claude API"):
-                    text("Each reviewer is its own conversation. With a key set, `vpp build` asks for reviews by itself. If they find a mistake, it gets new code and has that reviewed too.")
-                    code("""
-                        export ANTHROPIC_API_KEY=...
-                        vpp build app.vpp
-                    """).lang(shell)
+                tab("Your agent"):
+                    text("The [agent you chose](/agents) is asked three times, each in a new conversation. `vpp build` does this by itself. If the reviewers find a mistake, it gets new code and has that reviewed too.")
+                    code("vpp build app.vpp").lang(shell)
                 tab("Subagents"):
-                    text("Open the V++ folder in a coding agent that can start subagents, such as Claude Code, and say this. No API key is needed.")
+                    text("Open the V++ folder in a coding agent that can start subagents, such as Claude Code, and say this.")
                     code("Follow agents/review.md for app.vpp")
                 tab("By hand"):
                     code("""
@@ -402,10 +400,44 @@ with web-ui:
         section("What it cannot promise"):
             note("Reviewers read the code. They do not run it, and all of them can miss the same bug. The gate also trusts the lockfile, so review changes to it as you would any code.").kind(warning)
 
-    page("Agents as the compiler", "/agents").group("How it works"):
-        hero("Agents as the compiler", "A coding agent can answer the compiler's questions, so no API key is needed.")
-        section("How"):
-            steps("The agent runs `vpp ask app.vpp`, which prints the open questions as JSON.", "It writes its answers to a file, as one object that maps each `id` to its answer.", "It runs `vpp answer app.vpp answers.json`. Bad answers are refused with a reason, and nothing is saved until all of them pass.")
+    page("Choose your agent", "/agents").group("How it works"):
+        hero("Choose your agent", "V++ works with the coding agent you already have. It writes the open words and reviews the code.")
+        section("Set it up"):
+            code("vpp compiler agent").lang(shell)
+            steps("**Pick an agent** from the list. Type to search, and press Enter to choose.", "**Sign in**, if you have not yet. The agent's own sign-in opens.", "**Pick a model** from the ones your agent offers.", "V++ asks it a test question. Your choice is saved only if that works.")
+            text("The choice counts for all your scripts. The lockfile notes which agent and model gave each answer.")
+        section("Agents"):
+            static-table("Name", "Agent", "Signs in with"):
+                line("`claude`", "Claude Code", "Your Claude account")
+                line("`codex`", "Codex", "Your ChatGPT account or an API key")
+                line("`pi`", "Pi", "The provider you pick, such as Anthropic, OpenAI or GitHub Copilot")
+                line("`opencode`", "OpenCode", "The provider you pick")
+                line("`gemini`", "Gemini CLI", "Your Google account or an API key")
+                line("`claude-api`", "The Claude API, with nothing to install", "An API key")
+                line("`custom`", "Any command that reads a question and prints an answer", "Whatever it uses")
+        section("Commands"):
+            code("""
+                vpp compiler                    # what is set now?
+                vpp compiler agent pi           # use another agent
+                vpp compiler model              # pick another model
+                vpp compiler login              # sign in again
+                vpp compiler logout
+                vpp compiler test               # does it work?
+            """).lang(shell)
+            text("In a script or a build system, name everything so that no list opens:")
+            code("""
+                vpp compiler agent claude --model claude-opus-5-6
+                vpp compiler agent custom --command "my-agent --print"
+            """).lang(shell)
+            text("Without a choice, V++ uses the Claude API if `ANTHROPIC_API_KEY` is set. `--model` and `--with` change the agent for one command only.")
+        section("What the agent can see"):
+            list("One question at a time, in a new conversation.", "An empty folder, not your project.", "No tools in Claude Code and Pi. Codex, OpenCode and Gemini CLI run in their read-only modes.")
+            text("Sign-ins stay with the agent. A key for `claude-api` is kept in a file that only you can read.")
+        section("Changing the model"):
+            text("Words that are already locked stay as they are, whichever model you pick. To ask the new one again, delete the word's entry in the lockfile.")
+        section("Let an agent answer by hand"):
+            text("A coding agent that is already working in your project can answer too:")
+            steps("It runs `vpp ask app.vpp`, which prints the open questions as JSON.", "It writes its answers to a file, as one object that maps each `id` to its answer.", "It runs `vpp answer app.vpp answers.json`. Bad answers are refused with a reason, and nothing is saved until all of them pass.")
         section("Agree on one lockfile"):
             text("Let one agent answer. Have three others [approve the code](/gate), then commit the lockfile. Every agent after that compiles the same program.")
 
@@ -434,14 +466,11 @@ with web-ui:
                 tab("Quick"):
                     text("Compiling with a lockfile needs no AI, so each agent is a separate process. This is free and takes seconds.")
                     code("vpp agree app.vpp --agents 8").lang(shell)
-                tab("Claude API"):
-                    text("Each agent answers every open word in its own conversation.")
-                    code("""
-                        export ANTHROPIC_API_KEY=...
-                        vpp agree app.vpp --fresh
-                    """).lang(shell)
+                tab("Your agent"):
+                    text("The [agent you chose](/agents) answers every open word again for each test agent, always in a new conversation.")
+                    code("vpp agree app.vpp --fresh").lang(shell)
                 tab("Subagents"):
-                    text("Open the V++ folder in a coding agent that can start subagents, such as Claude Code, and say this. No API key is needed.")
+                    text("Open the V++ folder in a coding agent that can start subagents, such as Claude Code, and say this.")
                     code("Follow agents/agree.md for app.vpp, with 4 agents")
                 tab("Any other agent"):
                     text("Name a command that reads a question and prints an answer:")
@@ -495,6 +524,7 @@ with web-ui:
             line("`vpp agree`", "Has many agents compile the script and compares their programs.")
             line("`vpp explain`", "Lists every decision made for you.")
             line("`vpp trace`", "Goes from generated code to the script line, or back.")
+            line("`vpp compiler`", "Shows or changes the agent and model that do the AI's part.")
             line("`vpp ask`", "Prints the open questions, for an agent.")
             line("`vpp answer`", "Checks and locks an agent's answers.")
             line("`vpp keywords`", "Lists the language in your terminal.")

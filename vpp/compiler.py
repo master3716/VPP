@@ -17,11 +17,11 @@ def lock_path(src):
     return Path(str(src) + ".lock")
 
 
-def load(src, model=resolve.DEFAULT_MODEL, pending_ok=False, ask=None):
+def load(src, ask=None, pending_ok=False):
     src = Path(src)
     app = App(parse_file(src))
     lock = resolve.Lock(lock_path(src))
-    app.values, app.pending = resolve.resolve(app.requests, lock, model, pending_ok, ask)
+    app.values, app.pending = resolve.resolve(app.requests, lock, ask, pending_ok)
     app.lock = lock
     return app
 

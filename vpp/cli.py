@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agree, compiler, keywords, resolve, review, run
+from . import __version__, agents, agree, compiler, keywords, resolve, review, run
 from .parser import VppError
 
 STARTER = '''app("My app")
@@ -40,6 +40,10 @@ def folder_for(a):
     return Path(a.out) if a.out else Path(a.file).resolve().parent / "build" / Path(a.file).stem
 
 
+def ask(a):
+    return agents.current(getattr(a, "agent_command", None), a.model)
+
+
 def say_open(app):
     for r in app.pending:
         print(f"  {r.loc}  {r.kind} {r.word!r}")
@@ -54,7 +58,7 @@ def cmd_new(a):
 
 
 def cmd_check(a):
-    app = compiler.load(a.file, a.model, pending_ok=True)
+    app = compiler.load(a.file, pending_ok=True)
     if app.pending:
         print(f"{a.file} is well formed. {len(app.pending)} open word(s) still need the AI:")
         say_open(app)
@@ -64,13 +68,13 @@ def cmd_check(a):
 
 
 def cmd_ask(a):
-    app = compiler.load(a.file, a.model, pending_ok=True)
+    app = compiler.load(a.file, pending_ok=True)
     app.lock.save()
     print(json.dumps([r.as_dict() for r in app.pending], indent=2, ensure_ascii=False))
 
 
 def cmd_answer(a):
-    app = compiler.load(a.file, a.model, pending_ok=True)
+    app = compiler.load(a.file, pending_ok=True)
     raw = sys.stdin.read() if a.answers == "-" else Path(a.answers).read_text(encoding="utf-8")
     try:
         answers = json.loads(raw)
@@ -93,7 +97,7 @@ def cmd_answer(a):
 
 
 def compiled(a):
-    app = compiler.load(a.file, a.model)
+    app = compiler.load(a.file, ask(a))
     out = compiler.generate(app)
     compiler.write(out, folder_for(a))
     app.lock.save()
@@ -110,7 +114,7 @@ def cmd_run(a):
 
 
 def cmd_build(a):
-    app, passed = review.gate(a.file, a.model, a.agent_command, a.agents)
+    app, passed = review.gate(a.file, ask(a), a.agents)
     compiler.write(app.out, folder_for(a))
     app.lock.save()
     for what, where in compiler.build(app, folder_for(a)):
@@ -121,12 +125,12 @@ def cmd_build(a):
 
 
 def cmd_gate(a):
-    review.gate(a.file, a.model, a.agent_command, a.agents)
+    review.gate(a.file, ask(a), a.agents)
     print("This program may ship.")
 
 
 def cmd_review(a):
-    app = compiler.load(a.file, a.model)
+    app = compiler.load(a.file, ask(a))
     if a.prepare:
         folders = review.prepare(app, a.prepare)
         if not folders:
@@ -141,7 +145,10 @@ def cmd_review(a):
     if a.check:
         messages = review.check(app, a.check)
     else:
-        messages = review.review(app, a.model, a.agent_command)
+        who = ask(a)
+        if review.unsealed(app) and not who:
+            raise VppError("reviewing needs an agent", hint="choose one with 'vpp compiler agent', or start your own with --prepare")
+        messages = review.review(app, who)
     if messages:
         raise review.Refused(messages)
     print(f"All {len(review.written(app))} piece(s) of AI-written code are approved.")
@@ -150,7 +157,7 @@ def cmd_review(a):
 def cmd_verify(a):
     prints = set()
     for _ in range(a.times):
-        app = compiler.load(a.file, a.model)
+        app = compiler.load(a.file, ask(a))
         prints.add(compiler.digest(compiler.generate(app)))
     if len(prints) > 1:
         raise VppError(f"{a.times} compiles gave {len(prints)} different programs")
@@ -164,7 +171,7 @@ def cmd_agree(a):
 
 
 def cmd_explain(a):
-    app = compiler.load(a.file, a.model)
+    app = compiler.load(a.file, ask(a))
     compiler.generate(app)
     print("What the compiler decided for you:\n")
     for loc, text in sorted(app.out.decisions, key=lambda d: (d[0].file, d[0].line)):
@@ -183,7 +190,7 @@ def cmd_trace(a):
     m = re.fullmatch(r"(.+):(\d+)", a.where.replace("\\", "/"))
     if not m:
         raise VppError("write a place such as app.vpp:12 or backend/src/api.rs:40")
-    app = compiler.load(a.file, a.model)
+    app = compiler.load(a.file, ask(a))
     out = compiler.generate(app)
     path, line = m[1], int(m[2])
     if path in out.files:
@@ -210,6 +217,10 @@ def script_line(main, loc):
         if p.name == Path(loc.file).name:
             return p.read_text(encoding="utf-8").splitlines()[loc.line - 1].strip()
     return ""
+
+
+def cmd_compiler(a):
+    agents.main(a)
 
 
 def cmd_keywords(a):
@@ -243,7 +254,7 @@ def main(argv=None):
         c = sub.add_parser(name, help=text, description=text)
         if file:
             c.add_argument("file", help="the .vpp script")
-            c.add_argument("--model", default=os.environ.get("VPP_MODEL", resolve.DEFAULT_MODEL), help="the AI model for open words")
+            c.add_argument("--model", default=os.environ.get("VPP_MODEL"), help="use another model this time")
         if out:
             c.add_argument("--out", help="folder for the result (default: build/<name>)")
         c.set_defaults(fn=fn)
@@ -259,7 +270,7 @@ def main(argv=None):
     for x in (c, u, g):
         x.add_argument("-n", "--agents", type=int, default=review.AGENTS, help=f"how many agents compile it (at least {review.AGENTS})")
     for x in (c, u, g, v):
-        x.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the Claude API)")
+        x.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the agent from 'vpp compiler agent')")
     v.add_argument("--prepare", metavar="FOLDER", help="only make the folders, to start your own reviewers in")
     v.add_argument("--check", metavar="FOLDER", help="count the votes of reviewers you started")
     cmd("compile", cmd_compile, "write the generated code only", out=True)
@@ -267,7 +278,7 @@ def main(argv=None):
     c = cmd("agree", cmd_agree, "have many agents compile the script, and check that they all get the same program")
     c.add_argument("-n", "--agents", type=int, default=4, help="how many agents (default: 4)")
     c.add_argument("--fresh", action="store_true", help="agents answer open words themselves, without the lockfile")
-    c.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the Claude API)")
+    c.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the agent from 'vpp compiler agent')")
     c.add_argument("--build", action="store_true", help="also run the real compilers, and compare the finished web pages")
     c.add_argument("--run", metavar="COMMAND", help="a test to run in every result's folder")
     c.add_argument("--prepare", metavar="FOLDER", help="only make the folders, to start your own agents in")
@@ -278,6 +289,11 @@ def main(argv=None):
     c = cmd("answer", cmd_answer, "check and lock an agent's answers")
     c.add_argument("answers", help="a JSON file, or - to read standard input")
     c.add_argument("--by", default="agent", help="who answered, for the lockfile")
+    c = cmd("compiler", cmd_compiler, "choose the agent and model that do the AI's part", file=False)
+    c.add_argument("action", nargs="?", default="show", choices=["show", "agent", "model", "login", "logout", "test"])
+    c.add_argument("name", nargs="?", help="the agent: " + ", ".join([*agents.AGENTS, "custom"]) + ". For model, the model. For login, the provider")
+    c.add_argument("--model", help="the model, to skip the list")
+    c.add_argument("--command", help="for the custom agent: a command that reads a question and prints an answer")
     cmd("keywords", cmd_keywords, "list the language", file=False)
     a = p.parse_args(argv)
     for s in (sys.stdout, sys.stderr):

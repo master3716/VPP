@@ -1,4 +1,6 @@
 """Run with: python -m unittest discover tests"""
+import contextlib
+import io
 import json
 import os
 import re
@@ -11,7 +13,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from vpp import agree, colors, compiler, keywords, library, resolve, review
+from vpp import agents, agree, colors, compiler, keywords, library, pick, resolve, review
 from vpp.cli import STARTER
 from vpp.parser import VppError
 
@@ -41,6 +43,10 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
+        old = dict(os.environ)  # the tests never see the agent or key of whoever runs them
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        os.environ["VPP_CONFIG"] = str(self.dir / "config")
 
     def script(self, text, name="app.vpp"):
         p = self.dir / name
@@ -103,7 +109,7 @@ class Pictures(Base):
         (self.dir / "images" / "a.svg").write_text(self.SVG, newline="")
         p = self.script('UI.logo("images/a.svg")\n' + WEB + '        image("images/a.svg", "A").size(30)\n')
         first = compiler.digest(compiler.generate(compiler.load(p)))
-        self.assertEqual(review.gate(p, "m", show=lambda *_: None)[1]["fingerprint"], first)
+        self.assertEqual(review.gate(p, show=lambda *_: None)[1]["fingerprint"], first)
         (self.dir / "images" / "a.svg").write_text(self.SVG.replace("\n", "\r\n"), newline="")
         self.assertEqual(first, compiler.digest(compiler.generate(compiler.load(p))))
 
@@ -236,11 +242,11 @@ class Docs(Base):
 
 
 class Agree(Base):
-    def runs(self, agents=3, fresh=False, script=ROOT / "examples" / "tasks.vpp"):
-        return self.dir / "run", agree.prepare(script, self.dir / "run", agents, fresh, "m")
+    def runs(self, count=3, fresh=False, script=ROOT / "examples" / "tasks.vpp"):
+        return self.dir / "run", agree.prepare(script, self.dir / "run", count, fresh)
 
     def done(self, folder, plan, command=None):
-        self.assertEqual([agree.work(folder, plan, a, command, "m") for a in plan["agents"]], [None] * len(plan["agents"]))
+        self.assertEqual([agree.work(folder, plan, a, agents.current(command)) for a in plan["agents"]], [None] * len(plan["agents"]))
         lines = []
         return agree.report(agree.compare(folder), lines.append), "\n".join(lines)
 
@@ -252,7 +258,7 @@ class Agree(Base):
     def test_catches_cheating_and_mistakes(self):
         folder, plan = self.runs(4)
         for a in plan["agents"]:
-            agree.work(folder, plan, a, None, "m")
+            agree.work(folder, plan, a)
         d = [folder / a["folder"] for a in plan["agents"]]
         (d[0] / "tasks.vpp").write_text("# changed")
         (d[1] / "out" / "backend" / "src" / "api.rs").write_text("// mine")
@@ -265,7 +271,7 @@ class Agree(Base):
         fake = self.script(FAKE_AGENT, "fake agent.py")
         script = self.script(WEB + '        text("a").style("bubblegum")\n')
         with self.assertRaises(VppError):
-            agree.prepare(script, self.dir / "no", 2, False, "m")
+            agree.prepare(script, self.dir / "no", 2, False)
         ok, text = self.done(*self.runs(4, True, script), f'"{sys.executable}" "{fake}"')
         self.assertTrue(ok)
         self.assertIn("'bubblegum'", text)
@@ -285,11 +291,6 @@ class Gate(Base):
     TEXT = ("data User: email, password\ndata Task:\n    title: text\n    done: bool\nwith backend:\n    login(User)\n"
             '    crud(Task).owned()\n    route("/api/open").returns(open: int).does("count my tasks that are not done")\n')
 
-    def setUp(self):
-        super().setUp()
-        self.key = os.environ.pop("ANTHROPIC_API_KEY", None)
-        self.addCleanup(lambda: self.key and os.environ.update(ANTHROPIC_API_KEY=self.key))
-
     def written(self, code='Ok(json!({ "open": 1 }))'):
         p = self.script(self.TEXT)
         app = compiler.load(p, pending_ok=True)
@@ -305,7 +306,7 @@ class Gate(Base):
 
     def refused(self, p, code):
         with self.assertRaises(review.Refused) as e:
-            review.gate(p, "m", show=lambda *_: None)
+            review.gate(p, show=lambda *_: None)
         self.assertIn(f"error[{code}]", str(e.exception))
         self.assertIn("app.vpp:8", str(e.exception))
 
@@ -318,7 +319,7 @@ class Gate(Base):
         self.assertIn("V003", self.vote(p, "pass", "pass", "unclear")[0])
         self.refused(p, "V001")
         self.assertEqual(self.vote(p, "pass", "pass", "pass"), [])
-        app, passed = review.gate(p, "m", show=lambda *_: None)
+        app, passed = review.gate(p, show=lambda *_: None)
         self.assertEqual((passed["agents"], passed["reviewed"]), (4, 1))
 
     def test_wrong_code_is_thrown_away(self):
@@ -336,15 +337,15 @@ class Gate(Base):
     def test_bad_code_is_rejected_written_again_and_approved(self):
         fake = self.script(FAKE_TEAM, "team.py")
         p, said = self.script(self.TEXT), []
-        app, passed = review.gate(p, "m", f'"{sys.executable}" "{fake}"', show=said.append)
+        app, passed = review.gate(p, agents.current(f'"{sys.executable}" "{fake}"'), show=said.append)
         self.assertEqual(passed["reviewed"], 1)
         self.assertIn("GOOD", review.written(app)[0][1]["code"])
         self.assertTrue(any("found a mistake" in x for x in said))
-        self.assertEqual(review.gate(p, "m", show=said.append)[1], passed)  # approved once, so nobody is asked again
+        self.assertEqual(review.gate(p, show=said.append)[1], passed)  # approved once, so nobody is asked again
 
     def test_fewer_agents_are_refused(self):
         with self.assertRaises(VppError):
-            review.gate(self.written(), "m", agents=2)
+            review.gate(self.written(), agents=2)
 
     def test_compiling_takes_the_pass_away(self):
         p, out = self.written(), self.dir / "out"
@@ -358,7 +359,7 @@ class Gate(Base):
     def test_everything_in_the_repository_may_ship(self):
         for s in SCRIPTS:
             with self.subTest(s.name):
-                review.gate(s, "m", show=lambda *_: None)
+                review.gate(s, show=lambda *_: None)
 
 
 class Claude(Base):
@@ -383,16 +384,14 @@ class Claude(Base):
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
-        old = {k: os.environ.get(k) for k in ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY")}
         os.environ.update(ANTHROPIC_BASE_URL=f"http://127.0.0.1:{s.server_port}", ANTHROPIC_API_KEY="test")
-        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.update({k: v}) for k, v in old.items()])
         return seen
 
     def test_asks_once_retries_and_locks(self):
         good = library.STYLES["friendly"]
         seen = self.serve([{**good, "radius": 7}, good])
         p = self.script(WEB + '        text("a").style("bubblegum")\n')
-        first = compiler.digest(compiler.generate(compiler.load(p)))
+        first = compiler.digest(compiler.generate(compiler.load(p, agents.current())))
         self.assertEqual(len(seen), 2)
         self.assertIn("rejected", seen[1][1]["messages"][0]["content"])
         self.assertNotIn("temperature", seen[0][1])
@@ -401,8 +400,91 @@ class Claude(Base):
         self.assertEqual(len(seen), 2, "a locked word is never asked again")
 
     def test_no_key_says_what_to_do(self):
-        os.environ.pop("ANTHROPIC_API_KEY", None)
-        self.fails(WEB + '        text("a").style("bubblegum")\n', "vpp ask")
+        self.fails(WEB + '        text("a").style("bubblegum")\n', "vpp compiler agent")
+
+
+FAKE_CLI = """import json, os, sys
+a, home = sys.argv[1:], os.path.dirname(os.path.abspath(__file__))
+flag = os.path.join(home, "signed-in")
+open(os.path.join(home, "calls"), "a").write(json.dumps([a, os.getcwd()]) + chr(10))
+if a[:2] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": os.path.exists(flag)}))
+elif a[:2] == ["auth", "login"]:
+    open(flag, "w").close()
+elif "-p" in a:
+    q = sys.stdin.read()
+    print("Here you go: " + json.dumps({"answer": 42} if "6 times 7" in q else %s))
+else:
+    sys.exit(3)
+""" % json.dumps(library.STYLES["friendly"])
+
+
+class ChoosingAnAgent(Base):
+    def install(self):
+        """A stand-in for the claude command."""
+        d = self.dir / "bin"
+        d.mkdir()
+        (d / "fake.py").write_text(FAKE_CLI)
+        if os.name == "nt":
+            (d / "claude.cmd").write_text(f'@"{sys.executable}" "%~dp0fake.py" %*\n')
+        else:
+            (d / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{d}/fake.py" "$@"\n')
+            (d / "claude").chmod(0o755)
+        os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
+        return d
+
+    def quiet(self, *a, **k):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            agents.setup(*a, **k)
+        return out.getvalue()
+
+    def test_needs_a_sign_in_first(self):
+        self.install()
+        with self.assertRaises(VppError) as e:
+            self.quiet("claude", "claude-opus-5-6")
+        self.assertIn("not signed in", str(e.exception))
+        self.assertIsNone(agents.current())
+
+    def test_choose_then_compile(self):
+        d = self.install()
+        (d / "signed-in").touch()
+        self.assertIn("It works", self.quiet("claude", "claude-opus-5-6"))
+        now = agents.current()
+        self.assertEqual(now.label, "claude/claude-opus-5-6")
+        p = self.script(WEB + '        text("a").style("bubblegum")\n')
+        app = compiler.load(p, now)
+        app.lock.save()
+        self.assertIn('"by": "claude/claude-opus-5-6"', compiler.lock_path(p).read_text())
+        args, folder = json.loads((d / "calls").read_text().splitlines()[-1])
+        self.assertEqual(args[args.index("--tools") + 1], "")  # the agent gets no tools
+        self.assertNotEqual(Path(folder).resolve(), self.dir.resolve())  # and does not see the project
+        self.assertEqual(agents.current(model="other").model, "other")
+
+    def test_a_broken_agent_is_not_saved(self):
+        with self.assertRaises(VppError):
+            self.quiet("custom", command=f'"{sys.executable}" -c "print(1)"')
+        self.assertIsNone(agents.current())
+
+    def test_unknown_and_missing_agents(self):
+        os.environ["PATH"] = str(self.dir)
+        for name, message in (("cluade", "did you mean 'claude'"), ("codex", "npm install")):
+            with self.assertRaises(VppError) as e:
+                self.quiet(name)
+            self.assertIn(message, str(e.exception))
+
+    def test_keys_are_private(self):
+        agents.write("credentials.json", {"claude-api": "secret"}, secret=True)
+        if os.name != "nt":
+            self.assertEqual((agents.config_dir() / "credentials.json").stat().st_mode & 0o777, 0o600)
+        self.assertTrue(agents.AGENTS["claude-api"].signed_in())
+
+    def test_picker(self):
+        options, state = ["openai/gpt", "anthropic/opus", "anthropic/sonnet"], ("", 0, None)
+        for key in [*"anth", "down", "enter"]:
+            state = pick.step(options, state[0], state[1], key)
+        self.assertEqual(state[2], "anthropic/sonnet")
+        self.assertIsNone(pick.step(options, "zzz", 0, "enter")[2])
+        self.assertEqual(pick.step(options, "ab", 1, "back"), ("a", 0, None))
 
 
 if __name__ == "__main__":

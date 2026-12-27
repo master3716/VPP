@@ -18,7 +18,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import compiler, resolve
+from . import agents, compiler, resolve
 from .parser import VppError
 
 PLAN = "agree.json"
@@ -56,14 +56,14 @@ def sources(src):
     return sorted(out)
 
 
-def prepare(src, folder, agents, fresh, model):
+def prepare(src, folder, count, fresh):
     """One folder for each agent, holding the script and a TASK.md that says what to do."""
     src, folder = Path(src), Path(folder)
-    if not 2 <= agents <= 50:
+    if not 2 <= count <= 50:
         raise VppError("use between 2 and 50 agents")
     if folder.exists() and any(folder.iterdir()):
         raise VppError(f"{folder} is not empty")
-    app = compiler.load(src, model, pending_ok=True)
+    app = compiler.load(src, pending_ok=True)
     if app.pending and not fresh:
         words = ", ".join(repr(r.word) for r in app.pending[:3])
         raise VppError(f"{len(app.pending)} open word(s) have no locked answer yet: {words}",
@@ -77,7 +77,7 @@ def prepare(src, folder, agents, fresh, model):
     if not fresh:
         app.lock.save() if not lock.exists() else None
         plan["inputs"][lock.name] = sha_text(lock)
-    for i in range(agents):
+    for i in range(count):
         rel = FOLDERS[i % len(FOLDERS)].format(i + 1)
         d = folder / rel
         for n in plan["inputs"]:
@@ -103,34 +103,16 @@ def task(name, fresh, env):
         f"{i}. {s}" for i, s in enumerate(steps, 1)) + "\n"
 
 
-def parse_answer(text):
-    a, b = text.find("{"), text.rfind("}")
-    try:
-        return json.loads(text[a:b + 1])
-    except ValueError:
-        return None
-
-
-def ask_command(command, req, problems):
-    prompt = req.prompt + "\n\nAnswer with one JSON object and nothing else. It must fit this JSON schema:\n" + json.dumps(req.schema)
-    if problems:
-        prompt += "\n\nYour last answer was rejected:\n- " + "\n- ".join(problems)
-    r = subprocess.run(command, shell=True, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=900)
-    if r.returncode:
-        raise VppError(f"the agent command failed: {(r.stderr or r.stdout).strip()[:300]}")
-    return parse_answer(r.stdout)
-
-
-def work(folder, plan, agent, command, model):
+def work(folder, plan, agent, ask=None):
     """Does what TASK.md says, for one agent. Returns an error message or None."""
     d, name = Path(folder) / agent["folder"], plan["script"]
     try:
         if plan["fresh"]:
-            app = compiler.load(d / name, model, pending_ok=True)
+            app = compiler.load(d / name, pending_ok=True)
             for r in app.pending:  # each question is its own conversation, so no agent sees another's answer
                 problems = None
                 for _ in range(resolve.RETRIES):
-                    ans = ask_command(command, r, problems) if command else resolve.ask_claude(r, model, problems)
+                    ans = ask(r, problems)
                     problems = resolve.check(r, ans)
                     if not problems:
                         break
@@ -248,13 +230,13 @@ def report(r, show=print):
     return True
 
 
-def locked(src, agents, model):
+def locked(src, count):
     """The test that every build must pass: separate compiles with one lockfile."""
     with tempfile.TemporaryDirectory(prefix="vpp-agree-") as t:
         folder = Path(t) / "run"
-        plan = prepare(src, folder, agents, False, model)
-        with ThreadPoolExecutor(min(agents, 8)) as pool:
-            errors = list(pool.map(lambda x: work(folder, plan, x, None, model), plan["agents"]))
+        plan = prepare(src, folder, count, False)
+        with ThreadPoolExecutor(min(count, 8)) as pool:
+            errors = list(pool.map(lambda x: work(folder, plan, x), plan["agents"]))
         r = compare(folder)
         r["bad"] += [f"{a['folder']}: {e}" for a, e in zip(plan["agents"], errors) if e]
         return r
@@ -264,20 +246,21 @@ def main(a):
     if a.check:
         return report(compare(a.check, a.build, a.run))
     if a.prepare:
-        plan = prepare(a.file, a.prepare, a.agents, a.fresh, a.model)
+        plan = prepare(a.file, a.prepare, a.agents, a.fresh)
         print(f"Made {a.agents} folders. Start one agent in each, and tell it to follow TASK.md:\n")
         for x in plan["agents"]:
             print(f"  {Path(a.prepare) / x['folder']}")
         print(f"\nThen run: vpp agree {a.file} --check {a.prepare}")
         return True
-    if a.fresh and not a.agent_command and not os.environ.get("ANTHROPIC_API_KEY"):
+    ask = agents.current(a.agent_command, a.model) if a.fresh else None
+    if a.fresh and not ask:
         raise VppError("--fresh needs agents that can answer",
-                       hint="set ANTHROPIC_API_KEY, name a command with --with, or use --prepare to start your own agents")
+                       hint="choose one with 'vpp compiler agent', or use --prepare to start your own")
     with tempfile.TemporaryDirectory(prefix="vpp-agree-") as t:
         folder = Path(t) / "run"
-        plan = prepare(a.file, folder, a.agents, a.fresh, a.model)
+        plan = prepare(a.file, folder, a.agents, a.fresh)
         with ThreadPoolExecutor(min(a.agents, 8)) as pool:
-            errors = list(pool.map(lambda x: work(folder, plan, x, a.agent_command, a.model), plan["agents"]))
+            errors = list(pool.map(lambda x: work(folder, plan, x, ask), plan["agents"]))
         for x, e in zip(plan["agents"], errors):
             if e:
                 print(f"{x['folder']}: {e}", file=sys.stderr)
