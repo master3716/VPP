@@ -129,7 +129,8 @@ with web-ui:
             code("vpp compiler agent").lang(shell)
             text("Pick an agent you already use, sign in, and pick a model. [More about agents](/agents)")
         section("Update or remove"):
-            text("To update, run the install command again. To remove V++, delete the `.vpp` folder in your home folder.")
+            code("vpp update").lang(shell)
+            text("This gets the newest version, and refreshes the Neovim plugin if you have it. Version 0.2.0 does not have this command yet, so run the install command again there. To remove V++, delete the `.vpp` folder in your home folder.")
 
     page("Tutorial", "/tutorial").group("Start"):
         hero("Build a task app", "Six steps, from an empty file to something you can deploy. Each step adds to the same file, `tasks.vpp`.")
@@ -393,7 +394,7 @@ with web-ui:
                 tab("Neovim"):
                     code("vpp editor nvim").lang(shell)
                     text("Tested with Neovim 0.13, with and without LazyVim. You need no plugin manager.")
-                    text("**LazyVim:** the same command also adds `lua/plugins/vpp.lua` to your Neovim settings, because LazyVim only loads plugins that are listed. Suggestions come in LazyVim's own menu, its keys such as `gd` and `<leader>ca` work, and `.vpp` files get a purple V icon. After updating V++, run the command again.")
+                    text("**LazyVim:** the same command also adds `lua/plugins/vpp.lua` to your Neovim settings, because LazyVim only loads plugins that are listed. Suggestions come in LazyVim's own menu, its keys such as `gd` and `<leader>ca` work, and `.vpp` files get a purple V icon. `vpp update` keeps the plugin up to date.")
                     text("`:VppRun`, `:VppBuild`, `:VppCheck`, `:VppExplain` and `:VppReview` work on the open script, or on its whole project.")
                 tab("Another editor"):
                     text("Any editor with language server support works. Tell it to run this for `.vpp` files:")
@@ -661,6 +662,7 @@ with web-ui:
             line("`vpp explain`", "Lists every decision made for you.")
             line("`vpp trace`", "Goes from generated code to the script line, or back.")
             line("`vpp editor`", "Installs the plugin for VS Code or Neovim.")
+            line("`vpp update`", "Gets the newest version of V++.")
             line("`vpp lsp`", "Runs the language server. Editors start it for you.")
             line("`vpp compiler`", "Shows or changes the agent and model that do the AI's part.")
             line("`vpp ask`", "Prints the open questions, for an agent.")

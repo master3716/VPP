@@ -200,7 +200,7 @@ Windows, in PowerShell:
 irm https://master3716.github.io/VPP/install.ps1 | iex
 ```
 
-This puts one program, `vpp`, on your PATH. It needs no admin rights and no Python. Then, in any folder:
+This puts one program, `vpp`, on your PATH. It needs no admin rights and no Python. `vpp update` gets newer versions later. Then, in any folder:
 
 ```sh
 vpp init my-app    # starts a project with accounts and private notes

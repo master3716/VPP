@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from vpp import agents, agree, colors, compiler, keywords, library, pick, race, resolve, review
-from vpp import editor, project
+from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
 ROOT = Path(__file__).parent.parent
@@ -167,6 +167,20 @@ class Projects(Base):
             self.assertEqual(Path(project.find("../web.vpp")).name, "main.vpp")
         Path("other.vpp").write_text("# not part of it")
         self.assertEqual(project.find("other.vpp"), "other.vpp")
+
+
+class Update(Base):
+    def say(self, newest, *a):
+        with mock.patch.object(update, "newest", lambda: newest), contextlib.redirect_stdout(io.StringIO()) as out:
+            update.main(*a)
+        return out.getvalue()
+
+    def test_what_it_says(self):
+        self.assertIn("newest version", self.say(__version__))
+        self.assertIn("newest version", self.say("0.0.9"))
+        self.assertIn("installed V++ with Python", self.say("99.10.0"))
+        with self.assertRaisesRegex(VppError, "not a version"):
+            self.say("1.0.0", "latest; rm")
 
 
 class Neovim(Base):

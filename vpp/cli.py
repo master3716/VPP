@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agents, agree, compiler, editor, keywords, lsp, project, race, resolve, review, run
+from . import __version__, agents, agree, compiler, editor, keywords, lsp, project, race, resolve, review, run, update
 from .parser import VppError
 
 def folder_for(a):
@@ -283,6 +283,7 @@ def main(argv=None):
     c.add_argument("--command", help="for the custom agent: a command that reads a question and prints an answer")
     cmd("editor", lambda a: editor.install(a.name), "install the plugin for your editor", file=False).add_argument(
         "name", choices=["nvim", "vscode", *editor.CODES[1:]])
+    cmd("update", lambda a: update.main(a.to), "get the newest version of V++", file=False).add_argument("--to", metavar="VERSION", help="get this version instead, such as 0.2.0")
     cmd("lsp", lambda a: lsp.main(), "run the language server, for editors", file=False)
     cmd("keywords", cmd_keywords, "list the language", file=False)
     a = p.parse_args(argv)
