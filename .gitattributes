@@ -2,3 +2,5 @@
 *.png binary
 *.svg text eol=lf
 *.vsix binary
+docs/install.sh text eol=lf
+*.ico binary

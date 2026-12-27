@@ -6,3 +6,5 @@ target/
 node_modules/
 .env
 editors/vscode/dist/
+.build-venv/
+.ruff_cache/

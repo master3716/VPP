@@ -94,6 +94,7 @@ class Program:
     ui: list = field(default_factory=list)  # top-level UI.* rules
     open_files: dict = field(default_factory=dict)
     links: list = field(default_factory=list)  # (Loc, path) of every include
+    files: dict = field(default_factory=dict)  # name in a Loc -> (path, text) of every file
 
 
 TOKEN = re.compile(
@@ -353,6 +354,7 @@ def _parse_into(prog, path, label, seen):
         text = prog.open_files[real] if real in prog.open_files else path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise VppError(f"cannot find {label}")
+    prog.files[label] = (path, text)
     lines = logical_lines(text, label)
     i = 0
     while i < len(lines):

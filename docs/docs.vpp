@@ -56,36 +56,66 @@ with web-ui:
         note("V++ is an early prototype. Read [what does not work yet](/limits) before you use it for something real.").kind(warning)
 
     page("Install and run", "/start").group("Start"):
-        hero("Install and run", "From nothing to a running app with accounts and private notes.")
+        hero("Install and run", "One command to install, one to start a project, one to run it.")
         section("Install"):
-            text("You need three things first:")
-            list("[Python](https://www.python.org) 3.10 or newer", "[Node.js](https://nodejs.org) 22 or newer, for web pages", "[Rust](https://rustup.rs), for servers and terminal apps")
+            tabs:
+                tab("Linux and Mac"):
+                    code("curl -fsSL https://master3716.github.io/VPP/install.sh | sh").lang(shell)
+                tab("Windows"):
+                    text("In PowerShell:")
+                    code("irm https://master3716.github.io/VPP/install.ps1 | iex").lang(shell)
+                tab("With Python"):
+                    text("For systems without a ready-made program, such as Alpine Linux. It needs Python 3.10 or newer.")
+                    code("pip install git+https://github.com/master3716/VPP").lang(shell)
+            text("This puts one program, `vpp`, on your PATH, so it works in every folder. It needs no admin rights and no Python. Open a new terminal, and try it:")
+            code("vpp --version").lang(shell)
+            text("To build apps, V++ also uses:")
+            list("[Node.js](https://nodejs.org) 22 or newer, for web pages", "[Rust](https://rustup.rs), for servers and terminal apps")
+        section("Start a project"):
             code("""
-                git clone https://github.com/master3716/VPP
-                cd VPP
-                pip install .
+                vpp init my-app
+                cd my-app
+                vpp run
             """).lang(shell)
-        section("Make an app"):
+            text("`vpp init` makes a small app with accounts and private notes, ready to change. Without a name, it starts the project in the folder you are in.")
+            code("""
+                my-app/
+                  main.vpp          the start: name, colors, and which files belong to the app
+                  data.vpp          what the app stores
+                  backend.vpp       the server
+                  web.vpp           the pages
+                  images/logo.svg   your logo
+                  README.md
+                  .gitignore
+            """).title("What you get")
+            text("`vpp run` checks the project, builds it and starts it. The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
+            text("Then open `http://localhost:8080`. Press Ctrl+C to stop.")
+        section("Other kinds of projects"):
+            static-table("Command", "What it starts"):
+                line("`vpp init my-app`", "A web app with accounts and a database")
+                line("`vpp init my-site --kind site`", "A website, which needs no server")
+                line("`vpp init my-tool --kind tui`", "A terminal app")
+        section("Projects and single files"):
+            text("Inside a project, commands need no file name. They find `main.vpp`, also from a folder further in. To add a file, make it and add a line such as `include(\"shop.vpp\")` to `main.vpp`.")
+            text("Small things fit in one file, and need no project:")
             code("""
                 vpp new notes.vpp
                 vpp run notes.vpp
             """).lang(shell)
-            text("The first command writes a small script you can change. The second one checks it, builds it and starts it. The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
-            text("Then open `http://localhost:8080`. Press Ctrl+C to stop.")
         section("Run it"):
             text("`vpp run` works for web apps, websites and terminal apps. A web app that stores data needs PostgreSQL, and sometimes RabbitMQ:")
             tabs:
                 tab("With Docker"):
                     text("Start Docker, and `vpp run` starts the database and queue for you. Your data is kept when you stop.")
-                    code("vpp run notes.vpp").lang(shell)
+                    code("vpp run").lang(shell)
                 tab("Your own database"):
                     text("Give the address of a PostgreSQL database that you already run.")
-                    code("DATABASE_URL=postgres://user:password@localhost/notes vpp run notes.vpp").lang(shell)
+                    code("DATABASE_URL=postgres://user:password@localhost/my-app vpp run").lang(shell)
                 tab("Everything in Docker"):
                     text("This also runs the app itself in a container, the way it would run on a server.")
                     code("""
-                        vpp build notes.vpp
-                        cd build/notes
+                        vpp build
+                        cd build/my-app
                         docker compose up --build
                     """).lang(shell)
         section("Set up your editor"):
@@ -98,6 +128,8 @@ with web-ui:
             text("The starter script uses built-in names, so it needs no AI. For your own words, choose the agent that does the AI's part:")
             code("vpp compiler agent").lang(shell)
             text("Pick an agent you already use, sign in, and pick a model. [More about agents](/agents)")
+        section("Update or remove"):
+            text("To update, run the install command again. To remove V++, delete the `.vpp` folder in your home folder.")
 
     page("Tutorial", "/tutorial").group("Start"):
         hero("Build a task app", "Six steps, from an empty file to something you can deploy. Each step adds to the same file, `tasks.vpp`.")
@@ -361,7 +393,7 @@ with web-ui:
                 tab("Neovim"):
                     code("vpp editor nvim").lang(shell)
                     text("Tested with Neovim 0.13. The plugin lands in Neovim's own package folder, so you need no plugin manager.")
-                    text("`:VppRun`, `:VppBuild`, `:VppCheck`, `:VppExplain` and `:VppReview` work on the open script.")
+                    text("`:VppRun`, `:VppBuild`, `:VppCheck`, `:VppExplain` and `:VppReview` work on the open script, or on its whole project.")
                 tab("Another editor"):
                     text("Any editor with language server support works. Tell it to run this for `.vpp` files:")
                     code("vpp lsp").lang(shell)
@@ -373,10 +405,11 @@ with web-ui:
                 line("Completion", "Offers words, your own data and fields, pages, routes, palettes and styles, wherever they fit")
                 line("Hover", "Shows the docs of a word, and what the compiler decided for that line")
                 line("Go to definition", "Jumps to your data, a page, a route or an included file")
+                line("Projects", "Knows which files belong together, so a page can use data from another file")
                 line("Outline and formatting", "Lists what is in the script, and tidies tabs and spaces")
             text("A quiet note marks code that the AI has not written yet, or that agents still have to approve.")
         section("If nothing happens"):
-            list("Run `vpp --version` in a terminal. If that fails, V++ is not on your PATH.", "In VS Code, set `vpp.command`, for example to `[\"python\", \"-m\", \"vpp\"]`.", "In Neovim, set `vim.g.vpp_command` to the same kind of list, before you open a script.")
+            list("Run `vpp --version` in a new terminal. If that fails, V++ is not on your PATH, so [install it](/start) again.", "In VS Code, set `vpp.command`, for example to `[\"python\", \"-m\", \"vpp\"]`.", "In Neovim, set `vim.g.vpp_command` to the same kind of list, before you open a script.")
 
     page("Fix a problem", "/problems").group("Guides"):
         hero("Fix a problem", "Messages you may see, and what to do.")
@@ -393,6 +426,7 @@ with web-ui:
                 line("is not signed in", "Run `vpp compiler login`.")
                 line("answered, but not the way the compiler needs", "The model is too small for this work. Pick another with `vpp compiler model`.")
                 line("the versions give different answers", "Say more exactly what `compute` should do. The message shows an input they disagree on.")
+                line("there is no main.vpp here", "Go to your project's folder, start one with `vpp init`, or name a script.")
                 line("cargo is not installed", "Install [Rust](https://rustup.rs), then open a new terminal.")
                 line("npm is not installed", "Install [Node.js](https://nodejs.org), then open a new terminal.")
                 line("the generated Rust did not compile", "The message names your script line. If it has `.does()`, delete its entry in the lockfile and build again.")
@@ -611,9 +645,10 @@ with web-ui:
             text("Elements on the page carry their script line in `data-vpp`. Inspect one in the browser to see where it came from.")
 
     page("Commands", "/commands").group("How it works"):
-        hero("Commands", "Most of them take a .vpp file. Add --help to any of them to see its options.")
+        hero("Commands", "Inside a project, they work on main.vpp. Anywhere else, add a .vpp file. Add --help to any of them to see its options.")
         static-table("Command", "What it does"):
-            line("`vpp new`", "Writes a small starter script.")
+            line("`vpp init`", "Starts a project in this folder, or in a new one.")
+            line("`vpp new`", "Writes a small starter script, in one file.")
             line("`vpp check`", "Looks for mistakes without building.")
             line("`vpp run`", "Builds the script and starts it, with the database and queue it needs.")
             line("`vpp build`", "Checks that agents agree, then builds everything.")
@@ -630,10 +665,10 @@ with web-ui:
             line("`vpp ask`", "Prints the open questions, for an agent.")
             line("`vpp answer`", "Checks and locks an agent's answers.")
             line("`vpp keywords`", "Lists the language in your terminal.")
-        text("Results go to `build/<name>` next to the script. Choose another folder with `--out`.")
+        text("Results go to `build/<name>` next to the script. The name is the script's, or the folder's for a project. Choose another folder with `--out`.")
 
     page("What does not work yet", "/limits").group("How it works"):
-        hero("What does not work yet", "This is version 0.1. These are the gaps to know about.").picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
+        hero("What does not work yet", "This is version 0.2. These are the gaps to know about.").picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
         list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Choosing the language.** Only `compute` picks its language by racing. Servers and terminal apps are always Rust, and pages are always React.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
 
     page("Meet Vee", "/vee").group("More"):

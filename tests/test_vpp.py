@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from vpp import agents, agree, colors, compiler, keywords, library, pick, race, resolve, review
-from vpp.cli import STARTER
+from vpp import project
 from vpp.parser import VppError
 
 ROOT = Path(__file__).parent.parent
@@ -82,7 +82,7 @@ class Same(Base):
             self.assertEqual(compiler.generate(compiler.load(s)).unjustified(), [])
 
     def test_starter_needs_no_ai(self):
-        app = compiler.load(self.script(STARTER), pending_ok=True)
+        app = compiler.load(self.script(project.single("notes")), pending_ok=True)
         self.assertEqual(app.pending, [])
         self.assertIn("backend/src/main.rs", compiler.generate(app).files)
 
@@ -116,6 +116,56 @@ class Pictures(Base):
     def test_picture_mistakes(self):
         for name, message in (("no.svg", "cannot find"), ("../a.svg", "outside"), ("a.exe", "not a picture")):
             self.fails(WEB + f'        image("{name}", "A")\n', message)
+
+
+class Projects(Base):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir)
+
+    def quiet(self, *a):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            project.init(*a)
+        return out.getvalue()
+
+    def test_every_kind_needs_no_ai_and_compiles(self):
+        for kind in project.KINDS:
+            self.quiet("my-" + kind, kind)
+            app = compiler.load(self.dir / ("my-" + kind) / "main.vpp", pending_ok=True)
+            self.assertEqual(app.pending, [])
+            self.assertEqual(app.prog.name, "My " + kind)
+            compiler.generate(app)
+
+    def test_init_here_leaves_other_files_alone(self):
+        (self.dir / "README.md").write_text("mine")
+        self.quiet(None, "site")
+        self.assertEqual((self.dir / "README.md").read_text(), "mine")
+        with self.assertRaisesRegex(VppError, "already exists"):
+            self.quiet(None, "site")
+
+    def test_init_never_writes_over_a_script(self):
+        (self.dir / "data.vpp").write_text("# mine")
+        with self.assertRaisesRegex(VppError, "data.vpp already exists"):
+            self.quiet(None, "app")
+        self.assertFalse((self.dir / "main.vpp").exists())
+
+    def test_projects_do_not_share_a_build_folder(self):
+        names = [project.build_folder(self.dir / d / "main.vpp").name for d in ("My Shop!", "blog", "\u05e9\u05dc\u05d5\u05dd")]
+        self.assertEqual(names, ["my-shop", "blog", "app"])
+        self.assertEqual(project.build_folder("notes.vpp").name, "notes")
+
+    def test_the_main_script_is_found(self):
+        with self.assertRaisesRegex(VppError, "no main.vpp"):
+            project.find()
+        self.quiet("shop", "app")
+        for where in ("shop", "shop/images"):
+            os.chdir(self.dir / where)
+            self.assertEqual(Path(project.find()).resolve(), (self.dir / "shop" / "main.vpp").resolve())
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(Path(project.find("../web.vpp")).name, "main.vpp")
+        Path("other.vpp").write_text("# not part of it")
+        self.assertEqual(project.find("other.vpp"), "other.vpp")
 
 
 class Icons(Base):

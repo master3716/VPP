@@ -12,6 +12,7 @@ from . import __version__, compiler, keywords, library, resolve, review
 from .app import App, walk
 from .icons import ICONS
 from .parser import Loc, Name, VppError, parse_file
+from .project import includes, main_of
 
 TOP = {
     "app": ('app("$1")', "Names the app."),
@@ -41,29 +42,37 @@ class Doc:
         self.uri, self.text, self.path = uri, text, to_path(uri)
         self.lines = text.replace("\r\n", "\n").split("\n")
         self.prog = self.app = None
+        self.label = self.path.name  # what a Loc calls this file
         self.problems = []  # (line from 1, severity, message, hint)
         self.check(others)
 
     def add(self, e, severity=1):
-        line = e.loc.line if e.loc and e.loc.file == self.path.name else 1
-        where = f"{e.loc}: " if e.loc and e.loc.file != self.path.name else ""
+        line = e.loc.line if e.loc and e.loc.file == self.label else 1
+        where = f"{e.loc}: " if e.loc and e.loc.file != self.label else ""
         if (line, severity, where + e.msg, e.hint) not in self.problems:
             self.problems.append((line, severity, where + e.msg, e.hint))
 
     def check(self, others):
+        texts = {**others, self.path: self.text}
+        main = main_of(self.path, {p.resolve(): t for p, t in texts.items()})
+        if main != self.path:  # one file of a project: check the whole project, and show this file's part
+            here = self.path.resolve()
+            self.label = os.path.relpath(here, main.parent.resolve()).replace(os.sep, "/")
         try:
-            self.prog = parse_file(self.path, {**others, self.path: self.text})
+            self.prog = parse_file(main, texts)
         except VppError as e:
             return self.add(e)
         prog = self.prog
+        self.label = next((n for n, (p, _) in prog.files.items() if p.resolve() == self.path.resolve()), self.label)
         for target, block in [(None, prog.ui)] + [(t, b) for t, (_, b) in prog.targets.items()]:
             for s in block:
-                self.check_line(s, target)
+                if main == self.path or s.loc.file == self.label:
+                    self.check_line(s, target)
         if self.problems or not prog.targets:
             return  # a file that is only included by others has no targets
         try:
             app = App(prog)
-            lock = resolve.Lock(compiler.lock_path(self.path))
+            lock = resolve.Lock(compiler.lock_path(main))
             app.lock = lock
             app.values, app.pending = resolve.resolve(app.requests, lock, pending_ok=True)
             for r in app.pending:
@@ -89,6 +98,15 @@ class Doc:
         s.block = block
         for c in block:
             self.check_line(c, target)
+
+    def project_text(self):
+        """This file and the others of its project. While this one is half typed, the others come from the disk."""
+        texts = [self.text]
+        main = main_of(self.path)
+        for p in {main, *includes(main)}:
+            if p.resolve() != self.path.resolve() and p.is_file():
+                texts.append(p.read_text(encoding="utf-8-sig", errors="replace"))
+        return "\n".join(texts)
 
     # ---- where the cursor is ----
     def enclosing(self, line):
@@ -151,7 +169,7 @@ def call(name, sig, block=False):
 def complete(doc, line, col):
     now = doc.lines[line][:col] if line < len(doc.lines) else ""
     target, heads = doc.enclosing(line)
-    data = dict(doc.prog.data) if doc.prog else {n: None for n in re.findall(r"^data (\w+)", doc.text, re.M)}
+    data = dict(doc.prog.data) if doc.prog else {n: None for n in re.findall(r"^data (\w+)", doc.project_text(), re.M)}
     quote = re.search(r'([\w.-]*)\(\s*(?:[^()"]|"[^"]*")*"([^"]*)$', now)
     if now.count('"') % 2:
         what = quote[1].split(".")[-1] if quote else ""
@@ -161,9 +179,9 @@ def complete(doc, line, col):
         if names:
             return [item(n, "color", "built in", "Needs no AI.") for n in names]
         if what == "to":
-            return [item(p, "value", "page") for p in re.findall(r'\bpage\("[^"]*",\s*"([^"]*)"', doc.text)]
+            return [item(p, "value", "page") for p in re.findall(r'\bpage\("[^"]*",\s*"([^"]*)"', doc.project_text())]
         if what in ("calls", "stat", "form"):
-            return [item(p, "value", "route") for p in re.findall(r'\b(?:route|compute)\("([^"]*)"', doc.text)]
+            return [item(p, "value", "route") for p in re.findall(r'\b(?:route|compute)\("([^"]*)"', doc.project_text())]
         if what == "include":
             return [item(p.name, "file") for p in sorted(doc.path.parent.glob("*.vpp")) if p != doc.path]
         return []
@@ -257,7 +275,7 @@ def hover(doc, line, col):
         elif bare in TOP and a == 0:
             parts.append(f"**{bare}**\n\n{TOP[bare][1]}")
     if doc.app and parts:
-        said = [t for loc, t in doc.app.out.decisions if loc == Loc(doc.path.name, line + 1)]
+        said = [t for loc, t in doc.app.out.decisions if loc == Loc(doc.label, line + 1)]
         if said:
             parts.append("Decided for you:\n" + "\n".join(f"- {t}" for t in said))
     return {"contents": {"kind": "markdown", "value": "\n\n".join(parts)}, "range": place(line, a, b)} if parts else None
@@ -275,20 +293,20 @@ def definition(doc, line, col):
                 if (s.head == "page" and s.args[1] == path) or (s.head in ("route", "compute") and s.args[0] == path):
                     loc = s.loc
         for at, p in doc.prog.links:
-            if at == Loc(doc.path.name, line + 1) and p.name == Path(bare).name:
+            if at == Loc(doc.label, line + 1) and p.name == Path(bare).name:
                 return {"uri": p.resolve().as_uri(), "range": place(0)}
     elif bare in doc.prog.data:
         loc = doc.prog.data[bare].loc
     if not loc:
         return None
-    file = doc.path if loc.file == doc.path.name else next((p for _, p in doc.prog.links if p.name == Path(loc.file).name), None)
+    file = doc.path if loc.file == doc.label else doc.prog.files.get(loc.file, (None,))[0]
     return {"uri": file.resolve().as_uri() if file != doc.path else doc.uri, "range": place(loc.line - 1)} if file else None
 
 
 def symbols(doc):
     if not doc.prog:
         return []
-    mine = lambda x: x.loc.file == doc.path.name
+    mine = lambda x: x.loc.file == doc.label
 
     def one(name, kind, loc, children=(), detail=""):
         r = place(loc.line - 1, 0, len(doc.lines[loc.line - 1]))
@@ -304,7 +322,7 @@ def symbols(doc):
                 out.append(one(f"{s.head} {arg[:50]}".strip(), 12 if s.head in ("route", "compute", "every", "consume") else 19, s.loc, tree(s.block)))
         return out
     out = [one(d.name, 5, d.loc, [one(f.name, 8, f.loc, detail=f.type) for f in d.fields], "data") for d in doc.prog.data.values() if mine(d)]
-    return out + [one("with " + t, 3, loc, tree(block)) for t, (loc, block) in doc.prog.targets.items() if loc.file == doc.path.name]
+    return out + [one("with " + t, 3, loc, tree(block)) for t, (loc, block) in doc.prog.targets.items() if loc.file == doc.label]
 
 
 def diagnostics(doc):

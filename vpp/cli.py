@@ -6,38 +6,11 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agents, agree, compiler, editor, keywords, lsp, race, resolve, review, run
+from . import __version__, agents, agree, compiler, editor, keywords, lsp, project, race, resolve, review, run
 from .parser import VppError
 
-STARTER = '''app("My app")
-
-data User: email, password
-data Note:
-    title: text
-    body: long?
-
-with backend:
-    login(User).limit(5 per minute)
-    crud(Note).owned()
-
-with web-ui:
-    UI.palette("sunset")
-    UI.style("apple")
-    page("Welcome", "/"):
-        hero("Keep your notes", "Simple and private."):
-            button(login)
-        form(register)
-    page("Sign in", "/login").hidden():
-        form(login)
-    page("Notes", "/notes").private():
-        card("New note"):
-            form(Note)
-        cards(Note).edit().delete()
-'''
-
-
 def folder_for(a):
-    return Path(a.out) if a.out else Path(a.file).resolve().parent / "build" / Path(a.file).stem
+    return Path(a.out) if a.out else project.build_folder(a.file)
 
 
 def ask(a):
@@ -49,11 +22,15 @@ def say_open(app):
         print(f"  {r.loc}  {r.kind} {r.word!r}")
 
 
+def cmd_init(a):
+    project.init(a.folder, a.kind)
+
+
 def cmd_new(a):
     p = Path(a.file)
     if p.exists():
         raise VppError(f"{p} already exists")
-    p.write_text(STARTER, encoding="utf-8", newline="\n")
+    p.write_text(project.single(p.stem), encoding="utf-8", newline="\n")
     print(f"Vee wrote {p} for you. Next: vpp run {p}")
 
 
@@ -244,7 +221,7 @@ VEE = r"""
    .-( \   / )-.     V++ {version}
   (  | (o o) |  )    Say what you want. Get code built for speed.
    '-|  .v.  |-'
-      \ '-' /        New here?  vpp new hello.vpp
+      \ '-' /        New here?  vpp init my-app
        '---'         All commands:  vpp --help
 """
 
@@ -260,13 +237,16 @@ def main(argv=None):
     def cmd(name, fn, text, file=True, out=False):
         c = sub.add_parser(name, help=text, description=text)
         if file:
-            c.add_argument("file", help="the .vpp script")
+            c.add_argument("file", nargs=None if name == "new" else "?", help="the .vpp script" + ("" if name == "new" else " (default: main.vpp of this project)"))
             c.add_argument("--model", default=os.environ.get("VPP_MODEL"), help="use another model this time")
         if out:
             c.add_argument("--out", help="folder for the result (default: build/<name>)")
         c.set_defaults(fn=fn)
         return c
-    cmd("new", cmd_new, "write a small starter script")
+    c = cmd("init", cmd_init, "start a project in this folder, or in a new one", file=False)
+    c.add_argument("folder", nargs="?", help="a new folder for the project (default: this one)")
+    c.add_argument("--kind", choices=list(project.KINDS), default="app", help="app: a web app with accounts and a database (default). site: a website. tui: a terminal app")
+    cmd("new", cmd_new, "write a small starter script, in one file")
     cmd("check", cmd_check, "look for mistakes without building")
     c = cmd("build", cmd_build, "check that agents agree, then build everything", out=True)
     u = cmd("run", cmd_run, "build the script, then run it", out=True)
@@ -310,6 +290,8 @@ def main(argv=None):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8")
     try:
+        if "file" in a and a.fn is not cmd_new:
+            a.file = project.find(a.file)
         a.fn(a)
     except review.Refused as e:
         print(e, file=sys.stderr)

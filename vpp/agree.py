@@ -22,6 +22,8 @@ from . import agents, compiler, resolve
 from .parser import VppError
 
 PLAN = "agree.json"
+STANDALONE = getattr(sys, "frozen", False)  # the installed program, which needs no Python
+SELF = [sys.executable] if STANDALONE else [sys.executable, "-m", "vpp"]
 PACKAGE = str(Path(__file__).resolve().parent.parent)
 # Each agent works under different conditions, because a result that depends on them is a bug.
 CONDITIONS = [{"TZ": "UTC", "LC_ALL": "C"}, {"TZ": "Asia/Tokyo"}, {"TZ": "America/New_York", "LANG": "de_DE.UTF-8"},
@@ -91,7 +93,8 @@ def prepare(src, folder, count, fresh):
 
 
 def task(name, fresh, env):
-    vpp = f"PYTHONPATH={json.dumps(PACKAGE)} " + " ".join(f"{k}={v}" for k, v in env.items()) + " python3 -m vpp"
+    env = " ".join(f"{k}={v}" for k, v in env.items())
+    vpp = f"{env} {json.dumps(SELF[0])}" if STANDALONE else f"PYTHONPATH={json.dumps(PACKAGE)} {env} python3 -m vpp"
     steps = ["Work only in this folder. Do not read the folders of other agents, and do not change the script."]
     if fresh:
         steps += [f"Run `{vpp} ask {name} > questions.json`.",
@@ -121,7 +124,7 @@ def work(folder, plan, agent, ask=None):
             app.lock.save()
         env = {**os.environ, **agent["env"], "PYTHONPATH": PACKAGE, "PYTHONIOENCODING": "utf-8"}
         env.pop("ANTHROPIC_API_KEY", None)  # compiling must not need the AI any more
-        r = subprocess.run([sys.executable, "-m", "vpp", "compile", name, "--out", "out"], cwd=d, env=env,
+        r = subprocess.run([*SELF, "compile", name, "--out", "out"], cwd=d, env=env,
                            capture_output=True, text=True, encoding="utf-8")
         return r.stderr.strip() if r.returncode else None
     except (VppError, subprocess.TimeoutExpired) as e:

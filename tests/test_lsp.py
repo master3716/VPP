@@ -93,6 +93,20 @@ class Lsp(unittest.TestCase):
     def test_mistakes_that_need_the_whole_script(self):
         self.assertIn("no page at /lost", self.e.show(TEXT.replace('.to("/list")', '.to("/lost")'))[0]["message"])
 
+    def test_one_file_of_a_project(self):
+        (self.dir / "main.vpp").write_text('app("P")\ninclude("data.vpp")\ninclude("back.vpp")\ninclude("web.vpp")\n')
+        (self.dir / "data.vpp").write_text("data User: email, password\ndata Task:\n    title: text\n")
+        (self.dir / "back.vpp").write_text('with backend:\n    login(User)\n    crud(Task).owned()\n    route("/api/n").method(get).returns(n: int).does("count")\n')
+        self.e.uri = (self.dir / "web.vpp").as_uri()
+        text = 'with web-ui:\n    page("Home", "/"):\n        form(login)\n    page("List", "/list").private():\n        table(Task).columns(title)\n'
+        (self.dir / "web.vpp").write_text(text)
+        self.assertEqual([d for d in self.e.show(text) if d["severity"] == 1], [])
+        self.assertTrue(self.e.at("definition", "table(Ta|sk)")["uri"].endswith("data.vpp"))
+        d = self.e.show(text.replace("title)", "titel)"))
+        self.assertIn(4, [x["range"]["start"]["line"] for x in d])
+        self.e.show(text + '        stat("Tasks", "/api')
+        self.assertIn("/api/n", self.e.names('stat("Tasks", "/api|'))
+
     def test_icon_names(self):
         self.e.show('with web-ui:\n    page("Home", "/"):\n        icon-button(tra')
         self.assertIn("trash", self.e.names("icon-button(tra|"))
