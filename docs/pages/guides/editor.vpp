@@ -1,0 +1,75 @@
+with web-ui:
+    page("Your editor", "/editors").group("Guides"):
+        hero("Your editor",
+             """V++ comes with a language server, so your editor knows the language as well as
+             the compiler does.""")
+
+        section("Install"):
+            text("Install V++ first, then:")
+            tabs:
+                tab("VS Code"):
+                    code("vpp editor vscode").lang(shell)
+                    text("""
+                        This also works for Cursor, VSCodium and Windsurf: `vpp editor cursor`,
+                        `codium` or `windsurf`. If the `code` command is missing, the message tells
+                        you which file to install by hand.
+                    """)
+                    text("""
+                        Press the play button above a script to run it. Press F1 and type V++ to see
+                        all commands.
+                    """)
+                tab("Neovim"):
+                    code("vpp editor nvim").lang(shell)
+                    text("""
+                        Tested with Neovim 0.13, with and without LazyVim. You need no plugin
+                        manager.
+                    """)
+                    text("""
+                        **LazyVim:** the same command also adds `lua/plugins/vpp.lua` to your Neovim
+                        settings, because LazyVim only loads plugins that are listed. Suggestions
+                        come in LazyVim's own menu, its keys such as `gd` and `<leader>ca` work, and
+                        `.vpp` files get a purple V icon. `vpp update` keeps the plugin up to date.
+                    """)
+                    text("""
+                        `:VppRun`, `:VppBuild`, `:VppCheck`, `:VppExplain` and `:VppReview` work on
+                        the open script, or on its whole project.
+                    """)
+                tab("Another editor"):
+                    text("""
+                        Any editor with language server support works. Tell it to run this for
+                        `.vpp` files:
+                    """)
+                    code("vpp lsp").lang(shell)
+
+        section("What you get"):
+            image("images/vscode.png",
+                  "A V++ script in VS Code. A misspelled word is underlined, and a menu offers to change it to board.")
+            static-table("Feature", "What it does"):
+                line("Errors as you type",
+                     "Every mistake is marked at its word, the same ones that the compiler finds")
+                line("Quick fixes", "Corrects misspelled words with one click")
+                line("Completion",
+                     """Offers words, your own data and fields, pages, routes, palettes and
+                     styles, wherever they fit""")
+                line("Hover",
+                     "Shows the docs of a word, and what the compiler decided for that line")
+                line("Go to definition", "Jumps to your data, a page, a route or an included file")
+                line("Projects",
+                     "Knows which files belong together, so a page can use data from another file")
+                line("Outline and formatting",
+                     "Lists what is in the script, and tidies tabs and spaces")
+            text("""
+                A quiet note marks code that the AI has not written yet, or that agents still have
+                to approve.
+            """)
+
+        section("If nothing happens"):
+            list(
+                """Run `vpp --version` in a new terminal. If that fails, V++ is not on your PATH,
+                so [install it](/start) again.""",
+                """In LazyVim, run `vpp editor nvim` again with the newest V++, and check that
+                `lua/plugins/vpp.lua` exists.""",
+                "In VS Code, set `vpp.command`, for example to `[\"python\", \"-m\", \"vpp\"]`.",
+                """In Neovim, set `vim.g.vpp_command` to the same kind of list, before you open a
+                script.""",
+            )

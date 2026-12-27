@@ -1,0 +1,142 @@
+with web-ui:
+    page("Recipes", "/recipes").group("Guides"):
+        hero("Recipes", "Short answers to \"how do I\" questions.")
+
+        section("Let anyone read, but only owners write"):
+            code("crud(Post).owned().public()").lang(vpp)
+
+        section("Turn off registration"):
+            code("login(User).closed()").lang(vpp)
+
+        section("Search a table"):
+            text("Name the fields on the server, then turn on the search box on the page.")
+            code("""
+                with backend:
+                    crud(Task).search(title, notes)
+                with web-ui:
+                    page("Tasks", "/"):
+                        table(Task).search()
+            """).lang(vpp)
+
+        section("Show only some rows"):
+            code("table(Task).filter(status: doing)").lang(vpp)
+
+        section("Make a form for a route"):
+            text("`form` reads what the route takes and builds the fields.")
+            code("""
+                with backend:
+                    route("/api/price")
+                        .takes(weight: number, country: text)
+                        .returns(price: number)
+                        .does("5 plus 2 for each kilo, and 10 more outside Israel")
+                with web-ui:
+                    page("Price", "/"):
+                        form("/api/price")
+            """).lang(vpp)
+
+        section("Calculate something fast"):
+            code("""
+                compute("/api/average")
+                    .takes(values: numbers)
+                    .returns(average: number)
+                    .does("the average of the values, no answer for an empty list")
+            """).lang(vpp)
+
+        section("Send work to a queue"):
+            code("""
+                publish("orders.new").on(create, Order)
+                consume("orders.new").does("write a line to the log with the order's id and total")
+            """).lang(vpp)
+
+        section("Run something every night"):
+            text("Timed jobs run once, even when many copies of the app run.")
+            code("""
+                every(1 day).does("delete drafts older than 30 days")
+            """).lang(vpp)
+
+        section("Write from right to left"):
+            code("UI.direction(rtl)").lang(vpp)
+
+        section("Use an icon as a button"):
+            code("""
+                page("Home", "/"):
+                    icon-button(github, "My GitHub").to("https://github.com/you")
+            """).lang(vpp)
+            text("""
+                The words are for people who cannot see the icon. There is a [list of all
+                icons](/shared#icons).
+            """)
+
+        section("Link to the code on GitHub"):
+            text("This puts the GitHub icon in the menu, as on this site.")
+            code("""
+                UI.source("https://github.com/you/app")
+            """).lang(vpp)
+
+        section("Put a website online"):
+            text("""
+                A script with only `with web-ui:` becomes plain files. Upload
+                `build/<name>/web/dist` to any web host.
+            """)
+
+        section("Break up long lines"):
+            text("""
+                A line that starts with a dot belongs to the line above, and lists can go over many
+                lines.
+            """)
+            code("""
+                page("Home", "/"):
+                    button("See the plans")
+                        .to("/")
+                        .style("friendly")
+                    list(
+                        "Fast",
+                        "Simple",
+                    )
+            """).lang(vpp)
+            text("Put `\"\"\"` around a long text to wrap it. On the page it is one paragraph.")
+
+        section("Split a big script"):
+            text("""
+                Give each page or topic its own file, and list the files in `main.vpp`. Pages come in
+                the menu in that order. This site has [one file for each
+                page](https://github.com/master3716/VPP/tree/main/docs).
+            """)
+            code("""
+                app("My site")
+
+                include("pages/home.vpp")
+                include("pages/about.vpp")
+            """)
+                .lang(vpp)
+                .title("main.vpp")
+            code("""
+                with web-ui:
+                    page("About", "/about"):
+                        text("Hello.")
+            """)
+                .lang(vpp)
+                .title("pages/about.vpp")
+
+        section("Make a docs site like this one"):
+            text("""
+                One rule adds the search, the page outline and the next links. The [source of this
+                site](https://github.com/master3716/VPP/tree/main/docs) is a good start.
+            """)
+            code("""
+                UI.layout(docs)
+                UI.logo("images/logo.svg")
+                UI.source("https://github.com/you/app")
+                UI.palette("dark purple", light: "lavender")
+            """).lang(vpp)
+
+        section("Use your own pictures"):
+            text("""
+                Put the files next to the script. They are built into the program, so nothing else
+                has to be uploaded.
+            """)
+            code("""
+                page("Home", "/"):
+                    hero("Hello").picture("images/me.png", "A photo of me")
+                    image("images/cat.png", "A cat").size(300)
+            """).lang(vpp)

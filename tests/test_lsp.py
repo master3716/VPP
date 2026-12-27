@@ -107,6 +107,10 @@ class Lsp(unittest.TestCase):
         self.e.show(text + '        stat("Tasks", "/api')
         self.assertIn("/api/n", self.e.names('stat("Tasks", "/api|'))
 
+    def test_extras_on_their_own_line(self):
+        self.e.show('with web-ui:\n    page("Home", "/"):\n        button("Go")\n            .to("/")\n            .st')
+        self.assertIn("style", self.e.names('            .st|'))
+
     def test_icon_names(self):
         self.e.show('with web-ui:\n    page("Home", "/"):\n        icon-button(tra')
         self.assertIn("trash", self.e.names("icon-button(tra|"))

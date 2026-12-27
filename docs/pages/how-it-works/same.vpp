@@ -1,0 +1,46 @@
+with web-ui:
+    page("How it stays the same", "/same").group("How it works"):
+        hero("How it stays the same",
+             "An AI model can answer the same question in two ways. V++ asks each question once.")
+
+        section("What happens when you compile"):
+            steps(
+                "**Read.** A normal parser reads the script. No AI is involved.",
+                """**Resolve.** The AI is asked about each word the language does not know, such
+                as a palette name or a `.does()` line.""",
+                "**Lock.** Its answers are checked and saved next to the script, in `app.vpp.lock`.",
+                "**Generate.** The compiler writes the program from the script and the lockfile.",
+                """**Agree.** Agents must approve the AI's code and get the same program, or the
+                build stops. [The gate](/gate)""",
+                """**Check.** Rust and TypeScript compile it. Mistakes point to the line in your
+                script.""",
+            )
+
+        section("Fixed words and open words"):
+            static-table("", "Fixed words", "Open words"):
+                line("Examples",
+                     "`button`, `crud`, `.limit()`",
+                     "`.style(\"90s arcade\")`, `.does(\"...\")`")
+                line("Who decides", "The language", "The AI, once")
+                line("Can it change?",
+                     "Never, within one version of V++",
+                     "Not while it is in the lockfile")
+
+        section("Keep the lockfile"):
+            note("""Commit `app.vpp.lock` to git with your script. Without it, open words are
+                 asked again, and the answers can differ.""").kind(warning)
+            text("""
+                You can edit it. Change a color there and every later build uses yours. To ask again
+                about one word, delete its entry.
+            """)
+
+        section("Check it yourself"):
+            code("vpp agree app.vpp").lang(shell)
+            text("""
+                Several agents compile your script on their own, and their results are compared file
+                by file. [More about testing](/agree)
+            """)
+            text("""
+                Two computers have the same program when `vpp compile` prints the same fingerprint.
+                The fingerprint covers every generated source file.
+            """)

@@ -111,7 +111,7 @@ def unescape(s):
 
 
 def logical_lines(text, file):
-    """Yield (indent, loc, tokens). A line continues while brackets are open."""
+    """Yield (indent, loc, tokens). A line continues while brackets are open, and when the next one starts with a dot."""
     text = text.replace("\r\n", "\n")
     pos, line, depth, out = 0, 1, 0, []
     cur, indent, start = [], 0, None
@@ -143,6 +143,13 @@ def logical_lines(text, file):
                 what = "this text is missing its closing quote" if c == '"' else f"unexpected character {c!r}"
                 raise VppError(what, Loc(file, line))
             loc = Loc(file, line)
+            if not cur and c == "." and out:
+                before, first, toks = out[-1]
+                if indent <= before:
+                    raise VppError("a line that starts with a dot belongs to the line above, so indent it more", loc)
+                if toks[-1][1] != ":" or toks[-1][0] != "p":
+                    out.pop()
+                    cur, indent, start = toks, before, first
             if not cur:
                 start = loc
             kind, v = m.lastgroup, m[0]
@@ -166,6 +173,17 @@ def logical_lines(text, file):
     if cur:
         out.append((indent, start, cur))
     return out
+
+
+def source(text, line):
+    """The text of the statement on this line, with the lines below that belong to it because they start with a dot."""
+    lines = text.splitlines()
+    out = [lines[line - 1]]
+    for ln in lines[line:]:
+        if not ln.lstrip().startswith("."):
+            break
+        out.append(ln)
+    return textwrap.dedent("\n".join(out))
 
 
 class Tokens:

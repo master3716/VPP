@@ -1,0 +1,77 @@
+with web-ui:
+    page("The gate", "/gate").group("How it works"):
+        hero("The gate",
+             """Rust does not let unsafe memory through. V++ does not let through code that
+             agents disagree about.""")
+            .picture("images/vee-guard.svg", "Vee the monkey holding the V++ shield")
+
+        section("What has to pass"):
+            text("""
+                `vpp build` and `vpp run` make both of these checks every time. No option skips
+                them.
+            """)
+            static-table("Check", "Who does it", "How often"):
+                line("Every piece of code the AI wrote is correct, and its sentence is clear",
+                     "3 agents, who must all agree",
+                     "Once, until the sentence or the code changes")
+                line("The script gives the same program every time",
+                     "4 separate compiles, compared byte for byte",
+                     "Every build")
+            text("""
+                Scripts without `.does()` or `widget()` have no AI-written code, so only the second
+                check runs. It takes seconds and needs no AI.
+            """)
+
+        section("When it says no"):
+            code("""
+                error[V003]: this sentence can mean more than one thing
+                  --> trial.vpp:15
+                   |
+                15 | every(1 day).does("delete old tasks")
+                   |
+                   = agent 1: "Old" could mean created more than some number of days ago, or past the due date...
+                   = help: reword the line so that it can only mean one thing
+
+                error: not shipped because of 1 error above. Nothing was built.
+            """)
+            text("""
+                `delete tasks that are done and were made more than 30 days ago` passes. [All error
+                codes](/problems#when-the-gate-says-no)
+            """)
+
+        section("Choose the reviewers"):
+            tabs:
+                tab("Your agent"):
+                    text("""
+                        The [agent you chose](/agents) is asked three times, each in a new
+                        conversation. `vpp build` does this by itself. If the reviewers find a
+                        mistake, it gets new code and has that reviewed too.
+                    """)
+                    code("vpp build app.vpp").lang(shell)
+                tab("Subagents"):
+                    text("""
+                        Open the V++ folder in a coding agent that can start subagents, such as
+                        Claude Code, and say this.
+                    """)
+                    code("Follow agents/review.md for app.vpp")
+                tab("By hand"):
+                    code("""
+                        vpp review app.vpp --prepare votes    # makes a folder for each reviewer
+                        vpp review app.vpp --check votes      # counts the votes
+                    """).lang(shell)
+
+        section("How approval is kept"):
+            text("""
+                An approval is a seal in the lockfile. It covers one sentence and one exact piece of
+                code. Change either, and the seal no longer counts.
+            """)
+            text("""
+                A build that passes gets a file called `vpp-passed.json`. The `Dockerfile` and the
+                Helm install script refuse to work without it, so code from `vpp compile` cannot be
+                shipped by accident.
+            """)
+
+        section("What it cannot promise"):
+            note("""Reviewers read the code. They do not run it, and all of them can miss the
+                 same bug. The gate also trusts the lockfile, so review changes to it as you
+                 would any code.""").kind(warning)

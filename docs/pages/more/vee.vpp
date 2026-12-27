@@ -1,0 +1,44 @@
+with web-ui:
+    page("Meet Vee", "/vee").group("More"):
+        hero("Meet Vee",
+             """Vee is the V++ mascot. She is a vervet, a small and clever monkey whose name
+             starts with V. Look at her brow and you will find a V there too.""")
+            .picture("images/vee.svg", "Vee waving, with two plus signs above her hand")
+
+        section("Her jobs"):
+            grid(3):
+                card("Saying hello"):
+                    image("images/vee.svg", "Vee waving").size(150)
+                    text("Welcomes new people.")
+                card("Guarding the gate"):
+                    image("images/vee-guard.svg", "Vee holding the shield").size(150)
+                    text("Stops code that [agents disagree on](/gate).")
+                card("Not looking"):
+                    image("images/vee-oops.svg", "Vee covering her eyes").size(150)
+                    text("For when something [does not work yet](/limits).")
+
+        section("The logo"):
+            row:
+                image("images/logo.svg",
+                      "The V++ logo, a purple shield with a V and two plus signs").size(130)
+                column:
+                    text("""
+                        A shield that points down like the V inside it. It stands for the gate that
+                        every program has to pass.
+                    """)
+                    text("Leave some space around it, and do not stretch it or change its colors.")
+
+        section("Colors"):
+            static-table("Name", "Color", "Used for"):
+                line("Deep purple", "`#2a1052`", "The shield")
+                line("Fur", "`#7443cf`", "Vee, and edges")
+                line("Bright", "`#a878ff`", "The plus signs, and highlights")
+                line("Lilac", "`#d9c4ff`", "Soft details")
+                line("Night", "`#160a2b`", "Backgrounds")
+            text("In your own scripts, `UI.palette(\"dark purple\")` gives you a matching look.")
+
+        section("Files"):
+            text("""
+                All of them are in the [brand
+                folder](https://github.com/master3716/VPP/tree/main/brand), as SVG.
+            """)

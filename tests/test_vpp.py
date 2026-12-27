@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -19,7 +20,7 @@ from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
 ROOT = Path(__file__).parent.parent
-SCRIPTS = sorted((ROOT / "examples").glob("*.vpp")) + [ROOT / "docs" / "docs.vpp"]
+SCRIPTS = sorted((ROOT / "examples").glob("*.vpp")) + [ROOT / "docs" / "main.vpp"]
 DATA = "data User: email, password\ndata Task:\n    title: text\n    done: bool\n    status: a | b = a\n"
 WEB = 'with web-ui:\n    page("Home", "/"):\n'
 
@@ -208,6 +209,47 @@ class Neovim(Base):
         self.assertEqual((plugins / "vpp.lua").read_text(), "mine")
 
 
+class LongLines(Base):
+    def page(self, body):
+        out = self.make(WEB + textwrap.indent(textwrap.dedent(body), " " * 8))
+        return re.sub(r'line="[^"]*"', "", out.files["web/src/pages/Page0.tsx"].text().split("return (")[1])
+
+    def test_text_can_be_wrapped(self):
+        self.assertEqual(self.page('''
+            text("""
+                One long
+                paragraph.
+            """)
+            list(
+                """First
+                thing""",
+                "Second",
+            )
+        '''), self.page('''
+            text("One long paragraph.")
+            list("First thing", "Second")
+        '''))
+
+    def test_a_dot_continues_the_line_above(self):
+        self.assertEqual(self.page('''
+            button("Go")
+                .to("/")
+                .style("apple")
+            hero("A", "B")
+                .align(center):
+                text("in it")
+        '''), self.page('''
+            button("Go").to("/").style("apple")
+            hero("A", "B").align(center):
+                text("in it")
+        '''))
+
+    def test_mistakes(self):
+        self.fails(WEB + '        button("Go")\n        .to("/")\n', "indent it more")
+        self.fails(WEB + '        text("""a\n\n        b""")\n', "empty line")
+        self.fails(WEB + '        button("Go")\n            .too("/")\n', "app.vpp:4")
+
+
 class Icons(Base):
     def test_only_used_icons_are_shipped(self):
         out = compiler.generate(compiler.load(self.script(WEB + '        icon-button(trash, "Delete").to("/")\n')))
@@ -310,7 +352,7 @@ class Docs(Base):
     def blocks(self):
         from vpp.app import walk
         from vpp.parser import parse_file
-        for p in parse_file(ROOT / "docs" / "docs.vpp").targets["web-ui"][1]:
+        for p in parse_file(ROOT / "docs" / "main.vpp").targets["web-ui"][1]:
             if p.head == "page":
                 for s in walk(p.block):
                     if s.head == "code" and s.mod("lang") and s.mod("lang").args[0].text == "vpp":
@@ -334,7 +376,9 @@ class Docs(Base):
                 continue
             with self.subTest(str(loc)):
                 n += 1
-                code = re.sub(r'include\("more.vpp"\)|UI\.logo\(.*?\)|\.picture\(.*?\)|image\(.*?\)\.size\(300\)', lambda m: 'text("a")' if m[0][:5] == "image" else "", code)
+                code = re.sub(r'include\("[^"]*"\)|UI\.logo\(.*?\)|\.picture\(.*?\)|image\(.*?\)\.size\(300\)', lambda m: 'text("a")' if m[0][:5] == "image" else "", code)
+                if re.fullmatch(r'app\("[^"]*"\)\s*', code):  # a main.vpp that only includes other files
+                    continue
                 if code.startswith("table"):
                     code = 'page("a", "/"):\n    ' + code
                 if not code.startswith(("with", "data", "app")):
@@ -354,9 +398,15 @@ class Docs(Base):
         self.assertGreater(n, 12)
 
     def test_reference_is_up_to_date(self):
-        now = (ROOT / "docs" / "reference.vpp").read_bytes()
+        def now():
+            return {p.name: p.read_bytes().replace(b"\r", b"") for p in (ROOT / "docs" / "pages" / "reference").glob("*.vpp")}
+        before = now()
         subprocess.run([sys.executable, str(ROOT / "docs" / "make_reference.py")], check=True)
-        self.assertEqual(now.replace(b"\r", b""), (ROOT / "docs" / "reference.vpp").read_bytes())
+        self.assertEqual(before, now())
+
+    def test_every_page_file_is_included(self):
+        folder = ROOT / "docs"
+        self.assertEqual({p.resolve() for p in (folder / "pages").rglob("*.vpp")}, project.includes(folder / "main.vpp"))
 
 
 class Agree(Base):
@@ -402,7 +452,7 @@ class Agree(Base):
         self.assertTrue(self.done(*self.runs(2, script=self.dir / "tasks.vpp"))[0])
 
     def test_included_files_come_along(self):
-        self.assertIn("reference.vpp", self.runs(2, script=ROOT / "docs" / "docs.vpp")[1]["inputs"])
+        self.assertIn("pages/reference/web.vpp", self.runs(2, script=ROOT / "docs" / "main.vpp")[1]["inputs"])
 
 
 class Gate(Base):

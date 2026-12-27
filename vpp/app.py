@@ -67,6 +67,18 @@ class Model:
         return next((f for f in self.fields if f.type == "text"), self.fields[0])
 
 
+PROSE = {"text", "list", "steps", "line", "note", "quote", "hero", "details"}
+
+
+def fold(text, loc):
+    """Text in three quotes may be wrapped over many lines of the script. On the page it is one paragraph."""
+    if "\n" not in text:
+        return text
+    if re.search(r"\n[ ]*\n", text.strip()):
+        raise VppError("this text has an empty line in it", loc, "write each paragraph as its own text")
+    return " ".join(text.split())
+
+
 class App:
     def __init__(self, prog):
         self.prog, self.out = prog, Output()
@@ -99,6 +111,8 @@ class App:
             self.ui[t] = rules
         self.ask_words()
         for s in walk(self.block("web-ui")):
+            if s.head in PROSE:
+                s.args = [fold(x, s.loc) if isinstance(x, str) else x for x in s.args]
             if s.head == "image" and not re.match(r"https?://", s.args[0]):
                 s.args[0] = self.asset(s.args[0], s.loc)
             if s.mod("picture"):

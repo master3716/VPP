@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, agents, agree, compiler, editor, keywords, lsp, project, race, resolve, review, run, update
-from .parser import VppError
+from .parser import VppError, source
 
 def folder_for(a):
     return Path(a.out) if a.out else project.build_folder(a.file)
@@ -184,8 +184,13 @@ def cmd_trace(a):
         print(f"{path}:{line}  {text.strip()}")
         print("exists because of " + ", ".join(map(str, locs)) + (f" ({why})" if why else ""))
         for loc in locs:
-            print(f"  {loc}  {script_line(a.file, loc)}")
+            print(f"  {loc}  {script_line(app, loc)}")
         return
+    for label, (p, text) in app.prog.files.items():
+        lines = text.splitlines()
+        if p.name == Path(path).name:
+            while 1 < line <= len(lines) and lines[line - 1].lstrip().startswith("."):
+                line -= 1  # this line belongs to the one above
     want, n = f"{Path(path).name}:{line}", 0
     for p, ranges in out.source_map().items():
         for r in ranges:
@@ -196,11 +201,8 @@ def cmd_trace(a):
         raise VppError(f"no generated code comes from {want}")
 
 
-def script_line(main, loc):
-    for p in Path(main).resolve().parent.rglob("*.vpp"):
-        if p.name == Path(loc.file).name:
-            return p.read_text(encoding="utf-8").splitlines()[loc.line - 1].strip()
-    return ""
+def script_line(app, loc):
+    return " ".join(source(app.prog.files[loc.file][1], loc.line).split()) if loc.file in app.prog.files else ""
 
 
 def cmd_compiler(a):

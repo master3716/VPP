@@ -1,0 +1,71 @@
+with web-ui:
+    page("Examples", "/examples").group("Guides"):
+        hero("Examples", "Each one is in the examples folder, and each one builds.")
+        tabs:
+            tab("Web app"):
+                text("""
+                    Tasks that belong to one user, a queue, a route of your own and a timed job.
+                    This is the core of `examples/tasks.vpp`.
+                """)
+                code("""
+                    with backend:
+                        rabbitmq()
+                        login(User).session(14 days)
+                        crud(Task).owned().search(title).sort(-priority)
+
+                        publish("tasks.created").on(create, Task)
+                        consume("tasks.created").log()
+
+                        route("/api/finish-all")
+                            .method(post)
+                            .returns(finished: int)
+                            .does("mark all my tasks as done and say how many changed")
+                        every(1 hour)
+                            .does("delete tasks that are done and were made more than 90 days ago")
+
+                    with web-ui:
+                        page("Board", "/board").private():
+                            board(Task, by: status)
+                            button("Finish everything").calls("/api/finish-all")
+                """).lang(vpp)
+            tab("Calculator"):
+                text("""
+                    From `examples/calculator.vpp`. It needs no database, so it starts without one.
+                """)
+                code("""
+                    with backend:
+                        compute("/api/best-streak")
+                            .takes(days: ints)
+                            .returns(best: int)
+                            .does("the largest sum of one or more neighbouring days. No answer for an empty list")
+
+                    with web-ui:
+                        page("Best streak", "/"):
+                            form("/api/best-streak")
+                """).lang(vpp)
+            tab("Helm chart"):
+                text("From `examples/shop.vpp`.")
+                code("""
+                    with helm:
+                        chart("shop").version("1.2.0")
+                        service("api", "ghcr.io/example/shop-api:2.4.1")
+                            .autoscale(2 to 10, cpu: 70%)
+                            .needs(postgres)
+                            .secret(STRIPE_KEY)
+                        cronjob("tidy", "postgres:17")
+                            .schedule("0 3 * * *")
+                            .needs(postgres)
+                            .run("psql $DATABASE_URL -c 'VACUUM ANALYZE'")
+                        postgres().storage(50gb)
+                """).lang(vpp)
+            tab("Terminal app"):
+                text("From `examples/todo-tui.vpp`.")
+                code("""
+                    with tui:
+                        UI.palette("midnight")
+                        screen("Tasks"):
+                            row:
+                                stat("Open", Task).filter(done: false)
+                                gauge("Done", Task).filter(done: true)
+                            table(Task).columns(done, title, priority).sort(-priority)
+                """).lang(vpp)

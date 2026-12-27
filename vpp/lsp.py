@@ -168,7 +168,12 @@ def call(name, sig, block=False):
 
 def complete(doc, line, col):
     now = doc.lines[line][:col] if line < len(doc.lines) else ""
-    target, heads = doc.enclosing(line)
+    first = line
+    while first and doc.lines[first].lstrip().startswith("."):  # a line that continues the one above
+        first -= 1
+    if first != line:
+        now = "".join(x.strip() if i else x for i, x in enumerate([*doc.lines[first:line], now]))
+    target, heads = doc.enclosing(first)
     data = dict(doc.prog.data) if doc.prog else {n: None for n in re.findall(r"^data (\w+)", doc.project_text(), re.M)}
     quote = re.search(r'([\w.-]*)\(\s*(?:[^()"]|"[^"]*")*"([^"]*)$', now)
     if now.count('"') % 2:

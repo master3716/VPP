@@ -1,0 +1,67 @@
+with web-ui:
+    page("Fix a problem", "/problems").group("Guides"):
+        hero("Fix a problem", "Messages you may see, and what to do.")
+
+        section("While you write"):
+            static-table("Message", "What to do"):
+                line("unknown keyword", "Check the spelling. The hint often has the right word.")
+                line("needs crud(Task) in the backend",
+                     """Pages show data that the server offers. Add `crud(Task)` under `with
+                     backend:`.""")
+                line("use spaces, not tabs, to indent", "Set your editor to insert spaces.")
+                line("there is no page at /x",
+                     "A link points to a page that does not exist. Fix the path or add the page.")
+                line("would let people edit accounts",
+                     "Use `login(User)` for accounts, not `crud(User)`.")
+
+        section("While you build"):
+            static-table("Message", "What to do"):
+                line("needs the AI, and no agent is set",
+                     "Run `vpp compiler agent`, or use a [built-in name](/shared#built-in-styles).")
+                line("is not signed in", "Run `vpp compiler login`.")
+                line("answered, but not the way the compiler needs",
+                     "The model is too small for this work. Pick another with `vpp compiler model`.")
+                line("the versions give different answers",
+                     """Say more exactly what `compute` should do. The message shows an input
+                     they disagree on.""")
+                line("there is no main.vpp here",
+                     "Go to your project's folder, start one with `vpp init`, or name a script.")
+                line("cargo is not installed",
+                     "Install [Rust](https://rustup.rs), then open a new terminal.")
+                line("npm is not installed",
+                     "Install [Node.js](https://nodejs.org), then open a new terminal.")
+                line("the generated Rust did not compile",
+                     """The message names your script line. If it has `.does()`, delete its entry
+                     in the lockfile and build again.""")
+                line("already holds other files", "Choose an empty folder with `--out`.")
+
+        section("When the gate says no"):
+            static-table("Error", "What it means", "What to do"):
+                line("V001",
+                     "Code from the AI has not been reviewed",
+                     """Run `vpp compiler agent` and build again, or [use your own
+                     reviewers](/gate#choose-the-reviewers)""")
+                line("V002",
+                     "Agents found a mistake in the code",
+                     "Build again. The bad code is already thrown away")
+                line("V003",
+                     "Your sentence can mean more than one thing",
+                     "Reword it. The message shows both readings")
+                line("V004",
+                     "Agents got different programs",
+                     "This is a bug in V++ or your setup. Please report it")
+
+        section("While it runs"):
+            static-table("What you see", "What to do"):
+                line("Docker is not running",
+                     "Start Docker, or set `DATABASE_URL` to your own PostgreSQL database.")
+                line("set DATABASE_URL",
+                     """You started the server yourself. Use `vpp run`, or give it the address of
+                     your database.""")
+                line("Something went wrong",
+                     "The server hides details from visitors. Look at its log.")
+                line("A new field does nothing",
+                     """Tables that exist are not changed yet. Change the table yourself, or
+                     start with an empty database.""")
+                line("Sign-in does not last on a plain HTTP address",
+                     "Use HTTPS, or set `INSECURE_COOKIES=1` on a private network.")

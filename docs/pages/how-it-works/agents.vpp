@@ -1,0 +1,84 @@
+with web-ui:
+    page("Choose your agent", "/agents").group("How it works"):
+        hero("Choose your agent",
+             """V++ works with the coding agent you already have. It writes the open words and
+             reviews the code.""")
+
+        section("Set it up"):
+            code("vpp compiler agent").lang(shell)
+            steps(
+                "**Pick an agent** from the list. Type to search, and press Enter to choose.",
+                "**Sign in**, if you have not yet. The agent's own sign-in opens.",
+                "**Pick a model** from the ones your agent offers.",
+                "V++ asks it a test question. Your choice is saved only if that works.",
+            )
+            text("""
+                The choice counts for all your scripts. The lockfile notes which agent and model
+                gave each answer.
+            """)
+
+        section("Agents"):
+            static-table("Name", "Agent", "Signs in with"):
+                line("`claude`", "Claude Code", "Your Claude account")
+                line("`codex`", "Codex", "Your ChatGPT account or an API key")
+                line("`pi`",
+                     "Pi",
+                     "The provider you pick, such as Anthropic, OpenAI or GitHub Copilot")
+                line("`opencode`", "OpenCode", "The provider you pick")
+                line("`gemini`", "Gemini CLI", "Your Google account or an API key")
+                line("`claude-api`", "The Claude API, with nothing to install", "An API key")
+                line("`custom`",
+                     "Any command that reads a question and prints an answer",
+                     "Whatever it uses")
+
+        section("Commands"):
+            code("""
+                vpp compiler                    # what is set now?
+                vpp compiler agent pi           # use another agent
+                vpp compiler model              # pick another model
+                vpp compiler login              # sign in again
+                vpp compiler logout
+                vpp compiler test               # does it work?
+            """).lang(shell)
+            text("In a script or a build system, name everything so that no list opens:")
+            code("""
+                vpp compiler agent claude --model claude-opus-5-6
+                vpp compiler agent custom --command "my-agent --print"
+            """).lang(shell)
+            text("""
+                Without a choice, V++ uses the Claude API if `ANTHROPIC_API_KEY` is set. `--model`
+                and `--with` change the agent for one command only.
+            """)
+
+        section("What the agent can see"):
+            list(
+                "One question at a time, in a new conversation.",
+                "An empty folder, not your project.",
+                """No tools in Claude Code and Pi. Codex, OpenCode and Gemini CLI run in their
+                read-only modes.""",
+            )
+            text("""
+                Sign-ins stay with the agent. A key for `claude-api` is kept in a file that only you
+                can read.
+            """)
+
+        section("Changing the model"):
+            text("""
+                Words that are already locked stay as they are, whichever model you pick. To ask the
+                new one again, delete the word's entry in the lockfile.
+            """)
+
+        section("Let an agent answer by hand"):
+            text("A coding agent that is already working in your project can answer too:")
+            steps(
+                "It runs `vpp ask app.vpp`, which prints the open questions as JSON.",
+                "It writes its answers to a file, as one object that maps each `id` to its answer.",
+                """It runs `vpp answer app.vpp answers.json`. Bad answers are refused with a
+                reason, and nothing is saved until all of them pass.""",
+            )
+
+        section("Agree on one lockfile"):
+            text("""
+                Let one agent answer. Have three others [approve the code](/gate), then commit the
+                lockfile. Every agent after that compiles the same program.
+            """)

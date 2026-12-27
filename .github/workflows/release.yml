@@ -45,7 +45,7 @@ jobs:
           for kind in app site tui; do vpp init "my $kind" --kind $kind && (cd "my $kind" && vpp gate); done
           (cd "my site" && vpp build && test -s build/my-site/web/dist/site.html)
           cd "$GITHUB_WORKSPACE"
-          for f in examples/*.vpp docs/docs.vpp; do
+          for f in examples/*.vpp docs/main.vpp; do
             a=$(vpp verify "$f" -n 1 | tail -n 1 | tr -d '\r')
             b=$(uv run --no-project --python .build-venv python -m vpp verify "$f" -n 1 | tail -n 1 | tr -d '\r')
             echo "$f $a"

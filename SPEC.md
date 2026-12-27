@@ -5,7 +5,7 @@ Each section is marked with its status:
 - **Core**: part of the original vision.
 - **Proposed**: a suggested way to make the vision work, not yet agreed.
 - **Open**: needs a decision.
-- **Built**: works in the prototype. The [docs](docs/docs.vpp) describe it in full.
+- **Built**: works in the prototype. The [docs](docs/main.vpp) describe it in full.
 
 ## 1. Vision (Core)
 

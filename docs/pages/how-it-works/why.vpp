@@ -1,0 +1,33 @@
+with web-ui:
+    page("Find out why", "/why").group("How it works"):
+        hero("Find out why", "Generated code should never be a mystery.")
+
+        section("What did it decide for me?"):
+            code("vpp explain app.vpp").lang(shell)
+            code("""
+                What the compiler decided for you:
+
+                  login.vpp:7        Passwords are hashed with Argon2id and must have at least 8 characters.
+                  login.vpp:7        A sign-in lasts 7 days. Change it with .session().
+                  login.vpp:7        Anyone can register. Turn that off with .closed().
+            """).title("Part of the answer for examples/login.vpp")
+
+        section("Why does this line exist?"):
+            text("""
+                Give `vpp trace` a place in the generated code, and it names the script line. Give
+                it a script line, and it lists all the code that line made.
+            """)
+            code("""
+                vpp trace app.vpp backend/src/api.rs:40
+                vpp trace app.vpp app.vpp:12
+            """).lang(shell)
+            text("""
+                If any generated line has no script line behind it, the compiler stops with an
+                error.
+            """)
+
+        section("On a web page"):
+            text("""
+                Elements on the page carry their script line in `data-vpp`. Inspect one in the
+                browser to see where it came from.
+            """)

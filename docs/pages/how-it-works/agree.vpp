@@ -1,0 +1,89 @@
+with web-ui:
+    page("Test with many agents", "/agree").group("How it works"):
+        hero("Test with many agents",
+             "Does everyone get the same program from your script? `vpp agree` finds out.")
+
+        section("Test your app"):
+            code("vpp agree app.vpp").lang(shell)
+            code("""
+                4 agents, the same lockfile
+
+                  agent-1                    40 files  8918c76ac5cf8680
+                  agent 2 with spaces        40 files  8918c76ac5cf8680
+                  Agent_3_UPPER              40 files  8918c76ac5cf8680
+                  agent-4/deeper/folder      40 files  8918c76ac5cf8680
+
+                PASSED: all 4 agents made the same program, byte for byte.
+            """)
+            text("""
+                Each agent gets its own folder, time zone and language settings. Results that depend
+                on any of these would differ, and the test would fail.
+            """)
+
+        section("Two kinds of test"):
+            static-table("Command", "What it asks", "It passes when"):
+                line("`vpp agree app.vpp`",
+                     "Does the lockfile keep my app the same?",
+                     "Every generated file is identical")
+                line("`vpp agree app.vpp --fresh`",
+                     "How would agents answer without my lockfile?",
+                     "Every agent makes a valid program")
+            text("""
+                The second kind lists every open word and shows where the agents agree. A word they
+                split on is a good one to make clearer.
+            """)
+
+        section("Choose the agents"):
+            tabs:
+                tab("Quick"):
+                    text("""
+                        Compiling with a lockfile needs no AI, so each agent is a separate process.
+                        This is free and takes seconds.
+                    """)
+                    code("vpp agree app.vpp --agents 8").lang(shell)
+                tab("Your agent"):
+                    text("""
+                        The [agent you chose](/agents) answers every open word again for each test
+                        agent, always in a new conversation.
+                    """)
+                    code("vpp agree app.vpp --fresh").lang(shell)
+                tab("Subagents"):
+                    text("""
+                        Open the V++ folder in a coding agent that can start subagents, such as
+                        Claude Code, and say this.
+                    """)
+                    code("Follow agents/agree.md for app.vpp, with 4 agents")
+                tab("Any other agent"):
+                    text("Name a command that reads a question and prints an answer:")
+                    code("""
+                        vpp agree app.vpp --fresh --with "my-agent --print"
+                    """).lang(shell)
+                    text("Or start the agents yourself. Each folder has a TASK.md to follow.")
+                    code("""
+                        vpp agree app.vpp --prepare run
+                        vpp agree app.vpp --check run
+                    """).lang(shell)
+
+        section("Test more than the source"):
+            static-table("Add", "What it does"):
+                line("`--build`",
+                     """Runs the real compilers for each agent and compares the finished web
+                     pages too. Slow for Rust apps.""")
+                line("`--run \"command\"`",
+                     """Runs your own test in each result's folder. All agents must pass with the
+                     same output.""")
+
+        section("Why you can trust the result"):
+            list(
+                "The agents' own reports are ignored. The files are read and compared afterwards.",
+                "An agent that changes your script does not count.",
+                """The compiler runs once more on each agent's lockfile, so files an agent wrote
+                by hand are caught.""",
+            )
+
+        section("On every change"):
+            text("""
+                The command ends with an error when the test fails, so it works in any build system.
+                V++ tests itself this way on Linux, Windows and Mac, in
+                `.github/workflows/same.yml`.
+            """)

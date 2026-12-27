@@ -1,0 +1,91 @@
+with web-ui:
+    page("The race", "/race").group("How it works"):
+        hero("The race",
+             """Which language is fastest for a calculation? V++ does not guess. It tries C, C++
+             and Rust, and keeps the winner.""")
+            .picture("images/vee.svg", "Vee the monkey, waving")
+
+        section("Use it"):
+            code("""
+                with backend:
+                    compute("/api/median")
+                        .takes(values: numbers)
+                        .returns(median: number)
+                        .does("the median of the values, no answer for an empty list")
+
+                with web-ui:
+                    page("Median", "/"):
+                        form("/api/median")
+            """).lang(vpp)
+            text("""
+                `compute` is for work that needs only what it is given. To read or change your data,
+                use [route](/backend#route).
+            """)
+
+        section("What happens"):
+            steps(
+                "The AI writes the calculation three times: in C, C++ and Rust.",
+                """Code that reaches for files, the network or other programs is refused before
+                it runs.""",
+                """Every version answers the same 366 inputs: ordinary ones, strange ones and
+                large ones.""",
+                """Versions that are wrong are thrown out. The rest are timed on the large
+                inputs, taking turns.""",
+                "The fastest one wins. Three agents review it, and the lockfile keeps it.",
+            )
+            text("""
+                The race runs once. After that, every computer builds the winner from the lockfile,
+                so everyone gets the same program.
+            """)
+
+        section("A real race"):
+            text("""
+                The three calculations in `examples/calculator.vpp`, written by an AI agent and
+                timed once on a Linux server. Lists had 20,000 values, and prime limits were between
+                50,000 and 100,000.
+            """)
+            static-table("Calculation", "C", "C++", "Rust", "Kept"):
+                line("Median of a list",
+                     "20.5 µs",
+                     "20.4 µs",
+                     "21.6 µs",
+                     "C, because C and C++ tied")
+                line("Best streak of days",
+                     "8.9 µs",
+                     "8.9 µs",
+                     "10.8 µs",
+                     "C, because C and C++ tied")
+                line("Counting primes",
+                     "0.56 µs",
+                     "0.57 µs",
+                     "2.96 µs",
+                     "C, because C and C++ tied")
+            text("""
+                These show which version was fastest here. They do not mean that one language is
+                always faster than another.
+            """)
+
+        section("When a version is thrown out"):
+            static-table("Reason", "How it is found"):
+                line("Wrong answer", "The other two agree with each other and not with it")
+                line("Reads or writes memory it should not",
+                     """C and C++ also run in a special build that watches every memory access,
+                     on systems that have one""")
+                line("Crashes, or does not finish", "It runs as its own program with a time limit")
+                line("Does not compile", "The real compiler says so")
+            text("""
+                If all three give different answers, nobody can tell which is right. The build stops
+                and shows you the input, so you can say more exactly what you want.
+            """)
+
+        section("Good to know"):
+            list(
+                """Less than 5% apart is a tie. Rust wins ties because it checks its own memory
+                use, and C comes before C++.""",
+                """The race is run on your computer. Another computer might have picked another
+                winner, but it uses yours.""",
+                """A language is skipped when its compiler is not installed. With only one
+                version left, there is nothing to check it against, unless no other compiler
+                is installed.""",
+                "Lists can have up to 100,000 values.",
+            )

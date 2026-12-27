@@ -138,7 +138,10 @@ Approvals are kept in the lockfile, so each piece of code is reviewed once. The 
 Which language is fastest for a calculation? V++ doesn't guess. For every `compute`, the AI writes it in **C, C++ and Rust**, and they race:
 
 ```python
-compute("/api/primes").takes(limit: int).returns(count: int).does("how many prime numbers are smaller than or equal to the limit")
+compute("/api/primes")
+    .takes(limit: int)
+    .returns(count: int)
+    .does("how many prime numbers are smaller than or equal to the limit")
 ```
 
 1. All three answer the same 366 inputs. A version that is outvoted, crashes or touches memory it shouldn't is thrown out.
@@ -239,7 +242,7 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 | [calculator.vpp](examples/calculator.vpp) | Three calculations in the language that won, with no database |
 | [shop.vpp](examples/shop.vpp) | A Helm chart for three services and a nightly job |
 | [todo-tui.vpp](examples/todo-tui.vpp) | The terminal app above |
-| [docs.vpp](docs/docs.vpp) | The V++ documentation website, written in V++ |
+| [docs](docs/main.vpp) | The V++ documentation website, written in V++ |
 
 ## Docs
 
@@ -247,7 +250,7 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 
 **[Read the docs](https://master3716.github.io/VPP/)**
 
-They have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/docs.vpp), and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
+They have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/main.vpp), with one file for each page, and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
 
 ## Status
 

@@ -1,15 +1,19 @@
-"""Writes reference.vpp from the compiler's own keyword table, so the docs cannot fall behind.
+"""Writes pages/reference/ from the compiler's own keyword table, so the docs cannot fall behind.
 
 "What it becomes" is real compiler output, taken from the scripts in examples/."""
+import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE.parent))
+sys.path[:0] = [str(HERE.parent), str(HERE.parent / "tools")]
+from wrap import wrap  # noqa: E402
+
 from vpp import compiler  # noqa: E402
 from vpp.app import walk  # noqa: E402
 from vpp.icons import GROUPS as ICON_GROUPS  # noqa: E402
 from vpp.keywords import KEYWORDS, LIST_TYPES, MODS, TYPES, UI_RULES, WANT  # noqa: E402
+from vpp.parser import source  # noqa: E402
 from vpp.library import PALETTES, STYLES  # noqa: E402
 
 EXAMPLES = ["login.vpp", "tasks.vpp", "shop.vpp", "todo-tui.vpp", "calculator.vpp"]
@@ -54,6 +58,11 @@ def q(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
+def sample(code):
+    """A long sample gets each of its extras on its own line."""
+    return code if len(code) <= 90 or "\n" in code else re.sub(r"(?<=\))(?=\.[a-z]+\()", "\n    ", code)
+
+
 def wants(t):
     t = t.rstrip("?")
     return {"data": "the name of your data", "any": "text in quotes, or a name", **WANT, "icon": "the name of [an icon](/shared#icons)"}.get(t) or " or ".join(f"`{x}`" for x in t.split("|"))
@@ -65,7 +74,7 @@ def becomes():
     for name in EXAMPLES:
         src = HERE.parent / "examples" / name
         app = compiler.load(src)
-        out, lines = compiler.generate(app), src.read_text(encoding="utf-8").splitlines()
+        out, script = compiler.generate(app), src.read_text(encoding="utf-8")
         for target, (_, block) in app.prog.targets.items():
             for s in walk(block):
                 key = (target, s.head)
@@ -93,17 +102,23 @@ def becomes():
                     code = [c[cut:] for c in code[:18]]
                     if more > 0:
                         code.append(f"… {more} more lines")
-                    line = lines[s.loc.line - 1].strip()
+                    line = sample(source(script, s.loc.line).strip())
                     found[key] = (line, path, LANG[Path(path).suffix], "\n".join(code).rstrip(), name)
     return found
 
 
-out = ["# Written by make_reference.py. Do not edit.", "", "with web-ui:"]
+def write(name, lines):
+    text = wrap("\n".join(["# Written by make_reference.py. Do not edit.", "", "with web-ui:", *lines]) + "\n")
+    path = HERE / "pages" / "reference" / f"{name}.vpp"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
 real = becomes()
 for target, (title, path, intro, groups) in PAGES.items():
     names = [n for _, g in groups for n in g]
     assert sorted(names) == sorted(n for t, n in KEYWORDS if t == target), f"{target}: a word is missing from the groups"
-    out += [f'    page({q(title)}, {q(path)}).group("Reference"):', f"        hero({q(title + ' words')}, {q(intro)})"]
+    out = [f'    page({q(title)}, {q(path)}).group("Reference"):', f"        hero({q(title + ' words')}, {q(intro)})"]
     out.append(f"        static-table({q('Group')}, {q('Words')}):")
     for g, ns in groups:
         out.append(f"            line({q(g)}, {q(' '.join(f'[{n}]({path}#{n})' for n in ns))})")
@@ -112,7 +127,7 @@ for target, (title, path, intro, groups) in PAGES.items():
             k = KEYWORDS[target, n]
             out += [f"        section({q(n)}):", f"            text({q(k.summary)})"]
             live = LIVE.get(n) if target == "web-ui" else None
-            out.append(f"            code({q(chr(10).join(live) if live else k.example)}).lang(vpp)")
+            out.append(f"            code({q(chr(10).join(live) if live else sample(k.example))}).lang(vpp)")
             if live:
                 box = ["row:"] + ["    " + x for x in live] if n in ("button", "icon-button") else live
                 out += ['            card("Result"):'] + ["                " + x for x in box]
@@ -135,7 +150,9 @@ for target, (title, path, intro, groups) in PAGES.items():
                 line, where, lang, code, ex = real[target, n]
                 out += ['            details("What it becomes"):', f"                text({q(f'This line from `examples/{ex}`:')})",
                         f"                code({q(line)}).lang(vpp)", f"                code({q(code)}).lang({lang}).title({q(where)})"]
-out += ['    page("Shared", "/shared").group("Reference"):',
+    write(title.lower(), out)
+
+out = ['    page("Shared", "/shared").group("Reference"):',
         '        hero("Shared words", "Words that work in more than one place.")',
         '        section("Top level"):', '            static-table("Word", "What it does"):',
         '                line("`app(\\"My app\\")`", "Names the app.")', '                line("`data Task:`", "Describes something the app stores.")',
@@ -158,4 +175,4 @@ for g, names in ICON_GROUPS.items():
     out += [f'                icon-button({n}, {q(n)}).to("/shared#icons").style("quiet outline")' for n in names]
     out.append(f"            text({q(', '.join(f'`{n}`' for n in names))})")
 out += ['        section("Built-in palettes"):', f"            text({q(', '.join(f'`{s}`' for s in PALETTES))})"]
-(HERE / "reference.vpp").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+write("shared", out)

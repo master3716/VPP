@@ -1,0 +1,112 @@
+with web-ui:
+    page("Tutorial", "/tutorial").group("Start"):
+        hero("Build a task app",
+             """Six steps, from an empty file to something you can deploy. Each step adds to the
+             same file, `tasks.vpp`.""")
+
+        section("1. Describe your data"):
+            text("""
+                Start with what the app stores. `|` lists choices, `=` sets the starting value and
+                `?` means a field can be empty.
+            """)
+            code("""
+                app("Tasks")
+
+                data User: email, password
+
+                data Task:
+                    title: text
+                    status: todo | doing | done = todo
+                    due: date?
+            """).lang(vpp)
+
+        section("2. Add a server"):
+            text("""
+                `login` gives you accounts. `crud` gives you an API to list, create, update and
+                delete tasks. `.owned()` keeps each user's tasks private.
+            """)
+            code("""
+                with backend:
+                    login(User)
+                    crud(Task).owned().sort(due)
+            """).lang(vpp)
+            text("""
+                You did not ask for a database, but the app needs one, so the compiler adds
+                PostgreSQL and tells you.
+            """)
+
+        section("3. Add pages"):
+            text("""
+                Elements go inside a page. `.private()` shows the page only to people who are signed
+                in.
+            """)
+            code("""
+                with web-ui:
+                    page("Welcome", "/"):
+                        hero("Get things done")
+                        form(register)
+                    page("Sign in", "/login"):
+                        form(login)
+                    page("Board", "/board").private():
+                        board(Task, by: status)
+                        card("New task"):
+                            form(Task)
+            """).lang(vpp)
+            text("Start it with `vpp run tasks.vpp`. You have a working app.")
+
+        section("4. Give it a look"):
+            text("Two rules change the whole app. Add them at the top of `with web-ui:`.")
+            code("""
+                UI.palette("ocean", dark: "midnight")
+                UI.style("friendly")
+            """).lang(vpp)
+            text("""
+                Both names are [built in](/shared#built-in-styles). You can also make up your own,
+                such as `"90s arcade"`, and the AI works out what it means.
+            """)
+
+        section("5. Say what is missing"):
+            text("""
+                Where the words end, describe what you want. The AI writes the code once, and the
+                lockfile keeps it.
+            """)
+            code("""
+                with backend:
+                    route("/api/progress")
+                        .returns(late: int)
+                        .does("count my tasks that are not done and past their due date")
+
+                with web-ui:
+                    page("Progress", "/progress").private():
+                        stat("Late", "/api/progress", late)
+            """).lang(vpp)
+            text("""
+                Three agents must approve code from the AI before the app builds. If your sentence
+                can mean two things, the build stops and tells you. [How the gate works](/gate)
+            """)
+
+        section("6. Ship it"):
+            text("One more block makes a Helm chart for Kubernetes, with the app and its database.")
+            code("""
+                with helm:
+                    chart("tasks")
+                    service(app, "ghcr.io/me/tasks:0.1.0").ingress("tasks.example.com", tls: yes)
+                    postgres().storage(20gb)
+            """).lang(vpp)
+            text("""
+                Build the app, push the image with the generated `Dockerfile`, then install the
+                chart:
+            """)
+            code("""
+                vpp build tasks.vpp
+                docker build -t ghcr.io/me/tasks:0.1.0 build/tasks
+                docker push ghcr.io/me/tasks:0.1.0
+                build/tasks/helm/install.sh
+            """).lang(shell)
+
+        section("Next"):
+            grid(2):
+                card("Recipes").to("/recipes"):
+                    text("Add search, queues, timed jobs and more.")
+                card("Prove it is the same").to("/agree"):
+                    text("Have several agents build your app and compare.")

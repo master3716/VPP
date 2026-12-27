@@ -1,0 +1,21 @@
+with web-ui:
+    page("What does not work yet", "/limits").group("How it works"):
+        hero("What does not work yet", "This is version 0.2. These are the gaps to know about.")
+            .picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
+        list(
+            """**Changing data later.** Tables are created when they are missing, but an existing
+            table is not changed when you change its fields.""",
+            """**Links to users.** A field cannot link to the login data. Use `.owned()` to give
+            each user their own rows.""",
+            "**Accounts.** There is no password reset, email check or sign-in with other services.",
+            "**Files.** There are no uploads.",
+            """**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the
+            message is lost. The log says so.""",
+            """**Choosing the language.** Only `compute` picks its language by racing. Servers
+            and terminal apps are always Rust, and pages are always React.""",
+            "**Databases in Kubernetes.** The chart runs one copy, without backups.",
+            """**AI code.** Three agents review code from `.does()` and `widget()`, but they read
+            it and do not run it. Test what matters to you.""",
+            """**Fixed words use templates.** The AI writes the open words. The code for fixed
+            words comes from the compiler itself.""",
+        )

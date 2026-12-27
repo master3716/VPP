@@ -1,0 +1,126 @@
+with web-ui:
+    page("Install and run", "/start").group("Start"):
+        hero("Install and run", "One command to install, one to start a project, one to run it.")
+
+        section("Install"):
+            tabs:
+                tab("Linux and Mac"):
+                    code("curl -fsSL https://master3716.github.io/VPP/install.sh | sh").lang(shell)
+                tab("Windows"):
+                    text("In PowerShell:")
+                    code("irm https://master3716.github.io/VPP/install.ps1 | iex").lang(shell)
+                tab("With Python"):
+                    text("""
+                        For systems without a ready-made program, such as Alpine Linux. It needs
+                        Python 3.10 or newer.
+                    """)
+                    code("pip install git+https://github.com/master3716/VPP").lang(shell)
+            text("""
+                This puts one program, `vpp`, on your PATH, so it works in every folder. It needs no
+                admin rights and no Python. Open a new terminal, and try it:
+            """)
+            code("vpp --version").lang(shell)
+            text("To build apps, V++ also uses:")
+            list(
+                "[Node.js](https://nodejs.org) 22 or newer, for web pages",
+                "[Rust](https://rustup.rs), for servers and terminal apps",
+            )
+
+        section("Start a project"):
+            code("""
+                vpp init my-app
+                cd my-app
+                vpp run
+            """).lang(shell)
+            text("""
+                `vpp init` makes a small app with accounts and private notes, ready to change.
+                Without a name, it starts the project in the folder you are in.
+            """)
+            code("""
+                my-app/
+                  main.vpp          the start: name, colors, and which files belong to the app
+                  data.vpp          what the app stores
+                  backend.vpp       the server
+                  web.vpp           the pages
+                  images/logo.svg   your logo
+                  README.md
+                  .gitignore
+            """).title("What you get")
+            text("""
+                `vpp run` checks the project, builds it and starts it. The first build downloads and
+                compiles libraries, so it takes a few minutes. Later builds are much faster.
+            """)
+            text("Then open `http://localhost:8080`. Press Ctrl+C to stop.")
+
+        section("Other kinds of projects"):
+            static-table("Command", "What it starts"):
+                line("`vpp init my-app`", "A web app with accounts and a database")
+                line("`vpp init my-site --kind site`", "A website, which needs no server")
+                line("`vpp init my-tool --kind tui`", "A terminal app")
+
+        section("Projects and single files"):
+            text("""
+                Inside a project, commands need no file name. They find `main.vpp`, also from a
+                folder further in. To add a file, make it and add a line such as
+                `include("shop.vpp")` to `main.vpp`.
+            """)
+            text("Small things fit in one file, and need no project:")
+            code("""
+                vpp new notes.vpp
+                vpp run notes.vpp
+            """).lang(shell)
+
+        section("Run it"):
+            text("""
+                `vpp run` works for web apps, websites and terminal apps. A web app that stores data
+                needs PostgreSQL, and sometimes RabbitMQ:
+            """)
+            tabs:
+                tab("With Docker"):
+                    text("""
+                        Start Docker, and `vpp run` starts the database and queue for you. Your data
+                        is kept when you stop.
+                    """)
+                    code("vpp run").lang(shell)
+                tab("Your own database"):
+                    text("Give the address of a PostgreSQL database that you already run.")
+                    code("DATABASE_URL=postgres://user:password@localhost/my-app vpp run").lang(shell)
+                tab("Everything in Docker"):
+                    text("""
+                        This also runs the app itself in a container, the way it would run on a
+                        server.
+                    """)
+                    code("""
+                        vpp build
+                        cd build/my-app
+                        docker compose up --build
+                    """).lang(shell)
+
+        section("Set up your editor"):
+            text("""
+                Get errors as you type, completion and docs in your editor. [Other
+                editors](/editors)
+            """)
+            code("""
+                vpp editor vscode
+                vpp editor nvim
+            """).lang(shell)
+
+        section("Choose your agent"):
+            text("""
+                The starter script uses built-in names, so it needs no AI. For your own words,
+                choose the agent that does the AI's part:
+            """)
+            code("vpp compiler agent").lang(shell)
+            text("""
+                Pick an agent you already use, sign in, and pick a model. [More about
+                agents](/agents)
+            """)
+
+        section("Update or remove"):
+            code("vpp update").lang(shell)
+            text("""
+                This gets the newest version, and refreshes the Neovim plugin if you have it.
+                Version 0.2.0 does not have this command yet, so run the install command again
+                there. To remove V++, delete the `.vpp` folder in your home folder.
+            """)

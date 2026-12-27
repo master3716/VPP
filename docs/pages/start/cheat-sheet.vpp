@@ -1,0 +1,61 @@
+with web-ui:
+    page("Cheat sheet", "/cheat-sheet").group("Start"):
+        hero("Cheat sheet", "The whole language on one page.")
+
+        section("Shape of a script"):
+            code("""
+                app("My app")                      # the name
+                data Task: title, done: bool       # what it stores
+                include("more.vpp")                # another file
+
+                with backend:                      # what to build
+                    crud(Task).search(title)       # word(values).extra(values)
+                with web-ui:
+                    page("Home", "/"):             # a colon opens a block
+                        table(Task)                # indent with spaces
+            """).lang(vpp)
+
+        section("Fields"):
+            static-table("You write", "It means"):
+                line("`title`", "Text")
+                line("`count: int`", "A whole number")
+                line("`due: date?`", "A day that can be empty")
+                line("`size: small | big = small`", "One of these choices, starting at small")
+                line("`project: Project`", "A link to a row of other data")
+            text("[All field types](/shared#field-types)")
+
+        section("Values"):
+            static-table("Kind", "Examples"):
+                line("Text", "`\"in quotes\"`")
+                line("Long text", "Three quotes at each end")
+                line("Yes or no", "`yes`, `no`, `true`, `false`")
+                line("Time", "`30 seconds`, `7 days`, `1 week`")
+                line("Rate", "`5 per minute`")
+                line("Range", "`2 to 10`")
+                line("Size and percent", "`20gb`, `70%`")
+                line("Newest or largest first", "`-created`, `-price`")
+
+        section("Targets"):
+            static-table("Block", "You get", "Words"):
+                line("`with backend:`", "A compiled server", "[Backend](/backend)")
+                line("`with web-ui:`", "A web app or a website", "[Web](/web-ui)")
+                line("`with helm:`", "A Helm chart", "[Helm](/helm)")
+                line("`with tui:`", "A terminal app", "[Terminal](/tui)")
+
+        section("Plain words"):
+            static-table("Where", "Example"):
+                line("A look", "`.style(\"90s arcade\")`")
+                line("Colors", "`UI.palette(\"northern lights\")`")
+                line("Server code", "`.does(\"count my late tasks\")`")
+                line("A part of a page", "`widget(\"a tip calculator\")`")
+
+        section("Daily commands"):
+            code("""
+                vpp check app.vpp      # look for mistakes
+                vpp run app.vpp        # build it and start it
+                vpp build app.vpp      # make it ready to ship
+                vpp review app.vpp     # have agents review the AI's code
+                vpp explain app.vpp    # what did it decide for me?
+                vpp compiler agent     # choose the agent and model
+                vpp editor vscode      # help while you type
+            """).lang(shell)

@@ -1,0 +1,267 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Shared", "/shared").group("Reference"):
+        hero("Shared words", "Words that work in more than one place.")
+
+        section("Top level"):
+            static-table("Word", "What it does"):
+                line("`app(\"My app\")`", "Names the app.")
+                line("`data Task:`", "Describes something the app stores.")
+                line("`with backend:`", "Starts a block for one target.")
+                line("`include(\"more.vpp\")`", "Adds another file.")
+
+        section("Field types"):
+            code("""
+                data Task:
+                    title: text
+                    status: todo | doing | done = todo
+                    due: date?
+            """).lang(vpp)
+            static-table("Type", "What it holds"):
+                line("`text`", "One line of text. This is the default.")
+                line("`long`", "Text with many lines.")
+                line("`int`", "A whole number.")
+                line("`number`", "A number with decimals.")
+                line("`bool`", "True or false.")
+                line("`date`", "A day.")
+                line("`time`", "A day and a time.")
+                line("`email`", "An email address. A field called email gets this by itself.")
+                line("`url`", "A web address.")
+                line("`password`", "A password, stored only as a hash. Only for login data.")
+                line("`ints`", "Many whole numbers. Only for compute.")
+                line("`numbers`", "Many numbers. Only for compute.")
+                line("`a | b | c`", "One of these choices.")
+                line("`Project`", "A link to a row of other data.")
+
+        section("Rules for the whole app"):
+            code("""
+                UI.palette("ocean", dark: "midnight")
+                UI.style("apple")
+            """).lang(vpp)
+            static-table("Rule", "What it does"):
+                line("`UI.palette()`",
+                     """Colors for the whole app, by name. Add dark: or light: for a second
+                     palette and a switch.""")
+                line("`UI.logo()`",
+                     "A picture beside the app's name, and the icon in the browser tab.")
+                line("`UI.source()`",
+                     "Where the code lives. Adds an icon to the menu that opens it.")
+                line("`UI.style()`", "A look for the whole app, by name.")
+                line("`UI.layout()`",
+                     """Where the menu goes. Default top. docs adds search, a page outline and
+                     next links.""")
+                line("`UI.direction()`", "Reading direction. Use rtl for Hebrew or Arabic.")
+
+        section("Looks for one element"):
+            text("Most web elements take these.")
+            static-table("Add", "What it does"):
+                line("`.style()`", "Gives this element and everything in it a look, by name.")
+                line("`.align()`", "Aligns the content.")
+
+        section("Built-in styles"):
+            text("""
+                These need no AI and mean the same thing in every script. Each button below wears
+                its own.
+            """)
+            row:
+                button("plain").to("/shared#built-in-styles").style("plain")
+                button("apple").to("/shared#built-in-styles").style("apple")
+                button("pill").to("/shared#built-in-styles").style("pill")
+                button("brutalist").to("/shared#built-in-styles").style("brutalist")
+                button("paper").to("/shared#built-in-styles").style("paper")
+                button("terminal").to("/shared#built-in-styles").style("terminal")
+                button("friendly").to("/shared#built-in-styles").style("friendly")
+                button("dense").to("/shared#built-in-styles").style("dense")
+
+        section("Icons"):
+            text("Use these names in `icon-button`. The names are in the same order as the icons.")
+            subheading("Actions")
+            row:
+                icon-button(plus, "plus").to("/shared#icons").style("quiet outline")
+                icon-button(minus, "minus").to("/shared#icons").style("quiet outline")
+                icon-button(check, "check").to("/shared#icons").style("quiet outline")
+                icon-button(close, "close").to("/shared#icons").style("quiet outline")
+                icon-button(edit, "edit").to("/shared#icons").style("quiet outline")
+                icon-button(trash, "trash").to("/shared#icons").style("quiet outline")
+                icon-button(save, "save").to("/shared#icons").style("quiet outline")
+                icon-button(copy, "copy").to("/shared#icons").style("quiet outline")
+                icon-button(search, "search").to("/shared#icons").style("quiet outline")
+                icon-button(filter, "filter").to("/shared#icons").style("quiet outline")
+                icon-button(refresh, "refresh").to("/shared#icons").style("quiet outline")
+                icon-button(undo, "undo").to("/shared#icons").style("quiet outline")
+                icon-button(redo, "redo").to("/shared#icons").style("quiet outline")
+                icon-button(download, "download").to("/shared#icons").style("quiet outline")
+                icon-button(upload, "upload").to("/shared#icons").style("quiet outline")
+                icon-button(send, "send").to("/shared#icons").style("quiet outline")
+                icon-button(share, "share").to("/shared#icons").style("quiet outline")
+                icon-button(print, "print").to("/shared#icons").style("quiet outline")
+                icon-button(login, "login").to("/shared#icons").style("quiet outline")
+                icon-button(logout, "logout").to("/shared#icons").style("quiet outline")
+                icon-button(settings, "settings").to("/shared#icons").style("quiet outline")
+                icon-button(menu, "menu").to("/shared#icons").style("quiet outline")
+                icon-button(more, "more").to("/shared#icons").style("quiet outline")
+            text("""
+                `plus`, `minus`, `check`, `close`, `edit`, `trash`, `save`, `copy`, `search`,
+                `filter`, `refresh`, `undo`, `redo`, `download`, `upload`, `send`, `share`, `print`,
+                `login`, `logout`, `settings`, `menu`, `more`
+            """)
+            subheading("Arrows")
+            row:
+                icon-button(arrow-up, "arrow-up").to("/shared#icons").style("quiet outline")
+                icon-button(arrow-down, "arrow-down").to("/shared#icons").style("quiet outline")
+                icon-button(arrow-left, "arrow-left").to("/shared#icons").style("quiet outline")
+                icon-button(arrow-right, "arrow-right").to("/shared#icons").style("quiet outline")
+                icon-button(chevron-up, "chevron-up").to("/shared#icons").style("quiet outline")
+                icon-button(chevron-down, "chevron-down").to("/shared#icons").style("quiet outline")
+                icon-button(chevron-left, "chevron-left").to("/shared#icons").style("quiet outline")
+                icon-button(chevron-right, "chevron-right")
+                    .to("/shared#icons")
+                    .style("quiet outline")
+                icon-button(external-link, "external-link")
+                    .to("/shared#icons")
+                    .style("quiet outline")
+                icon-button(maximize, "maximize").to("/shared#icons").style("quiet outline")
+                icon-button(zoom-in, "zoom-in").to("/shared#icons").style("quiet outline")
+                icon-button(zoom-out, "zoom-out").to("/shared#icons").style("quiet outline")
+            text("""
+                `arrow-up`, `arrow-down`, `arrow-left`, `arrow-right`, `chevron-up`, `chevron-down`,
+                `chevron-left`, `chevron-right`, `external-link`, `maximize`, `zoom-in`, `zoom-out`
+            """)
+            subheading("Things")
+            row:
+                icon-button(home, "home").to("/shared#icons").style("quiet outline")
+                icon-button(user, "user").to("/shared#icons").style("quiet outline")
+                icon-button(users, "users").to("/shared#icons").style("quiet outline")
+                icon-button(user-plus, "user-plus").to("/shared#icons").style("quiet outline")
+                icon-button(mail, "mail").to("/shared#icons").style("quiet outline")
+                icon-button(phone, "phone").to("/shared#icons").style("quiet outline")
+                icon-button(message, "message").to("/shared#icons").style("quiet outline")
+                icon-button(bell, "bell").to("/shared#icons").style("quiet outline")
+                icon-button(calendar, "calendar").to("/shared#icons").style("quiet outline")
+                icon-button(clock, "clock").to("/shared#icons").style("quiet outline")
+                icon-button(file, "file").to("/shared#icons").style("quiet outline")
+                icon-button(folder, "folder").to("/shared#icons").style("quiet outline")
+                icon-button(book, "book").to("/shared#icons").style("quiet outline")
+                icon-button(bookmark, "bookmark").to("/shared#icons").style("quiet outline")
+                icon-button(tag, "tag").to("/shared#icons").style("quiet outline")
+                icon-button(flag, "flag").to("/shared#icons").style("quiet outline")
+                icon-button(image, "image").to("/shared#icons").style("quiet outline")
+                icon-button(camera, "camera").to("/shared#icons").style("quiet outline")
+                icon-button(video, "video").to("/shared#icons").style("quiet outline")
+                icon-button(music, "music").to("/shared#icons").style("quiet outline")
+                icon-button(mic, "mic").to("/shared#icons").style("quiet outline")
+                icon-button(volume, "volume").to("/shared#icons").style("quiet outline")
+                icon-button(link, "link").to("/shared#icons").style("quiet outline")
+                icon-button(pin, "pin").to("/shared#icons").style("quiet outline")
+                icon-button(map, "map").to("/shared#icons").style("quiet outline")
+                icon-button(location, "location").to("/shared#icons").style("quiet outline")
+                icon-button(globe, "globe").to("/shared#icons").style("quiet outline")
+            text("""
+                `home`, `user`, `users`, `user-plus`, `mail`, `phone`, `message`, `bell`,
+                `calendar`, `clock`, `file`, `folder`, `book`, `bookmark`, `tag`, `flag`, `image`,
+                `camera`, `video`, `music`, `mic`, `volume`, `link`, `pin`, `map`, `location`,
+                `globe`
+            """)
+            subheading("Marks")
+            row:
+                icon-button(heart, "heart").to("/shared#icons").style("quiet outline")
+                icon-button(star, "star").to("/shared#icons").style("quiet outline")
+                icon-button(thumbs-up, "thumbs-up").to("/shared#icons").style("quiet outline")
+                icon-button(thumbs-down, "thumbs-down").to("/shared#icons").style("quiet outline")
+                icon-button(eye, "eye").to("/shared#icons").style("quiet outline")
+                icon-button(eye-off, "eye-off").to("/shared#icons").style("quiet outline")
+                icon-button(lock, "lock").to("/shared#icons").style("quiet outline")
+                icon-button(key, "key").to("/shared#icons").style("quiet outline")
+                icon-button(shield, "shield").to("/shared#icons").style("quiet outline")
+                icon-button(info, "info").to("/shared#icons").style("quiet outline")
+                icon-button(help, "help").to("/shared#icons").style("quiet outline")
+                icon-button(warning, "warning").to("/shared#icons").style("quiet outline")
+                icon-button(success, "success").to("/shared#icons").style("quiet outline")
+                icon-button(error, "error").to("/shared#icons").style("quiet outline")
+                icon-button(sun, "sun").to("/shared#icons").style("quiet outline")
+                icon-button(moon, "moon").to("/shared#icons").style("quiet outline")
+                icon-button(sparkles, "sparkles").to("/shared#icons").style("quiet outline")
+                icon-button(lightbulb, "lightbulb").to("/shared#icons").style("quiet outline")
+                icon-button(trophy, "trophy").to("/shared#icons").style("quiet outline")
+                icon-button(gift, "gift").to("/shared#icons").style("quiet outline")
+            text("""
+                `heart`, `star`, `thumbs-up`, `thumbs-down`, `eye`, `eye-off`, `lock`, `key`,
+                `shield`, `info`, `help`, `warning`, `success`, `error`, `sun`, `moon`, `sparkles`,
+                `lightbulb`, `trophy`, `gift`
+            """)
+            subheading("Work and data")
+            row:
+                icon-button(chart, "chart").to("/shared#icons").style("quiet outline")
+                icon-button(list, "list").to("/shared#icons").style("quiet outline")
+                icon-button(grid, "grid").to("/shared#icons").style("quiet outline")
+                icon-button(table, "table").to("/shared#icons").style("quiet outline")
+                icon-button(layers, "layers").to("/shared#icons").style("quiet outline")
+                icon-button(database, "database").to("/shared#icons").style("quiet outline")
+                icon-button(server, "server").to("/shared#icons").style("quiet outline")
+                icon-button(cloud, "cloud").to("/shared#icons").style("quiet outline")
+                icon-button(wifi, "wifi").to("/shared#icons").style("quiet outline")
+                icon-button(terminal, "terminal").to("/shared#icons").style("quiet outline")
+                icon-button(code, "code").to("/shared#icons").style("quiet outline")
+                icon-button(bug, "bug").to("/shared#icons").style("quiet outline")
+                icon-button(bot, "bot").to("/shared#icons").style("quiet outline")
+                icon-button(package, "package").to("/shared#icons").style("quiet outline")
+                icon-button(rocket, "rocket").to("/shared#icons").style("quiet outline")
+                icon-button(zap, "zap").to("/shared#icons").style("quiet outline")
+                icon-button(power, "power").to("/shared#icons").style("quiet outline")
+                icon-button(wrench, "wrench").to("/shared#icons").style("quiet outline")
+                icon-button(palette, "palette").to("/shared#icons").style("quiet outline")
+            text("""
+                `chart`, `list`, `grid`, `table`, `layers`, `database`, `server`, `cloud`, `wifi`,
+                `terminal`, `code`, `bug`, `bot`, `package`, `rocket`, `zap`, `power`, `wrench`,
+                `palette`
+            """)
+            subheading("Shops")
+            row:
+                icon-button(cart, "cart").to("/shared#icons").style("quiet outline")
+                icon-button(wallet, "wallet").to("/shared#icons").style("quiet outline")
+                icon-button(card, "card").to("/shared#icons").style("quiet outline")
+                icon-button(truck, "truck").to("/shared#icons").style("quiet outline")
+            text("`cart`, `wallet`, `card`, `truck`")
+            subheading("Media")
+            row:
+                icon-button(play, "play").to("/shared#icons").style("quiet outline")
+                icon-button(pause, "pause").to("/shared#icons").style("quiet outline")
+                icon-button(stop, "stop").to("/shared#icons").style("quiet outline")
+                icon-button(history, "history").to("/shared#icons").style("quiet outline")
+            text("`play`, `pause`, `stop`, `history`")
+            subheading("Sites")
+            row:
+                icon-button(github, "github").to("/shared#icons").style("quiet outline")
+                icon-button(gitlab, "gitlab").to("/shared#icons").style("quiet outline")
+                icon-button(bitbucket, "bitbucket").to("/shared#icons").style("quiet outline")
+                icon-button(codeberg, "codeberg").to("/shared#icons").style("quiet outline")
+                icon-button(discord, "discord").to("/shared#icons").style("quiet outline")
+                icon-button(youtube, "youtube").to("/shared#icons").style("quiet outline")
+                icon-button(x, "x").to("/shared#icons").style("quiet outline")
+                icon-button(mastodon, "mastodon").to("/shared#icons").style("quiet outline")
+                icon-button(bluesky, "bluesky").to("/shared#icons").style("quiet outline")
+                icon-button(reddit, "reddit").to("/shared#icons").style("quiet outline")
+                icon-button(telegram, "telegram").to("/shared#icons").style("quiet outline")
+                icon-button(whatsapp, "whatsapp").to("/shared#icons").style("quiet outline")
+                icon-button(instagram, "instagram").to("/shared#icons").style("quiet outline")
+                icon-button(facebook, "facebook").to("/shared#icons").style("quiet outline")
+                icon-button(tiktok, "tiktok").to("/shared#icons").style("quiet outline")
+                icon-button(twitch, "twitch").to("/shared#icons").style("quiet outline")
+                icon-button(stackoverflow, "stackoverflow")
+                    .to("/shared#icons")
+                    .style("quiet outline")
+                icon-button(npm, "npm").to("/shared#icons").style("quiet outline")
+                icon-button(pypi, "pypi").to("/shared#icons").style("quiet outline")
+                icon-button(docker, "docker").to("/shared#icons").style("quiet outline")
+            text("""
+                `github`, `gitlab`, `bitbucket`, `codeberg`, `discord`, `youtube`, `x`, `mastodon`,
+                `bluesky`, `reddit`, `telegram`, `whatsapp`, `instagram`, `facebook`, `tiktok`,
+                `twitch`, `stackoverflow`, `npm`, `pypi`, `docker`
+            """)
+
+        section("Built-in palettes"):
+            text("""
+                `plain`, `sunset`, `ocean`, `forest`, `midnight`, `ember`, `mono`, `dark purple`,
+                `lavender`, `matrix`
+            """)

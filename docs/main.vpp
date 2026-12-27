@@ -1,0 +1,42 @@
+# The V++ docs website, written in V++. In this folder, "vpp run" builds it and starts it.
+app("V++")
+
+UI.palette("dark purple", light: "lavender")
+UI.style("apple")
+UI.logo("images/logo.svg")
+UI.source("https://github.com/master3716/VPP")
+UI.layout(docs)
+
+# Each page has its own file. This order is the order of the menu.
+
+# Start
+include("pages/start/introduction.vpp")
+include("pages/start/install.vpp")
+include("pages/start/tutorial.vpp")
+include("pages/start/cheat-sheet.vpp")
+
+# Guides
+include("pages/guides/examples.vpp")
+include("pages/guides/recipes.vpp")
+include("pages/guides/editor.vpp")
+include("pages/guides/problems.vpp")
+
+# How it works
+include("pages/how-it-works/same.vpp")
+include("pages/how-it-works/gate.vpp")
+include("pages/how-it-works/race.vpp")
+include("pages/how-it-works/agents.vpp")
+include("pages/how-it-works/agree.vpp")
+include("pages/how-it-works/why.vpp")
+include("pages/how-it-works/commands.vpp")
+include("pages/how-it-works/limits.vpp")
+
+# More
+include("pages/more/vee.vpp")
+
+# Reference, written by make_reference.py
+include("pages/reference/backend.vpp")
+include("pages/reference/web.vpp")
+include("pages/reference/helm.vpp")
+include("pages/reference/terminal.vpp")
+include("pages/reference/shared.vpp")

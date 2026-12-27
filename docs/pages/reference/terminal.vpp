@@ -1,0 +1,143 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Terminal", "/tui").group("Reference"):
+        hero("Terminal words",
+             "Words under `with tui:`. They become a terminal app. Elements go inside a screen.")
+        static-table("Group", "Words"):
+            line("Screens",
+                 """[screen](/tui#screen) [row](/tui#row) [column](/tui#column)
+                 [heading](/tui#heading) [text](/tui#text) [table](/tui#table)
+                 [stat](/tui#stat) [gauge](/tui#gauge) [chart](/tui#chart)
+                 [command](/tui#command)""")
+
+        section("screen"):
+            text("A screen. Screens become tabs.")
+            code("""
+                screen("Tasks"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`title`", "Text in quotes")
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("""
+                    screen("Tasks"):
+                """).lang(vpp)
+                code("""
+                    Screen { title: "Tasks", items: &[
+                """).lang(rust).title("tui/src/main.rs")
+
+        section("row"):
+            text("Side by side.")
+            code("row:").lang(vpp)
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("row:").lang(vpp)
+                code("Item::Row(&[").lang(rust).title("tui/src/main.rs")
+
+        section("column"):
+            text("One under the other.")
+            code("column:").lang(vpp)
+
+        section("heading"):
+            text("A bold line.")
+            code("""
+                heading("Today")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+
+        section("text"):
+            text("Plain text.")
+            code("""
+                text("Press a to add a task")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+
+        section("table"):
+            text("""
+                Rows you can add, edit, delete and filter. They are saved in a file on the computer.
+            """)
+            code("table(Task).columns(title, done).sort(-created)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.columns()`", "Which fields to show, in order. Default all.")
+                line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("table(Task).columns(done, title, priority, due).sort(-priority)").lang(vpp)
+                code("""
+                    Item::Table { data: 0, columns: &["done", "title", "priority", "due"], sort: "priority", desc: true },
+                """).lang(rust).title("tui/src/main.rs")
+
+        section("stat"):
+            text("A count of rows.")
+            code("""
+                stat("Open", Task).filter(done: false)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`label`", "Text in quotes")
+                line("`data`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("""
+                    stat("Open", Task).filter(done: false)
+                """).lang(vpp)
+                code("""
+                    Item::Stat { label: "Open", data: 0, filter: &[("done", "false")] },
+                """).lang(rust).title("tui/src/main.rs")
+
+        section("gauge"):
+            text("How much of the total matches the filter.")
+            code("""
+                gauge("Done", Task).filter(done: true)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`label`", "Text in quotes")
+                line("`data`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("""
+                    gauge("Done", Task).filter(done: true)
+                """).lang(vpp)
+                code("""
+                    Item::Gauge { label: "Done", data: 0, filter: &[("done", "true")] },
+                """).lang(rust).title("tui/src/main.rs")
+
+        section("chart"):
+            text("A bar chart that counts rows for each choice.")
+            code("chart(Task, by: priority)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`by:`", "The field with the choices.")
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("chart(Task, by: priority)").lang(vpp)
+                code("""
+                    Item::Chart { data: 0, by: "priority" },
+                """).lang(rust).title("tui/src/main.rs")
+
+        section("command"):
+            text("Runs a command again and again and shows its output.")
+            code("""
+                command("uptime").every(5 seconds)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`command`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.every()`", "How often to run again. Default 5 seconds.")
+                line("`.title()`", "A title above the element.")
+            details("What it becomes"):
+                text("This line from `examples/todo-tui.vpp`:")
+                code("""
+                    command("date").title("Clock").every(1 second)
+                """).lang(vpp)
+                code("""
+                    Item::Command { title: "Clock", run: "date", seconds: 1 },
+                """).lang(rust).title("tui/src/main.rs")

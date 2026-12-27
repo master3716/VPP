@@ -1,0 +1,260 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Backend", "/backend").group("Reference"):
+        hero("Backend words", "Words under `with backend:`. They become a compiled server.")
+        static-table("Group", "Words"):
+            line("Services",
+                 """[postgres](/backend#postgres) [rabbitmq](/backend#rabbitmq)
+                 [port](/backend#port) [cors](/backend#cors)""")
+            line("Accounts and data", "[login](/backend#login) [crud](/backend#crud)")
+            line("Your own logic",
+                 "[route](/backend#route) [compute](/backend#compute) [every](/backend#every)")
+            line("Messages", "[publish](/backend#publish) [consume](/backend#consume)")
+
+        section("postgres"):
+            text("Uses a PostgreSQL database. Added for you when something needs it.")
+            code("postgres().pool(20)").lang(vpp)
+            static-table("Add", "What it does"):
+                line("`.pool()`", "Most database connections open at once. Default 10.")
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("postgres().pool(20)").lang(vpp)
+                code("""
+                    let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;
+                    let db = PgPoolOptions::new().max_connections(20).connect(&url).await?;
+                    sqlx::raw_sql(include_str!("schema.sql")).execute(&db).await?;
+                """).lang(rust).title("backend/src/main.rs")
+
+        section("rabbitmq"):
+            text("Uses RabbitMQ. Added for you when something needs it.")
+            code("rabbitmq()").lang(vpp)
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("rabbitmq()").lang(vpp)
+                code("""
+                    - name: RABBITMQ_URL
+                      valueFrom:
+                        secretKeyRef:
+                          name: {{ include "chart.name" . }}-rabbitmq
+                          key: url
+                """).lang(yaml).title("helm/templates/app.yaml")
+
+        section("port"):
+            text("Port the server listens on. Default 8080.")
+            code("port(3000)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`number`", "A whole number")
+
+        section("cors"):
+            text("Lets pages on other sites call the API.")
+            code("""
+                cors("https://example.com")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`origins`", "Text in quotes, one or more")
+
+        section("login"):
+            text("Accounts, sign-in and sessions, stored in the data you name.")
+            code("login(User).limit(5 per minute).session(7 days)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`users`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.limit()`",
+                     "Most sign-in attempts for one account from one address. Default 5 per minute.")
+                line("`.session()`", "How long a sign-in lasts. Default 7 days.")
+                line("`.closed()`", "Turns off public registration.")
+            details("What it becomes"):
+                text("This line from `examples/login.vpp`:")
+                code("login(User).limit(5 per minute)").lang(vpp)
+                code("""
+                    .route("/ready", get(|axum::extract::State(app): axum::extract::State<App>| async move {
+                        sqlx::query("SELECT 1").execute(&app.db).await.map(|_| "ok").map_err(support::AppError::from)
+                    }))
+                    .route("/api/auth/login", post(auth::sign_in))
+                    .route("/api/auth/logout", post(auth::sign_out))
+                    .route("/api/auth/me", get(auth::me))
+                    .route("/api/auth/register", post(auth::sign_up))
+                """).lang(rust).title("backend/src/main.rs")
+
+        section("crud"):
+            text("An API to list, create, update and delete rows.")
+            code("crud(Task).owned().search(title).sort(-created)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.owned()`",
+                     "Each row belongs to the user who made it, and only they can see or change it.")
+                line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
+                line("`.only()`", "Builds only these actions.")
+                line("`.search()`",
+                     "Lets people search. In crud, name the text fields to search in.")
+                line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
+                line("`.page()`", "Rows per page. Default 20.")
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("crud(Project).owned().sort(name)").lang(vpp)
+                code("""
+                    #[derive(Deserialize)]
+                    pub struct ProjectQuery {
+                        page: Option<i64>,
+                        size: Option<i64>,
+                        q: Option<String>,
+                    }
+
+                    pub async fn list_projects(State(app): State<App>, session: Session, Query(query): Query<ProjectQuery>) -> Result<Json<Page<Project>>, AppError> {
+                        let (page, size) = (query.page.unwrap_or(1).clamp(1, 1_000_000), query.size.unwrap_or(20).clamp(1, 100));
+                        let items = sqlx::query_as("SELECT id, \"name\", created_at FROM \"projects\" WHERE owner_id = $1 ORDER BY \"name\" ASC NULLS LAST, id ASC LIMIT $2 OFFSET $3")
+                            .bind(session.user_id)
+                            .bind(size).bind((page - 1) * size).fetch_all(&app.db).await?;
+                        let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM \"projects\" WHERE owner_id = $1")
+                            .bind(session.user_id)
+                            .fetch_one(&app.db).await?;
+                        Ok(Json(Page { items, total, page, size }))
+                    }
+
+                    … 3 more lines
+                """).lang(rust).title("backend/src/api.rs")
+
+        section("route"):
+            text("An API route of your own.")
+            code("""
+                route("/api/stats").returns(open: int).does("count the tasks that are not done")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`path`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.method()`",
+                     "HTTP method. Default get, or post when the route takes values.")
+                line("`.takes()`", "Values the route needs, with their types.")
+                line("`.returns()`", "Values the route answers with, with their types.")
+                line("`.does()`",
+                     """Says in plain words what the code must do. The AI writes it, and the
+                     lockfile keeps it.""")
+                line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("""
+                    route("/api/progress")
+                        .returns(open: int, late: int, percent: int)
+                        .does("count my tasks that are not done, count those that are not done and past their due date, and the percent of all my tasks that are done, rounded, 0 when I have none")
+                """).lang(vpp)
+                code("""
+                    pub async fn route_progress(app: &App, input: Value, user_id: Option<i64>) -> Result<Value, AppError> {
+                        let (open, late, total): (i64, i64, i64) = sqlx::query_as::<_, (i64, i64, i64)>(
+                            "SELECT COUNT(*) FILTER (WHERE status <> 'done'), \
+                                    COUNT(*) FILTER (WHERE status <> 'done' AND due < CURRENT_DATE), \
+                                    COUNT(*) \
+                             FROM tasks WHERE owner_id = $1",
+                        )
+                        .bind(user_id)
+                        .fetch_one(&app.db)
+                        .await?;
+                        let done = total - open;
+                        let percent = if total == 0 {
+                            0
+                        } else {
+                            (done * 100 + total / 2) / total
+                        };
+                        Ok(serde_json::json!({ "open": open, "late": late, "percent": percent }))
+                    }
+                """).lang(rust).title("backend/src/ai.rs")
+
+        section("compute"):
+            text("""
+                An API route that only calculates. The AI writes it in C, C++ and Rust, and the
+                fastest correct version wins.
+            """)
+            code("""
+                compute("/api/median")
+                    .takes(values: numbers)
+                    .returns(median: number)
+                    .does("the median of the values")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`path`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.takes()`", "Values the route needs, with their types.")
+                line("`.returns()`", "Values the route answers with, with their types.")
+                line("`.does()`",
+                     """Says in plain words what the code must do. The AI writes it, and the
+                     lockfile keeps it.""")
+                line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
+            details("What it becomes"):
+                text("This line from `examples/calculator.vpp`:")
+                code("""
+                    compute("/api/median")
+                        .takes(values: numbers)
+                        .returns(median: number)
+                        .does("the median of the values: the middle one after sorting, or the average of the two middle ones when their count is even. No answer for an empty list")
+                """).lang(vpp)
+                code("    // Calculations get their own thread, so a long one does not hold up other visitors.\n    let answer = tokio::task::spawn_blocking(move || crate::compute::compute_median(&input.values)).await.map_err(|e| AppError::Internal(e.to_string()))?;\n    let (median,) = answer.ok_or_else(|| AppError::bad(\"There is no answer for these values\"))?;\n    if !(median.is_finite()) {\n        return Err(AppError::bad(\"There is no answer for these values\"));\n    }\n    Ok(Json(ComputeMedianAnswer { median }))\n}").lang(rust).title("backend/src/api.rs")
+
+        section("every"):
+            text("Runs a job on a timer, once even when many copies run.")
+            code("""
+                every(1 hour).does("delete tasks that were done more than 30 days ago")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`gap`", "A length of time such as 7 days")
+            static-table("Add", "What it does"):
+                line("`.does()`",
+                     """Says in plain words what the code must do. The AI writes it, and the
+                     lockfile keeps it.""")
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("""
+                    every(1 hour).does("delete tasks that are done and were made more than 90 days ago")
+                """).lang(vpp)
+                code("""
+                    pub async fn job_1(app: &App, input: Value, user_id: Option<i64>) -> Result<Value, AppError> {
+                        sqlx::query("DELETE FROM tasks WHERE status = 'done' AND created_at < now() - INTERVAL '90 days'")
+                            .execute(&app.db)
+                            .await?;
+                        Ok(serde_json::json!(null))
+                    }
+                """).lang(rust).title("backend/src/ai.rs")
+
+        section("publish"):
+            text("Sends a message to a queue when a row changes.")
+            code("""
+                publish("tasks.created").on(create, Task)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`queue`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.on()`", "Sends the row when this happens.")
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("""
+                    publish("tasks.created").on(create, Task)
+                """).lang(vpp)
+                code("""
+                    if let Err(e) = app.mq.publish("tasks.created", &row).await {
+                        tracing::error!("the row was saved, but the message was not sent: {e}");
+                    }
+                """).lang(rust).title("backend/src/api.rs")
+
+        section("consume"):
+            text("Handles every message in a queue.")
+            code("""
+                consume("tasks.created").log()
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`queue`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.log()`", "Writes each message to the log.")
+                line("`.does()`",
+                     """Says in plain words what the code must do. The AI writes it, and the
+                     lockfile keeps it.""")
+            details("What it becomes"):
+                text("This line from `examples/tasks.vpp`:")
+                code("""
+                    consume("tasks.created").log()
+                """).lang(vpp)
+                code("""
+                    app.mq.consume("tasks.created", |message| async move {
+                        tracing::info!(queue = "tasks.created", "{message}");
+                        Ok(())
+                    });
+                """).lang(rust).title("backend/src/main.rs")
