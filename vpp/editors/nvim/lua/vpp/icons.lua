@@ -15,14 +15,15 @@ function M.color()
   vim.api.nvim_set_hl(0, "VppIcon", { fg = purple, ctermfg = 141, default = true })
 end
 
--- For setups without lazy.nvim: adds the icons to whatever is there once Neovim has started.
+-- Adds the icons to the icon plugin that is there, if one is loaded.
 function M.add()
   local mini = rawget(_G, "MiniIcons")
-  if mini then
-    mini.config = vim.tbl_deep_extend("force", mini.config, M.mini)
-  end
   local devicons = package.loaded["nvim-web-devicons"]
-  if devicons and devicons.set_icon and not mini then
+  if mini then
+    if (mini.config.extension or {}).vpp == nil then -- your own choice stays
+      mini.setup(vim.tbl_deep_extend("keep", mini.config, M.mini))
+    end
+  elseif devicons and devicons.set_icon then
     devicons.set_icon(M.devicons)
   end
 end

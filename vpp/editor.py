@@ -18,21 +18,6 @@ return {
     lazy = false, -- it tells Neovim what a .vpp file is, so it has to be there from the start
     opts = {},
   },
-  -- Icons for .vpp files, when you have one of these. "optional" means they are not installed for this.
-  {
-    "nvim-mini/mini.icons",
-    optional = true,
-    opts = function(_, opts)
-      return vim.tbl_deep_extend("force", opts, require("vpp.icons").mini)
-    end,
-  },
-  {
-    "nvim-tree/nvim-web-devicons",
-    optional = true,
-    opts = function(_, opts)
-      return vim.tbl_deep_extend("force", opts, { override_by_extension = require("vpp.icons").devicons })
-    end,
-  },
 }
 '''
 
@@ -54,7 +39,7 @@ def lazy():
         return
     spec = config / "lua" / "plugins" / "vpp.lua"
     if spec.exists():
-        print(f"lazy.nvim loads it through {spec}, which was there already.")
+        print(f"lazy.nvim loads it through {spec}, which was there already. If something is missing, delete that file and run this again.")
     elif spec.parent.is_dir():
         spec.write_text(LAZY, encoding="utf-8", newline="\n")
         print(f"You use lazy.nvim, so {spec} now loads it.")
