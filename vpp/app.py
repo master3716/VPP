@@ -106,6 +106,10 @@ class App:
         if "logo" in self.ui["web-ui"]:
             name, loc = self.ui["web-ui"]["logo"]
             self.ui["web-ui"]["logo"] = (self.asset(name, loc), loc)
+        if "source" in self.ui["web-ui"]:
+            address, loc = self.ui["web-ui"]["source"]
+            if not re.fullmatch(r"https?://[\w.-]+(:\d+)?([/?#]\S*)?", address):
+                raise VppError(f"{address!r} is not a web address", loc, 'write it like UI.source("https://github.com/you/app")')
 
     def block(self, target):
         return self.prog.targets.get(target, (None, []))[1]

@@ -77,7 +77,7 @@ function useApi<T>(path: string | null, watch: string, live = false) {
 
 // ---- pages ----
 interface Site {
-  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; logo?: string;
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; source?: string; logo?: string;
 }
 type User = { id: number; email: string } | null | undefined;
 const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void } | null>(null);
@@ -134,6 +134,8 @@ export function Site(site: Site) {
   else if (page.isPrivate && !user) body = <div className="narrow"><p className="muted">Sign in to see this page.</p><AuthForm mode="login" /></div>;
   else body = <View key={path} />;
   const docs = site.layout === "docs";
+  const host = site.source ? new URL(site.source).hostname : "";
+  const source = site.source && <a className="source" href={site.source} target="_blank" rel="noreferrer">{host === "github.com" ? "GitHub" : host === "gitlab.com" ? "GitLab" : "Source code"} <span aria-hidden="true">↗</span></a>;
   const at = shown.findIndex((p) => p.path === path);
   const outline = docs ? (site.index ?? []).filter((e) => e.path === path && e.id) : [];
   return (
@@ -143,14 +145,16 @@ export function Site(site: Site) {
         <header className="menu">
           <A to={site.pages[0].path} className="brand">{site.logo && <img src={site.logo} alt="" />}{site.name}</A>
           {(docs || site.themes) && <div className="menu-tools">{docs && <Search index={site.index ?? []} />}{site.themes && <ThemeSwitch second={site.themes} />}</div>}
-          {(shown.length > 1 || site.auth) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
+          {(shown.length > 1 || site.auth || site.source) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
           <nav className={menu ? "open" : ""} aria-label="Pages">
+            {docs && source}
             {shown.length > 1 && groups.map((g) => (
               <div className="group" key={g ?? ""}>
                 {g && <span className="group-title">{g}</span>}
                 {shown.filter((p) => p.group === g).map((p) => <A key={p.path} to={p.path} current={p.path === path}>{p.title}</A>)}
               </div>
             ))}
+            {!docs && source}
             {user && <SignOut quiet />}
           </nav>
         </header>

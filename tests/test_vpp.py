@@ -118,6 +118,16 @@ class Pictures(Base):
             self.fails(WEB + f'        image("{name}", "A")\n', message)
 
 
+class SourceLink(Base):
+    def test_it_reaches_the_menu(self):
+        out = compiler.generate(compiler.load(self.script('UI.source("https://github.com/you/app")\n' + WEB + '        text("a")\n')))
+        self.assertIn('source={"https://github.com/you/app"}', out.files["web/src/main.tsx"].text())
+
+    def test_only_web_addresses(self):
+        for bad in ("github.com/you/app", "javascript:alert(1)", "https://a b"):
+            self.fails(f'UI.source("{bad}")\n' + WEB + '        text("a")\n', "not a web address")
+
+
 class Mistakes(Base):
     def test_messages(self):
         be = DATA + "with backend:\n"

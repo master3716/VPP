@@ -40,8 +40,8 @@ main { max-width: 68rem; margin-inline: auto; padding: 1.5rem 1.25rem 5rem; disp
 .brand { font-weight: var(--weight); font-size: 1.1rem; color: var(--text); text-decoration: none; letter-spacing: var(--tracking); }
 .menu nav { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; flex: 1; } .menu nav > span { margin-inline-start: auto; }
 .group { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; } .group-title { color: var(--muted); font-size: .85rem; }
-.group a { color: var(--text); text-decoration: none; padding: .35rem .7rem; border-radius: min(var(--radius), 12px); }
-.group a:hover { background: var(--raised); } .group a[aria-current] { background: var(--raised); color: var(--primary); font-weight: 600; }
+.group a, .source { color: var(--text); text-decoration: none; padding: .35rem .7rem; border-radius: min(var(--radius), 12px); }
+.group a:hover, .source:hover { background: var(--raised); } .group a[aria-current] { background: var(--raised); color: var(--primary); font-weight: 600; }
 .btn.burger { display: none; }
 @media (min-width: 56.01rem) {
   .side { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); min-height: 100vh; }

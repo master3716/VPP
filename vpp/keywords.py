@@ -193,6 +193,7 @@ KEYWORDS = {(k.target, k.name): k for k in _K}
 UI_RULES = {
     "palette": Mod("word:str", "Colors for the whole app, by name. Add dark: or light: for a second palette and a switch.", "dark light"),
     "logo": Mod("file:str", "A picture beside the app's name, and the icon in the browser tab."),
+    "source": Mod("address:str", "Where the code lives. Adds a link to it in the menu."),
     "style": Mod("word:str", "A look for the whole app, by name."),
     "layout": Mod("where:top|side|docs", "Where the menu goes. Default top. docs adds search, a page outline and next links."),
     "direction": Mod("way:ltr|rtl", "Reading direction. Use rtl for Hebrew or Arabic."),

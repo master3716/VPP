@@ -500,6 +500,8 @@ class Web:
         f.w("];\n\ncreateRoot(document.getElementById(\"root\")!).render(", start)
         props = [f"name={{{js(app.prog.name)}}}", "pages={pages}", f"hash={{{js(not self.has_backend)}}}", f"auth={{{js(bool(app.login))}}}",
                  f'layout="{side[0].text if side else "top"}"'] + ["index={index}"] * self.docs + ([f'themes="{self.ui["other-mode"][0]}"'] if "other" in self.ui else []) + ["logo={logo}"] * ("logo" in self.ui)
+        if "source" in self.ui:
+            props.append(f"source={{{js(self.ui['source'][0])}}}")
         f.w(f"  <Site {' '.join(props)} />,", side[1] if side else start)
         f.w(");", start)
         if not self.has_backend:

@@ -655,6 +655,7 @@ with web-ui:
             static-table("Rule", "What it does"):
                 line("`UI.palette()`", "Colors for the whole app, by name. Add dark: or light: for a second palette and a switch.")
                 line("`UI.logo()`", "A picture beside the app's name, and the icon in the browser tab.")
+                line("`UI.source()`", "Where the code lives. Adds a link to it in the menu.")
                 line("`UI.style()`", "A look for the whole app, by name.")
                 line("`UI.layout()`", "Where the menu goes. Default top. docs adds search, a page outline and next links.")
                 line("`UI.direction()`", "Reading direction. Use rtl for Hebrew or Arabic.")

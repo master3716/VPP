@@ -9,7 +9,7 @@ One script becomes a web app, a website, a Helm chart or a terminal app.
 
 [![Same program everywhere](https://github.com/master3716/VPP/actions/workflows/same.yml/badge.svg)](https://github.com/master3716/VPP/actions/workflows/same.yml)
 
-[Quick start](#quick-start) · [What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [The gate](#code-that-agents-disagree-on-doesnt-ship) · [The race](#the-fastest-language-wins) · [Editors](#your-editor-knows-it-too) · [Docs](docs/docs.vpp) · [Spec](SPEC.md)
+[Quick start](#quick-start) · [What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [The gate](#code-that-agents-disagree-on-doesnt-ship) · [The race](#the-fastest-language-wins) · [Editors](#your-editor-knows-it-too) · [Docs](https://master3716.github.io/VPP/) · [Spec](SPEC.md)
 
 </div>
 
@@ -230,9 +230,11 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 
 ## Docs
 
-[![The V++ docs website](docs/images/docs.png)](docs/index.html)
+[![The V++ docs website](docs/images/docs.png)](https://master3716.github.io/VPP/)
 
-The docs have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/docs.vpp), and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it, download [docs/index.html](docs/index.html) and open it in a browser.
+**[Read the docs](https://master3716.github.io/VPP/)**
+
+They have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/docs.vpp), and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
 
 ## Status
 

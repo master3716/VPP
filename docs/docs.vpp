@@ -6,11 +6,13 @@ with web-ui:
     UI.logo("images/logo.svg")
     UI.style("apple")
     UI.layout(docs)
+    UI.source("https://github.com/master3716/VPP")
 
     page("Introduction", "/").group("Start"):
         hero("Say what you want. Get code built for speed.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app.").picture("images/vee.svg", "Vee, the purple V++ monkey, waving hello"):
             button("Build your first app").to("/start")
             button("See the examples").to("/examples").style("quiet outline")
+            button("GitHub").to("https://github.com/master3716/VPP").style("quiet outline")
         code("""
             data User: email, password
 
@@ -327,6 +329,7 @@ with web-ui:
             code("""
                 UI.layout(docs)
                 UI.logo("images/logo.svg")
+                UI.source("https://github.com/you/app")
                 UI.palette("dark purple", light: "lavender")
             """).lang(vpp)
         section("Use your own pictures"):
