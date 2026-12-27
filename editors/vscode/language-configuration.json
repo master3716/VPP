@@ -1,0 +1,9 @@
+{
+  "comments": { "lineComment": "#" },
+  "brackets": [["(", ")"]],
+  "autoClosingPairs": [{ "open": "(", "close": ")" }, { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }],
+  "surroundingPairs": [["(", ")"], ["\"", "\""]],
+  "wordPattern": "[A-Za-z_][\\w-]*",
+  "folding": { "offSide": true },
+  "onEnterRules": [{ "beforeText": ":\\s*$", "action": { "indent": "indent" } }]
+}

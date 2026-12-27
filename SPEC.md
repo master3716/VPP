@@ -113,7 +113,7 @@ When rules conflict, the order must be fixed. Suggested rule: the palette contro
 
 The generated language is a detail, and Rust and React are only examples. The agent that compiles should pick what performs best for the job: C, C++, Rust or anything else. Best performance is the one fixed requirement.
 
-**Not built yet.** The prototype always generates Rust for servers and terminal apps, and React for pages.
+**Partly built.** For `compute`, the AI writes C, C++ and Rust versions. They run on the same inputs, wrong and unsafe versions are thrown out, and the fastest one is kept in the lockfile. Servers and terminal apps are always Rust, and pages are always React. Code that uses the database stays in Rust, because the database does nearly all of that work.
 
 Using Rust does not by itself make a program fast, since a poor query or algorithm is still slow. Performance claims should be backed by benchmarks.
 
@@ -135,7 +135,7 @@ Still to design: following a problem in a running app back to the script.
 
 **Step 2: a full login app. Done.** `examples/login.vpp` compiles into a working Rust backend and React frontend.
 
-**Also built:** RabbitMQ, timed jobs, custom routes, Helm charts, terminal apps and static websites.
+**Also built:** a language server with VS Code and Neovim plugins, RabbitMQ, timed jobs, custom routes, Helm charts, terminal apps and static websites.
 
 ## 10. Choices made in the prototype
 
@@ -150,7 +150,6 @@ These were open questions. The prototype had to pick an answer, and each one can
 ## 11. Open questions
 
 1. What happens to locked definitions when the user changes to a newer model? Today they stay until their entry is deleted.
-2. Fixed words come from templates, which are written in one language each. How does the agent get to choose the language: templates in several languages, or all code written by the AI?
-3. How is "best performance" measured? One option is that agents propose versions in different languages, and a benchmark picks the winner.
-4. How should a changed data field update an existing database?
-5. Reviewers read AI-written code. Should the compiler also run it, for example against a test database?
+2. Should servers, terminal apps and pages race too? Fixed words come from templates, which are written in one language each.
+3. How should a changed data field update an existing database?
+4. Reviewers read AI-written code. Should the compiler also run it, for example against a test database?

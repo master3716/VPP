@@ -1,5 +1,6 @@
 """Generates the Rust server."""
 from . import app as A
+from . import race
 from .parser import VppError
 
 SQL = {"text": "TEXT", "long": "TEXT", "email": "TEXT", "url": "TEXT", "choice": "TEXT", "int": "BIGINT",
@@ -128,17 +129,18 @@ def schema_sql(app):
 def generate(app):
     out, start = app.out, app.loc("backend")
     L = lambda s: s.loc
-    ver = [app.pg.loc, start]
+    ver = [app.pg.loc, start] if app.pg else [start]
     out.runtime("backend/Cargo.toml", "backend/Cargo.toml", ver + ([app.mq.loc] if app.mq else []),
                 "the libraries the server needs", FEATURES='"rabbitmq"' if app.mq else "")
     out.runtime("backend/Cargo.lock", "backend/Cargo.lock", ver, "exact versions of the libraries")
     out.runtime("backend/src/support.rs", "backend/src/support.rs", [start], "support code for every server")
-    f = out.file("backend/src/schema.sql")
-    f.w("-- Runs at every start. Creates what is missing and changes nothing that exists.", start)
-    f.w("SELECT pg_advisory_xact_lock(7221001);", start, "keeps two copies from creating tables at once")
-    for t, loc in schema_lines(app):
-        f.w(t, loc)
-    out.decide(app.pg.loc, "Tables are created when missing. Changing a field later does not change an existing table.")
+    if app.pg:
+        f = out.file("backend/src/schema.sql")
+        f.w("-- Runs at every start. Creates what is missing and changes nothing that exists.", start)
+        f.w("SELECT pg_advisory_xact_lock(7221001);", start, "keeps two copies from creating tables at once")
+        for t, loc in schema_lines(app):
+            f.w(t, loc)
+        out.decide(app.pg.loc, "Tables are created when missing. Changing a field later does not change an existing table.")
     if app.login:
         lim, ses = app.login.mod("limit"), app.login.mod("session")
         rate = lim.args[0] if lim else None
@@ -148,6 +150,7 @@ def generate(app):
                     LIMIT=str(int(rate.value) if rate else 5), WINDOW=str(A.SECONDS[rate.unit] if rate else 60))
     if app.mq:
         out.runtime("backend/src/mq.rs", "backend/src/mq.rs", [app.mq.loc], "RabbitMQ connection")
+    compute(app)
     if app.jobs:
         out.runtime("backend/src/jobs.rs", "backend/src/jobs.rs", [L(j) for j in app.jobs], "timed jobs")
     models(app)
@@ -390,15 +393,96 @@ def crud(app, f, m):
         f.w("    Ok(StatusCode::NO_CONTENT)\n}\n", c.loc)
 
 
+def computes(app):
+    return [(s, app.code[id(s)][1], app.values[app.code[id(s)][0]]) for s in app.routes if s.head == "compute"]
+
+
+def compute(app):
+    """The winners of the races, each in its own language, and the Rust that calls them."""
+    todo, out = computes(app), app.out
+    if not todo:
+        return
+    start = todo[0][0].loc
+    f = out.file("backend/src/compute.rs")
+    f.w("//! Calculations. For each one, the fastest of a C, a C++ and a Rust version was kept. The lockfile keeps it the same.", start)
+    for s, fn, v in todo:
+        takes, returns = app.compute_types(s)
+        loc, lang = s.mod("does").loc, v["language"]
+        path = f"backend/src/compute/{fn}.{'rs' if lang == 'rust' else lang}"
+        g = out.file(path)
+        g.w(f"// @vpp {loc} {race.LANGS[lang]} won this race", loc)
+        g.w(v["code"].strip("\n"), loc, "written by the AI")
+        order = sorted(v["race"]["times_ns"].items(), key=lambda x: x[1])
+        out.decide(loc, f"{race.LANGS[lang]} won the race: " + ", ".join(f"{race.LANGS[k]} {race.fmt(t)}" for k, t in order) + ".")
+        if v["notes"]:
+            out.decide(loc, f"The AI's note: {v['notes']}")
+        args = ", ".join(race.IN[t][1].format(n="in_" + n) for n, t in takes)
+        kinds = ", ".join(race.OUT[t][1] for _, t in returns)
+        if lang == "rust":
+            f.w(f'\n// @vpp {loc}\n#[path = "compute/{fn}.rs"]\nmod {fn}_rust;\npub use {fn}_rust::{fn};', loc)
+            continue
+        ffi = {"int": "i64", "number": "f64", "bool": "bool", "text": "*const u8", "ints": "*const i64", "numbers": "*const f64"}
+        lists = ("text", "ints", "numbers")
+        decl = [x for n, t in takes for x in ([f"in_{n}: {ffi[t]}"] + ([f"in_{n}_len: usize"] if t in lists else []))]
+        decl += [f"out_{n}: *mut {race.OUT[t][1]}" for n, t in returns]
+        call = [x for n, t in takes for x in ([f"in_{n}.as_ptr()", f"in_{n}.len()"] if t in lists else [f"in_{n}"])] + [f"&mut out_{n}" for n, _ in returns]
+        f.w(f"\n// @vpp {loc}\npub fn {fn}({args}) -> Option<({kinds},)> {{\n    extern \"C\" {{\n        fn {fn}({', '.join(decl)}) -> i32;\n    }}", loc)
+        for n, t in returns:
+            f.w(f"    let mut out_{n} = {race.OUT[t][1]}::default();", s.mod("returns").loc)
+        f.w(f"    // The pointers and lengths come from slices that live until the call returns.\n    let status = unsafe {{ {fn}({', '.join(call)}) }};\n"
+            f"    (status == 0).then_some(({', '.join('out_' + n for n, _ in returns)},))\n}}", loc)
+    native = [(s, fn, v["language"]) for s, fn, v in todo if v["language"] != "rust"]
+    if native:
+        b = out.file("backend/build.rs")
+        b.w("//! Compiles the calculations that C or C++ won.\nfn main() {", native[0][0].loc)
+        for s, fn, lang in native:
+            std = '.cpp(true).std("c++17")' if lang == "cpp" else '.std("c11")'
+            b.w(f'    println!("cargo:rerun-if-changed=src/compute/{fn}.{lang}");\n'
+                f'    cc::Build::new(){std}.file("src/compute/{fn}.{lang}").opt_level(3).flag_if_supported("-ffp-contract=off").compile("{fn}");', s.loc)
+        b.w("}", native[0][0].loc)
+
+
 def verb(s):
     m = s.mod("method")
     return m.args[0].text if m else ("post" if s.mod("takes") else "get")
+
+
+def compute_route(app, f, s, fn, sess):
+    takes, returns = app.compute_types(s)
+    rust = {"int": "i64", "number": "f64", "bool": "bool", "text": "String", "ints": "Vec<i64>", "numbers": "Vec<f64>"}
+    name = "".join(p.title() for p in fn.split("_"))
+    f.w(f"\n// @vpp {s.loc} compute({s.args[0]})\n#[derive(Deserialize)]\npub struct {name}Input {{", s.loc)
+    for n, t in takes:
+        f.w(f"    {ident(n)}: {rust[t]},", s.mod("takes").loc)
+    f.w(f"}}\n\n#[derive(Serialize)]\npub struct {name}Answer {{", s.loc)
+    for n, t in returns:
+        f.w(f"    {ident(n)}: {race.OUT[t][1]},", s.mod("returns").loc)
+    f.w(f"}}\n\npub async fn {fn}({sess}Body(input): Body<{name}Input>) -> Result<Json<{name}Answer>, AppError> {{", s.loc)
+    for n, t in takes:
+        if t in ("ints", "numbers"):
+            f.w(f"    if input.{ident(n)}.len() > {race.MAX_ITEMS} {{\n        return Err(AppError::bad({rs(f'{A.label(n)}: at most {race.MAX_ITEMS:,} values')}));\n    }}", s.mod("takes").loc)
+        if t == "text":
+            f.w(f"    if input.{ident(n)}.chars().count() > {LIMITS['text']} {{\n        return Err(AppError::bad({rs(f'{A.label(n)} is too long')}));\n    }}", s.mod("takes").loc)
+    args = ", ".join(("&" if t in ("text", "ints", "numbers") else "") + f"input.{ident(n)}" for n, t in takes)
+    names = ", ".join(ident(n) for n, _ in returns)
+    f.w(f"    // Calculations get their own thread, so a long one does not hold up other visitors.\n"
+        f"    let answer = tokio::task::spawn_blocking(move || crate::compute::{fn}({args})).await.map_err(|e| AppError::Internal(e.to_string()))?;\n"
+        f"    let ({names},) = answer.ok_or_else(|| AppError::bad(\"There is no answer for these values\"))?;", s.loc)
+    numbers = [ident(n) for n, t in returns if t == "number"]
+    if numbers:
+        f.w("    if !(" + " && ".join(f"{n}.is_finite()" for n in numbers) + ") {\n        return Err(AppError::bad(\"There is no answer for these values\"));\n    }", s.loc)
+    f.w(f"    Ok(Json({name}Answer {{ {names} }}))\n}}", s.loc)
+    if app.login:
+        app.out.decide(s.loc, "Only signed-in users can call this route. Open it with .public()." if sess
+                       else "Anyone can call this route, because of .public().")
 
 
 def route(app, f, s):
     fn = app.code[id(s)][1]
     keys = ", ".join(rs(k) for k in s.mod("returns").kwargs)
     sess = "session: Session, " if app.login and not s.mod("public") else ""
+    if s.head == "compute":
+        return compute_route(app, f, s, fn, sess)
     user = "Some(session.user_id)" if sess else "None"
     f.w(f"\n// @vpp {s.loc} route({s.args[0]})", s.loc)
     if app.login:
@@ -430,7 +514,7 @@ def ai(app):
         "#![allow(unused_variables, unused_imports, unused_mut, clippy::all)]\n"
         "use serde_json::{json, Value};\nuse sqlx::Row;\n\nuse crate::{support::AppError, App};", app.loc("backend"))
     for s in app.routes + app.consumes + app.jobs:
-        if id(s) not in app.code:
+        if id(s) not in app.code or s.head == "compute":
             continue
         rid, fn = app.code[id(s)]
         v = app.values[rid]
@@ -448,25 +532,34 @@ def main_rs(app):
     f, start = app.out.file("backend/src/main.rs"), app.loc("backend")
     web = "web-ui" in app.prog.targets
     f.w(f"//! {app.prog.name}, generated by V++ from {app.prog.path.name}. Change the script, not this file.", app.start)
-    f.w("use std::net::SocketAddr;\n\nuse axum::{http::{header, HeaderValue}, routing::{get, post}, Router};\n"
-        "use sqlx::{postgres::PgPoolOptions, PgPool};\nuse tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};\n\nmod ai;\nmod api;", start)
+    f.w("use std::net::SocketAddr;\n\n#[allow(unused_imports)]\nuse axum::{http::{header, HeaderValue}, routing::{get, post}, Router};", start)
+    if app.pg:
+        f.w("use sqlx::{postgres::PgPoolOptions, PgPool};", app.pg.loc)
+    f.w("use tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};\n\nmod ai;\nmod api;", start)
     if app.login:
         f.w("mod auth;", app.login.loc)
+    if computes(app):
+        f.w("mod compute;", computes(app)[0][0].loc)
     if app.jobs:
         f.w("mod jobs;", app.jobs[0].loc)
     f.w("mod model;", start)
     if app.mq:
         f.w("mod mq;", app.mq.loc)
-    f.w("mod support;\n\nuse support::env;\n\n#[derive(Clone)]\npub struct App {\n    pub db: PgPool,", start)
+    f.w("mod support;\n\nuse support::env;\n\n#[derive(Clone)]\npub struct App {", start)
+    if app.pg:
+        f.w("    pub db: PgPool,", app.pg.loc)
     if app.mq:
         f.w("    pub mq: mq::Mq,", app.mq.loc)
     f.w("}\n\n#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n"
-        '    tracing_subscriber::fmt().with_env_filter(env("RUST_LOG", "info")).init();\n'
-        '    let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;', start)
-    pool = app.pg.mod("pool") if app.pg.head == "postgres" else None
-    f.w(f"    let db = PgPoolOptions::new().max_connections({pool.args[0] if pool else 10}).connect(&url).await?;\n"
-        '    sqlx::raw_sql(include_str!("schema.sql")).execute(&db).await?;', app.pg.loc)
-    f.w("    let app = App {\n        db,", start)
+        '    tracing_subscriber::fmt().with_env_filter(env("RUST_LOG", "info")).init();', start)
+    pool = app.pg.mod("pool") if app.pg and app.pg.head == "postgres" else None
+    if app.pg:
+        f.w('    let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;\n'
+            f"    let db = PgPoolOptions::new().max_connections({pool.args[0] if pool else 10}).connect(&url).await?;\n"
+            '    sqlx::raw_sql(include_str!("schema.sql")).execute(&db).await?;', app.pg.loc)
+    f.w("    let app = App {", start)
+    if app.pg:
+        f.w("        db,", app.pg.loc)
     if app.mq:
         f.w('        mq: mq::Mq::new(&env("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/%2f")),', app.mq.loc)
     f.w("    };", start)
@@ -481,9 +574,12 @@ def main_rs(app):
         fn = app.code[id(s)][1]
         f.w(f'    jobs::every(app.clone(), "{fn}", {A.seconds(s.args[0])}, |app| async move {{\n'
             f"        ai::{fn}(&app, serde_json::Value::Null, None).await.map(|_| ())\n    }});", s.loc)
-    f.w("\n    let router = Router::new()\n        .route(\"/health\", get(|| async { \"ok\" }))\n"
-        '        .route("/ready", get(|axum::extract::State(app): axum::extract::State<App>| async move {\n'
-        "            sqlx::query(\"SELECT 1\").execute(&app.db).await.map(|_| \"ok\").map_err(support::AppError::from)\n        }))", start)
+    f.w("\n    let router = Router::new()\n        .route(\"/health\", get(|| async { \"ok\" }))", start)
+    if not app.pg:
+        f.w('        .route("/ready", get(|| async { "ok" }))', start)
+    else:
+        f.w('        .route("/ready", get(|axum::extract::State(app): axum::extract::State<App>| async move {\n'
+        "            sqlx::query(\"SELECT 1\").execute(&app.db).await.map(|_| \"ok\").map_err(support::AppError::from)\n        }))", app.pg.loc)
     if app.login:
         l = app.login.loc
         f.w('        .route("/api/auth/login", post(auth::sign_in))\n        .route("/api/auth/logout", post(auth::sign_out))\n'
@@ -504,7 +600,8 @@ def main_rs(app):
             if m.field(by, loc, "chart").type in ("choice", "bool"):
                 f.w(f'        .route("{m.api}/by/{by}", get(api::count_{m.table}_by_{by}))', loc)
     for s in app.routes:
-        f.w(f'        .route("{s.args[0]}", {verb(s)}(api::{app.code[id(s)][1]}))', s.loc)
+        big = ".layer(axum::extract::DefaultBodyLimit::max(4 << 20))" if s.head == "compute" else ""
+        f.w(f'        .route("{s.args[0]}", {verb(s)}(api::{app.code[id(s)][1]}){big})', s.loc)
     f.w('        .route("/api/{*rest}", axum::routing::any(|| async { support::AppError::NotFound }))', start)
     if web:
         wl = app.loc("web-ui")

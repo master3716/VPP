@@ -16,4 +16,4 @@ vpp = "vpp.cli:main"
 packages = ["vpp"]
 
 [tool.setuptools.package-data]
-vpp = ["runtime/**/*"]
+vpp = ["runtime/**/*", "editors/**/*"]

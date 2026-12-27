@@ -19,16 +19,19 @@ def exe(folder, part, name):
 def wait(cmd, **kw):
     """Runs until it ends or the user presses Ctrl+C, and lets it shut down in peace."""
     p = subprocess.Popen(cmd, **kw)
-    while True:
+    try:
+        return p.wait()
+    except KeyboardInterrupt:  # from the keyboard, the program got the same Ctrl+C
         try:
+            return p.wait(timeout=5)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            p.terminate()
             return p.wait()
-        except KeyboardInterrupt:
-            continue  # the program got the same Ctrl+C
 
 
 def services(app, folder, env):
     """Fills in the addresses the server needs. Returns the names of services that Docker started."""
-    need = {"postgres": ("DATABASE_URL", f"postgres://app:local-only@localhost:{PG_PORT}/app")}
+    need = {"postgres": ("DATABASE_URL", f"postgres://app:local-only@localhost:{PG_PORT}/app")} if app.pg else {}
     if app.mq:
         need["rabbitmq"] = ("RABBITMQ_URL", f"amqp://app:local-only@localhost:{MQ_PORT}/%2f")
     missing = [n for n, (var, _) in need.items() if not env.get(var)]

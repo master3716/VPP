@@ -30,6 +30,10 @@ with web-ui:
                     text("The whole language on one page.")
                 card("Recipes").to("/recipes"):
                     text("Short answers to \"how do I\" questions.")
+                card("Your editor").to("/editors"):
+                    text("Errors, completion and docs in VS Code and Neovim.")
+                card("The race").to("/race"):
+                    text("C, C++ or Rust? The fastest one wins.")
                 card("Reference").to("/backend"):
                     text("Every word, with examples and the code it becomes.")
         section("What one script can make"):
@@ -44,7 +48,7 @@ with web-ui:
                     text("Tables, forms, charts and live command output.")
         section("Which language does it generate?"):
             text("V++ is not tied to one. What comes out should be whatever runs best for the job, whether that is C, C++, Rust or something else.")
-            text("In version 0.1 the compiler makes that choice in advance: Rust for servers and terminal apps, and React for pages. Letting the agent choose for each program is planned.")
+            list("**Calculations** are written in C, C++ and Rust, and the fastest correct version wins. [See the race](/race)", "**Servers and terminal apps** are Rust, and pages are React. Database work also stays in Rust, because the database does nearly all of it.")
         section("Four promises"):
             list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script. [How it works](/same)", "**Code that agents do not agree on does not ship.** There is no way to switch this off. [The gate](/gate)", "**You can see every decision.** `vpp explain` lists what the compiler decided for you. [Find out why](/why)", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
         note("V++ is an early prototype. Read [what does not work yet](/limits) before you use it for something real.").kind(warning)
@@ -67,7 +71,7 @@ with web-ui:
             text("The first command writes a small script you can change. The second one checks it, builds it and starts it. The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
             text("Then open `http://localhost:8080`. Press Ctrl+C to stop.")
         section("Run it"):
-            text("`vpp run` works for web apps, websites and terminal apps. A web app needs PostgreSQL, and sometimes RabbitMQ:")
+            text("`vpp run` works for web apps, websites and terminal apps. A web app that stores data needs PostgreSQL, and sometimes RabbitMQ:")
             tabs:
                 tab("With Docker"):
                     text("Start Docker, and `vpp run` starts the database and queue for you. Your data is kept when you stop.")
@@ -82,6 +86,12 @@ with web-ui:
                         cd build/notes
                         docker compose up --build
                     """).lang(shell)
+        section("Set up your editor"):
+            text("Get errors as you type, completion and docs in your editor. [Other editors](/editors)")
+            code("""
+                vpp editor vscode
+                vpp editor nvim
+            """).lang(shell)
         section("Choose your agent"):
             text("The starter script uses built-in names, so it needs no AI. For your own words, choose the agent that does the AI's part:")
             code("vpp compiler agent").lang(shell)
@@ -216,6 +226,7 @@ with web-ui:
                 vpp review app.vpp     # have agents review the AI's code
                 vpp explain app.vpp    # what did it decide for me?
                 vpp compiler agent     # choose the agent and model
+                vpp editor vscode      # help while you type
             """).lang(shell)
 
     page("Examples", "/examples").group("Guides"):
@@ -239,6 +250,16 @@ with web-ui:
                         page("Board", "/board").private():
                             board(Task, by: status)
                             button("Finish everything").calls("/api/finish-all")
+                """).lang(vpp)
+            tab("Calculator"):
+                text("From `examples/calculator.vpp`. It needs no database, so it starts without one.")
+                code("""
+                    with backend:
+                        compute("/api/best-streak").takes(days: ints).returns(best: int).does("the largest sum of one or more neighbouring days. No answer for an empty list")
+
+                    with web-ui:
+                        page("Best streak", "/"):
+                            form("/api/best-streak")
                 """).lang(vpp)
             tab("Helm chart"):
                 text("From `examples/shop.vpp`.")
@@ -287,6 +308,8 @@ with web-ui:
                     page("Price", "/"):
                         form("/api/price")
             """).lang(vpp)
+        section("Calculate something fast"):
+            code("compute(\"/api/average\").takes(values: numbers).returns(average: number).does(\"the average of the values, no answer for an empty list\")").lang(vpp)
         section("Send work to a queue"):
             code("""
                 publish("orders.new").on(create, Order)
@@ -314,6 +337,35 @@ with web-ui:
                     image("images/cat.png", "A cat").size(300)
             """).lang(vpp)
 
+    page("Your editor", "/editors").group("Guides"):
+        hero("Your editor", "V++ comes with a language server, so your editor knows the language as well as the compiler does.")
+        section("Install"):
+            text("Install V++ first, then:")
+            tabs:
+                tab("VS Code"):
+                    code("vpp editor vscode").lang(shell)
+                    text("This also works for Cursor, VSCodium and Windsurf: `vpp editor cursor`, `codium` or `windsurf`. If the `code` command is missing, the message tells you which file to install by hand.")
+                    text("Press the play button above a script to run it. Press F1 and type V++ to see all commands.")
+                tab("Neovim"):
+                    code("vpp editor nvim").lang(shell)
+                    text("Tested with Neovim 0.13. The plugin lands in Neovim's own package folder, so you need no plugin manager.")
+                    text("`:VppRun`, `:VppBuild`, `:VppCheck`, `:VppExplain` and `:VppReview` work on the open script.")
+                tab("Another editor"):
+                    text("Any editor with language server support works. Tell it to run this for `.vpp` files:")
+                    code("vpp lsp").lang(shell)
+        section("What you get"):
+            image("images/vscode.png", "A V++ script in VS Code. A misspelled word is underlined, and a menu offers to change it to board.")
+            static-table("Feature", "What it does"):
+                line("Errors as you type", "Every mistake is marked at its word, the same ones that the compiler finds")
+                line("Quick fixes", "Corrects misspelled words with one click")
+                line("Completion", "Offers words, your own data and fields, pages, routes, palettes and styles, wherever they fit")
+                line("Hover", "Shows the docs of a word, and what the compiler decided for that line")
+                line("Go to definition", "Jumps to your data, a page, a route or an included file")
+                line("Outline and formatting", "Lists what is in the script, and tidies tabs and spaces")
+            text("A quiet note marks code that the AI has not written yet, or that agents still have to approve.")
+        section("If nothing happens"):
+            list("Run `vpp --version` in a terminal. If that fails, V++ is not on your PATH.", "In VS Code, set `vpp.command`, for example to `[\"python\", \"-m\", \"vpp\"]`.", "In Neovim, set `vim.g.vpp_command` to the same kind of list, before you open a script.")
+
     page("Fix a problem", "/problems").group("Guides"):
         hero("Fix a problem", "Messages you may see, and what to do.")
         section("While you write"):
@@ -328,6 +380,7 @@ with web-ui:
                 line("needs the AI, and no agent is set", "Run `vpp compiler agent`, or use a [built-in name](/shared#built-in-styles).")
                 line("is not signed in", "Run `vpp compiler login`.")
                 line("answered, but not the way the compiler needs", "The model is too small for this work. Pick another with `vpp compiler model`.")
+                line("the versions give different answers", "Say more exactly what `compute` should do. The message shows an input they disagree on.")
                 line("cargo is not installed", "Install [Rust](https://rustup.rs), then open a new terminal.")
                 line("npm is not installed", "Install [Node.js](https://nodejs.org), then open a new terminal.")
                 line("the generated Rust did not compile", "The message names your script line. If it has `.does()`, delete its entry in the lockfile and build again.")
@@ -402,6 +455,38 @@ with web-ui:
             text("A build that passes gets a file called `vpp-passed.json`. The `Dockerfile` and the Helm install script refuse to work without it, so code from `vpp compile` cannot be shipped by accident.")
         section("What it cannot promise"):
             note("Reviewers read the code. They do not run it, and all of them can miss the same bug. The gate also trusts the lockfile, so review changes to it as you would any code.").kind(warning)
+
+    page("The race", "/race").group("How it works"):
+        hero("The race", "Which language is fastest for a calculation? V++ does not guess. It tries C, C++ and Rust, and keeps the winner.").picture("images/vee.svg", "Vee the monkey, waving")
+        section("Use it"):
+            code("""
+                with backend:
+                    compute("/api/median").takes(values: numbers).returns(median: number).does("the median of the values, no answer for an empty list")
+
+                with web-ui:
+                    page("Median", "/"):
+                        form("/api/median")
+            """).lang(vpp)
+            text("`compute` is for work that needs only what it is given. To read or change your data, use [route](/backend#route).")
+        section("What happens"):
+            steps("The AI writes the calculation three times: in C, C++ and Rust.", "Code that reaches for files, the network or other programs is refused before it runs.", "Every version answers the same 366 inputs: ordinary ones, strange ones and large ones.", "Versions that are wrong are thrown out. The rest are timed on the large inputs, taking turns.", "The fastest one wins. Three agents review it, and the lockfile keeps it.")
+            text("The race runs once. After that, every computer builds the winner from the lockfile, so everyone gets the same program.")
+        section("A real race"):
+            text("The three calculations in `examples/calculator.vpp`, written by an AI agent and timed once on a Linux server. Lists had 20,000 values, and prime limits were between 50,000 and 100,000.")
+            static-table("Calculation", "C", "C++", "Rust", "Kept"):
+                line("Median of a list", "20.5 µs", "20.4 µs", "21.6 µs", "C, because C and C++ tied")
+                line("Best streak of days", "8.9 µs", "8.9 µs", "10.8 µs", "C, because C and C++ tied")
+                line("Counting primes", "0.56 µs", "0.57 µs", "2.96 µs", "C, because C and C++ tied")
+            text("These show which version was fastest here. They do not mean that one language is always faster than another.")
+        section("When a version is thrown out"):
+            static-table("Reason", "How it is found"):
+                line("Wrong answer", "The other two agree with each other and not with it")
+                line("Reads or writes memory it should not", "C and C++ also run in a special build that watches every memory access, on systems that have one")
+                line("Crashes, or does not finish", "It runs as its own program with a time limit")
+                line("Does not compile", "The real compiler says so")
+            text("If all three give different answers, nobody can tell which is right. The build stops and shows you the input, so you can say more exactly what you want.")
+        section("Good to know"):
+            list("Less than 5% apart is a tie. Rust wins ties because it checks its own memory use, and C comes before C++.", "The race is run on your computer. Another computer might have picked another winner, but it uses yours.", "A language is skipped when its compiler is not installed. With only one version left, there is nothing to check it against, unless no other compiler is installed.", "Lists can have up to 100,000 values.")
 
     page("Choose your agent", "/agents").group("How it works"):
         hero("Choose your agent", "V++ works with the coding agent you already have. It writes the open words and reviews the code.")
@@ -514,7 +599,7 @@ with web-ui:
             text("Elements on the page carry their script line in `data-vpp`. Inspect one in the browser to see where it came from.")
 
     page("Commands", "/commands").group("How it works"):
-        hero("Commands", "All of them take a .vpp file, except keywords.")
+        hero("Commands", "Most of them take a .vpp file. Add --help to any of them to see its options.")
         static-table("Command", "What it does"):
             line("`vpp new`", "Writes a small starter script.")
             line("`vpp check`", "Looks for mistakes without building.")
@@ -527,6 +612,8 @@ with web-ui:
             line("`vpp agree`", "Has many agents compile the script and compares their programs.")
             line("`vpp explain`", "Lists every decision made for you.")
             line("`vpp trace`", "Goes from generated code to the script line, or back.")
+            line("`vpp editor`", "Installs the plugin for VS Code or Neovim.")
+            line("`vpp lsp`", "Runs the language server. Editors start it for you.")
             line("`vpp compiler`", "Shows or changes the agent and model that do the AI's part.")
             line("`vpp ask`", "Prints the open questions, for an agent.")
             line("`vpp answer`", "Checks and locks an agent's answers.")
@@ -535,7 +622,7 @@ with web-ui:
 
     page("What does not work yet", "/limits").group("How it works"):
         hero("What does not work yet", "This is version 0.1. These are the gaps to know about.").picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
-        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Choosing the language.** The compiler always generates Rust and React. The agent cannot pick another language yet.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
+        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Choosing the language.** Only `compute` picks its language by racing. Servers and terminal apps are always Rust, and pages are always React.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
 
     page("Meet Vee", "/vee").group("More"):
         hero("Meet Vee", "Vee is the V++ mascot. She is a vervet, a small and clever monkey whose name starts with V. Look at her brow and you will find a V there too.").picture("images/vee.svg", "Vee waving, with two plus signs above her hand")

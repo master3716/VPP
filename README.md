@@ -9,7 +9,7 @@ One script becomes a web app, a website, a Helm chart or a terminal app.
 
 [![Same program everywhere](https://github.com/master3716/VPP/actions/workflows/same.yml/badge.svg)](https://github.com/master3716/VPP/actions/workflows/same.yml)
 
-[Quick start](#quick-start) · [What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [The gate](#code-that-agents-disagree-on-doesnt-ship) · [Docs](docs/docs.vpp) · [Spec](SPEC.md)
+[Quick start](#quick-start) · [What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [The gate](#code-that-agents-disagree-on-doesnt-ship) · [The race](#the-fastest-language-wins) · [Editors](#your-editor-knows-it-too) · [Docs](docs/docs.vpp) · [Spec](SPEC.md)
 
 </div>
 
@@ -105,7 +105,7 @@ What we saw with real AI subagents on a new app:
 
 So keep the lockfile in git. It is what makes the guarantee hold.
 
-Every push also [compiles all five scripts](.github/workflows/same.yml) on Linux, Windows and Mac, and fails unless the generated code is the same on all of them.
+Every push also [compiles all six scripts](.github/workflows/same.yml) on Linux, Windows and Mac, and fails unless the generated code is the same on all of them.
 
 ## Code that agents disagree on doesn't ship
 
@@ -132,6 +132,39 @@ error: not shipped because of 1 error above. Nothing was built.
 We planted three problems to test it: a delete that wiped other users' rows, a division by zero, and the vague sentence above. All three reviewers caught all three, and passed the correct code next to them.
 
 Approvals are kept in the lockfile, so each piece of code is reviewed once. The `Dockerfile` and the Helm install script refuse a build that hasn't passed.
+
+## The fastest language wins
+
+Which language is fastest for a calculation? V++ doesn't guess. For every `compute`, the AI writes it in **C, C++ and Rust**, and they race:
+
+```python
+compute("/api/primes").takes(limit: int).returns(count: int).does("how many prime numbers are smaller than or equal to the limit")
+```
+
+1. All three answer the same 366 inputs. A version that is outvoted, crashes or touches memory it shouldn't is thrown out.
+2. The rest are timed, and the fastest one wins. Rust wins ties, because it checks its own memory use.
+3. Three agents review the winner, and the lockfile keeps it, so every computer builds the same code.
+
+One race on a Linux server, with code written by an AI agent for [calculator.vpp](examples/calculator.vpp):
+
+| Calculation | C | C++ | Rust |
+| --- | --- | --- | --- |
+| Median of 20,000 numbers | **20.5 µs** | 20.4 µs | 21.6 µs |
+| Best streak in 20,000 days | **8.9 µs** | 8.9 µs | 10.8 µs |
+| Primes up to 50,000–100,000 | **0.56 µs** | 0.57 µs | 2.96 µs |
+
+C and C++ tied each time, and C comes first in a tie between them. Servers and terminal apps are always Rust, and pages are React.
+
+## Your editor knows it too
+
+![A V++ script in VS Code, with a misspelled word underlined and a one-click fix](docs/images/vscode.png)
+
+```sh
+vpp editor vscode    # also cursor, codium and windsurf
+vpp editor nvim
+```
+
+Errors as you type, one-click fixes, completion, docs on hover, go to definition and an outline. Other editors can use the language server: `vpp lsp`.
 
 ## No mystery code
 
@@ -190,6 +223,7 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 | --- | --- |
 | [login.vpp](examples/login.vpp) | Sign in, register and a private page |
 | [tasks.vpp](examples/tasks.vpp) | The full web app above, with a Helm chart |
+| [calculator.vpp](examples/calculator.vpp) | Three calculations in the language that won, with no database |
 | [shop.vpp](examples/shop.vpp) | A Helm chart for three services and a nightly job |
 | [todo-tui.vpp](examples/todo-tui.vpp) | The terminal app above |
 | [docs.vpp](docs/docs.vpp) | The V++ documentation website, written in V++ |
@@ -199,12 +233,6 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 [![The V++ docs website](docs/images/docs.png)](docs/index.html)
 
 The docs have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/docs.vpp), and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it, download [docs/index.html](docs/index.html) and open it in a browser.
-
-## Which language does it generate?
-
-V++ is not tied to one. You say what you want, and what comes out should be whatever runs best for the job, whether that is C, C++, Rust or something else. You never have to read it.
-
-In version 0.1 the compiler makes that choice in advance: Rust for servers and terminal apps, and React for pages. Letting the agent choose for each program is planned.
 
 ## Status
 

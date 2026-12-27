@@ -329,6 +329,8 @@ const LANGS: Record<string, [string, RegExp][]> = {
   vpp: [["c", /#.*/y], ["s", /"""[^]*?"""/y], ["s", TEXT], ["k", word("with data app include UI backend web-ui helm tui")], ["f", /[\w-]+(?=\()/y], ["f", /\.[\w-]+/y], ["n", /\b\d+(?:\.\d+)?(?:[a-z]+|%)?/y]],
   shell: [["c", /#.*/y], ["s", TEXT], ["k", /(?<=^|\n)\s*(?:\$ )?[\w./-]+/y], ["n", /(?<=\s)--?[\w-]+/y]],
   rust: [["c", /\/\/.*/y], ["s", TEXT], ["k", word("use pub fn let mut async await move match if else for in loop while return struct enum impl trait mod static const Ok Err Some None Self self true false")], ["f", /\b[a-z_]\w*!?(?=\()/y], ["n", NUMBER]],
+  c: [["c", /\/\/.*|\/\*[^]*?\*\//y], ["s", TEXT], ["k", /#\s*\w+|\b(?:static|const|return|if|else|for|while|do|switch|case|break|continue|struct|void|int|bool|double|char|size_t|u?int\d+_t)\b/y], ["f", /\b[a-z_]\w*(?=\()/y], ["n", NUMBER]],
+  lua: [["c", /--.*/y], ["s", TEXT], ["k", word("local function return if then else end for do require true false nil")], ["f", /\b[a-z_]\w*(?=\()/y], ["n", NUMBER]],
   tsx: [["c", /\/\/.*|\/\*[^]*?\*\//y], ["s", TEXT], ["k", word("import export default from const let function return if else type interface new null true false")], ["f", /<\/?[A-Z]\w*/y], ["f", /\b\w+(?=\()/y], ["n", NUMBER]],
   yaml: [["c", /#.*/y], ["s", TEXT], ["n", /\{\{[^]*?\}\}/y], ["k", /(?<=^|\n|- |\s)[\w./-]+(?=:(?:\s|$))/y]],
   json: [["k", /"(?:\\.|[^"\\])*"(?=\s*:)/y], ["s", TEXT], ["n", /\b(?:true|false|null)\b|-?\b\d[\d.]*/y]],
@@ -359,7 +361,7 @@ export function Code({ code, title, lang, look, line }: Look & { code: string; t
   const copy = () => navigator.clipboard?.writeText(code).then(() => { set(true); window.setTimeout(() => set(false), 1500); }, () => {});
   return (
     <figure className={cx("code", look)} data-vpp={line}>
-      <figcaption><span>{title || (lang && lang !== "text" ? { vpp: "V++", shell: "Shell", rust: "Rust", tsx: "TypeScript", yaml: "YAML", json: "JSON", sql: "SQL" }[lang] : "")}</span><button onClick={copy}>{done ? "Copied" : "Copy"}</button></figcaption>
+      <figcaption><span>{title || (lang && lang !== "text" ? { vpp: "V++", shell: "Shell", rust: "Rust", c: "C and C++", lua: "Lua", tsx: "TypeScript", yaml: "YAML", json: "JSON", sql: "SQL" }[lang] : "")}</span><button onClick={copy}>{done ? "Copied" : "Copy"}</button></figcaption>
       <pre tabIndex={0}><code>{useMemo(() => paint(code, lang), [code, lang])}</code></pre>
     </figure>
   );
@@ -418,6 +420,11 @@ const finish = (fields: Field[], v: Values) => Object.fromEntries(fields.map((f)
   const x = v[f.name];
   if (typeof x === "boolean") return [f.name, x];
   if (x === "" && f.type !== "password") return [f.name, f.required && ["text", "long", "email", "url"].includes(f.type) ? "" : null];
+  if (f.type === "ints" || f.type === "numbers") {
+    const list = x.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (!list.every(f.type === "ints" ? Number.isSafeInteger : Number.isFinite)) throw new Error(`${f.label}: write ${f.type === "ints" ? "whole numbers" : "numbers"} with commas between them`);
+    return [f.name, list];
+  }
   if (["int", "number", "link"].includes(f.type)) return [f.name, Number(x)];
   if (f.type === "time") return [f.name, new Date(x).toISOString()];
   return [f.name, x];
@@ -431,7 +438,8 @@ function Input({ field: f, value, set, signUp }: { field: Field; value: string |
   const props = { id, className: "input", value: v, required: f.required, name: f.name,
     onChange: (e: { target: { value: string } }) => set(e.target.value) };
   let el: ReactNode;
-  if (f.type === "long") el = <textarea {...props} rows={4} maxLength={20000} />;
+  if (f.type === "ints" || f.type === "numbers") el = <textarea {...props} rows={3} placeholder="1, 2, 3" />;
+  else if (f.type === "long") el = <textarea {...props} rows={4} maxLength={20000} />;
   else if (f.options || f.link) {
     const opts = f.options ? f.options.map((o) => [o, words(o)]) : (links.data?.items ?? []).map((r) => [String(r.id), String(r[f.link!.label])]);
     el = <select {...props}><option value="" disabled={f.required}>{f.required ? "Choose…" : "None"}</option>{opts.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>;

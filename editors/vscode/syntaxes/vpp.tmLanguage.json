@@ -1,0 +1,34 @@
+{
+  "name": "V++",
+  "scopeName": "source.vpp",
+  "patterns": [{ "include": "#all" }],
+  "repository": {
+    "all": {
+      "patterns": [
+        { "name": "comment.line.number-sign.vpp", "match": "#.*$" },
+        { "name": "string.quoted.triple.vpp", "begin": "\"\"\"", "end": "\"\"\"" },
+        {
+          "name": "string.quoted.double.vpp", "begin": "\"", "end": "\"|$",
+          "patterns": [{ "name": "constant.character.escape.vpp", "match": "\\\\." }]
+        },
+        {
+          "match": "^(with)\\s+(backend|web-ui|helm|tui)\\b",
+          "captures": { "1": { "name": "keyword.control.vpp" }, "2": { "name": "entity.name.namespace.vpp" } }
+        },
+        {
+          "match": "^(data)\\s+([A-Z]\\w*)",
+          "captures": { "1": { "name": "storage.type.vpp" }, "2": { "name": "entity.name.type.vpp" } }
+        },
+        { "match": "^(app|include)\\b", "name": "keyword.control.vpp" },
+        { "match": "^\\s*(UI)(?=\\.)", "captures": { "1": { "name": "variable.language.vpp" } } },
+        { "match": "\\.([a-z][a-z_]*)", "captures": { "1": { "name": "support.function.vpp" } } },
+        { "name": "entity.name.function.vpp", "match": "\\b[a-z][\\w-]*(?=\\()|^\\s*[a-z][a-z-]*(?=:\\s*(#.*)?$)" },
+        { "name": "variable.parameter.vpp", "match": "\\b[a-z][\\w]*(?=:)" },
+        { "name": "constant.language.vpp", "match": "\\b(yes|no|true|false)\\b" },
+        { "name": "constant.numeric.vpp", "match": "\\b\\d+(\\.\\d+)?([a-z]+|%)?" },
+        { "name": "entity.name.type.vpp", "match": "\\b[A-Z][A-Za-z0-9]*\\b" },
+        { "name": "keyword.operator.vpp", "match": "[|?=]" }
+      ]
+    }
+  }
+}

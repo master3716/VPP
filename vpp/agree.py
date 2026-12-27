@@ -112,8 +112,7 @@ def work(folder, plan, agent, ask=None):
             for r in app.pending:  # each question is its own conversation, so no agent sees another's answer
                 problems = None
                 for _ in range(resolve.RETRIES):
-                    ans = ask(r, problems)
-                    problems = resolve.check(r, ans)
+                    ans, problems = resolve.settle(r, ask(r, problems))
                     if not problems:
                         break
                 else:
@@ -215,7 +214,7 @@ def report(r, show=print):
     words = {k for l in r["locks"] for k in l}
     for kind, word in sorted(words):
         vals = [l.get((kind, word)) or {} for l in r["locks"]]
-        keys = sorted({k for v in vals for k in v if k not in ("colors", "notes")})
+        keys = sorted({k for v in vals for k in v if k not in ("colors", "notes", "race", "language")})
         if "code" in keys:
             c = len({v.get("code") for v in vals})
             note = "same code" if c == 1 else f"{c} versions of the code"

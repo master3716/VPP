@@ -92,6 +92,8 @@ class Program:
     data: dict = field(default_factory=dict)
     targets: dict = field(default_factory=dict)  # name -> (Loc, [Stmt])
     ui: list = field(default_factory=list)  # top-level UI.* rules
+    open_files: dict = field(default_factory=dict)
+    links: list = field(default_factory=list)  # (Loc, path) of every include
 
 
 TOKEN = re.compile(
@@ -333,9 +335,11 @@ def parse_block(lines, i, indent):
     return out, i
 
 
-def parse_file(path) -> Program:
+def parse_file(path, open_files=None) -> Program:
+    """open_files holds text that an editor has not saved yet: {path: text}."""
     path = Path(path)
     prog = Program(path)
+    prog.open_files = {Path(p).resolve(): t for p, t in (open_files or {}).items()}
     _parse_into(prog, path, path.name, set())
     return prog
 
@@ -346,7 +350,7 @@ def _parse_into(prog, path, label, seen):
         raise VppError(f"{label} includes itself")
     seen = seen | {real}
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = prog.open_files[real] if real in prog.open_files else path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise VppError(f"cannot find {label}")
     lines = logical_lines(text, label)
@@ -414,6 +418,7 @@ def _parse_into(prog, path, label, seen):
             s = parse_stmt(toks, loc)
             if len(s.args) != 1 or not isinstance(s.args[0], str):
                 raise VppError('write include("other.vpp")', loc)
+            prog.links.append((loc, path.parent / s.args[0]))
             _parse_into(prog, path.parent / s.args[0], s.args[0], seen)
             i += 1
         elif word == "UI":

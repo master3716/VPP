@@ -50,7 +50,7 @@ MODS = {
     "private": Mod("", "Only signed-in users can open the page."),
     "group": Mod("title:str", "Puts the page under this title in the menu."),
     "hidden": Mod("", "Leaves the page out of the menu."),
-    "lang": Mod("name:vpp|shell|rust|tsx|yaml|json|sql|text", "Colors the code. Default text."),
+    "lang": Mod("name:vpp|shell|c|rust|tsx|yaml|json|sql|lua|text", "Colors the code. Default text."),
     "title": Mod("text:str", "A title above the element."),
     "kind": Mod("kind:info|success|warning", "What sort of note it is. Default info."),
     "by": Mod("who:str", "Who said it."),
@@ -93,6 +93,10 @@ _K = [
     Keyword("backend", "route", "path:str", "An API route of your own.",
             'route("/api/stats").returns(open: int).does("count the tasks that are not done")',
             ("method", "takes", "returns", "does", "public")),
+    Keyword("backend", "compute", "path:str",
+            "An API route that only calculates. The AI writes it in C, C++ and Rust, and the fastest correct version wins.",
+            'compute("/api/median").takes(values: numbers).returns(median: number).does("the median of the values")',
+            ("takes", "returns", "does", "public")),
     Keyword("backend", "publish", "queue:str", "Sends a message to a queue when a row changes.",
             'publish("tasks.created").on(create, Task)', ("on",)),
     Keyword("backend", "consume", "queue:str", "Handles every message in a queue.",
@@ -205,6 +209,8 @@ TYPES = {
     "url": "A web address.",
     "password": "A password, stored only as a hash. Only for login data.",
 }
+
+LIST_TYPES = {"ints": "Many whole numbers. Only for compute.", "numbers": "Many numbers. Only for compute."}
 
 
 def suggest(word, options):

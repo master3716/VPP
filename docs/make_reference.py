@@ -8,14 +8,14 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 from vpp import compiler  # noqa: E402
 from vpp.app import walk  # noqa: E402
-from vpp.keywords import KEYWORDS, MODS, TYPES, UI_RULES, WANT  # noqa: E402
+from vpp.keywords import KEYWORDS, LIST_TYPES, MODS, TYPES, UI_RULES, WANT  # noqa: E402
 from vpp.library import PALETTES, STYLES  # noqa: E402
 
-EXAMPLES = ["login.vpp", "tasks.vpp", "shop.vpp", "todo-tui.vpp"]
+EXAMPLES = ["login.vpp", "tasks.vpp", "shop.vpp", "todo-tui.vpp", "calculator.vpp"]
 PAGES = {
     "backend": ("Backend", "/backend", "Words under `with backend:`. They become a compiled server.", [
         ("Services", ["postgres", "rabbitmq", "port", "cors"]), ("Accounts and data", ["login", "crud"]),
-        ("Your own logic", ["route", "every"]), ("Messages", ["publish", "consume"])]),
+        ("Your own logic", ["route", "compute", "every"]), ("Messages", ["publish", "consume"])]),
     "web-ui": ("Web", "/web-ui", "Words under `with web-ui:`. They become a web app. Elements go inside a page.", [
         ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
         ("Text and pictures", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "image",
@@ -44,8 +44,8 @@ LIVE = {
     "button": ['button("Start").to("/start")', 'button("Start").to("/start").style("friendly")', 'button("Start").to("/start").style("brutalist")'],
 }
 ARGS = {"class": "Ingress class. Default nginx.", "tls": "yes to use HTTPS.", "cpu": "For example 250m, or 70% in autoscale.",
-        "memory": "For example 256Mi.", "by": "The field with the choices.", "dark": "A palette for dark mode."}
-LANG = {".rs": "rust", ".tsx": "tsx", ".ts": "tsx", ".sql": "sql", ".yaml": "yaml", ".toml": "text"}
+        "memory": "For example 256Mi.", "by": "The field with the choices.", "light": "A palette for light mode.", "dark": "A palette for dark mode."}
+LANG = {".c": "c", ".cpp": "c", ".rs": "rust", ".tsx": "tsx", ".ts": "tsx", ".sql": "sql", ".yaml": "yaml", ".toml": "text"}
 
 
 def q(s):
@@ -141,6 +141,7 @@ out += ['    page("Shared", "/shared").group("Reference"):',
         '        section("Field types"):', '            code("data Task:\\n    title: text\\n    status: todo | doing | done = todo\\n    due: date?").lang(vpp)',
         '            static-table("Type", "What it holds"):']
 out += [f"                line({q(f'`{n}`')}, {q(t)})" for n, t in TYPES.items()]
+out += [f"                line({q(f'`{n}`')}, {q(t)})" for n, t in LIST_TYPES.items()]
 out += ['                line("`a | b | c`", "One of these choices.")', '                line("`Project`", "A link to a row of other data.")',
         '        section("Rules for the whole app"):', '            code("UI.palette(\\"ocean\\", dark: \\"midnight\\")\\nUI.style(\\"apple\\")").lang(vpp)',
         '            static-table("Rule", "What it does"):']

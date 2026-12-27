@@ -3,7 +3,7 @@ import base64
 import json
 import re
 
-from . import keywords, resolve
+from . import keywords, race, resolve
 from .emit import Output
 from .parser import SECONDS, Name, VppError
 
@@ -215,7 +215,7 @@ class App:
                                    "use crud(...).owned() to give each user their own rows")
         need_pg = need_mq = None
         for s in b:
-            if s.head in ("crud", "login", "every"):
+            if s.head in ("crud", "login", "every") or (s.head == "consume" and s.mod("does")):
                 need_pg = need_pg or s
             if s.head in ("publish", "consume"):
                 need_mq = need_mq or s
@@ -247,7 +247,7 @@ class App:
                     out.decide(s.loc, f"Every signed-in user can read and change all {m.table}. Use .owned() to keep them apart.")
                 if not s.mod("sort"):
                     out.decide(s.loc, "Newest rows come first. Change it with .sort().")
-            elif s.head == "route":
+            elif s.head in ("route", "compute"):
                 p = s.args[0]
                 if not re.fullmatch(r"/api(/[a-z0-9-]+)+", p):
                     raise VppError("a route starts with /api/ and uses lowercase words", s.loc, 'such as "/api/stats"')
@@ -256,11 +256,17 @@ class App:
                 if p.startswith("/api/auth"):
                     raise VppError("/api/auth belongs to login", s.loc)
                 if not s.mod("does"):
-                    raise VppError("route needs .does() to say what it does", s.loc)
+                    raise VppError(f"{s.head} needs .does() to say what it does", s.loc)
                 if not s.mod("returns"):
-                    raise VppError("route needs .returns() to say what it answers with", s.loc, ".returns(total: int)")
+                    raise VppError(f"{s.head} needs .returns() to say what it answers with", s.loc, ".returns(total: int)")
+                if s.head == "compute":
+                    self.check_compute(s)
                 for m in ("takes", "returns"):
                     for k, v in (s.mod(m).kwargs if s.mod(m) else {}).items():
+                        if s.head == "compute" and m == "takes" and isinstance(v, Name) and v.text in keywords.LIST_TYPES:
+                            continue
+                        if isinstance(v, Name) and v.text in keywords.LIST_TYPES:
+                            raise VppError(f".{m}: {v.text} only works in what compute takes", s.loc)
                         if not isinstance(v, Name) or v.text not in keywords.TYPES or not re.fullmatch("[a-z][a-z0-9_]*", k):
                             raise VppError(f".{m}: {k!r} needs a lowercase name and a type", s.loc,
                                            "types are " + ", ".join(keywords.TYPES))
@@ -296,16 +302,27 @@ class App:
                     raise VppError(f"{r.args[0]} clashes with crud({m.name})", r.loc)
         if self.pg:
             need_pg = self.pg
-        elif any(r for r in self.routes) or need_pg:
-            need_pg = need_pg or self.routes[0]
+        elif any(r.head == "route" for r in self.routes) or need_pg:
+            need_pg = need_pg or next(r for r in self.routes if r.head == "route")
             out.decide(need_pg.loc, "Added a PostgreSQL database, because this line needs one.")
         if need_mq and not self.mq:
             out.decide(need_mq.loc, "Added RabbitMQ, because this line needs it.")
         self.mq = self.mq or need_mq
         self.pg = self.pg or need_pg
-        if self.block("backend") and not self.pg:
-            self.pg = self.block("backend")[0]
-            out.decide(self.pg.loc, "Added a PostgreSQL database, because every backend has one.")
+
+    def check_compute(self, s):
+        if not s.mod("takes"):
+            raise VppError("compute needs .takes(), because it only works with what it is given", s.loc,
+                           "use route to read from the database")
+        for m, allowed in (("takes", race.IN), ("returns", race.OUT)):
+            for k, v in s.mod(m).kwargs.items():
+                if not isinstance(v, Name) or v.text not in allowed:
+                    raise VppError(f"compute cannot use {str(v)!r} in .{m}", s.loc, "it can use " + ", ".join(allowed))
+                if not re.fullmatch("[a-z][a-z0-9_]*", k):
+                    raise VppError(f".{m}: {k!r} must be lowercase letters, digits and _", s.loc)
+
+    def compute_types(self, s):
+        return [[(k, v.text) for k, v in s.mod(m).kwargs.items()] for m in ("takes", "returns")]
 
     def sort_column(self, m, mod):
         a = mod.args[0]
@@ -335,6 +352,10 @@ class App:
         self.code = {}  # id(stmt) -> (request id, fn name)
         for s in self.routes:
             t, r = s.mod("takes"), s.mod("returns")
+            if s.head == "compute":
+                fn = "compute_" + s.args[0][5:].replace("/", "_").replace("-", "_")
+                self.code[id(s)] = (self.request(resolve.compute_request(s.args[0], s.mod("does").args[0], fn, *self.compute_types(s), s.loc)), fn)
+                continue
             io = ""
             if t:
                 io += "input is an object with these values, already checked: " + ", ".join(

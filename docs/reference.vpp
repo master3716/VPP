@@ -6,7 +6,7 @@ with web-ui:
         static-table("Group", "Words"):
             line("Services", "[postgres](/backend#postgres) [rabbitmq](/backend#rabbitmq) [port](/backend#port) [cors](/backend#cors)")
             line("Accounts and data", "[login](/backend#login) [crud](/backend#crud)")
-            line("Your own logic", "[route](/backend#route) [every](/backend#every)")
+            line("Your own logic", "[route](/backend#route) [compute](/backend#compute) [every](/backend#every)")
             line("Messages", "[publish](/backend#publish) [consume](/backend#consume)")
         section("postgres"):
             text("Uses a PostgreSQL database. Added for you when something needs it.")
@@ -16,7 +16,7 @@ with web-ui:
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("postgres().pool(20)").lang(vpp)
-                code("- name: DATABASE_URL\n  valueFrom:\n    secretKeyRef:\n      name: {{ include \"chart.name\" . }}-postgres\n      key: url").lang(yaml).title("helm/templates/app.yaml")
+                code("let url = std::env::var(\"DATABASE_URL\").map_err(|_| \"set DATABASE_URL to a PostgreSQL address\")?;\nlet db = PgPoolOptions::new().max_connections(20).connect(&url).await?;\nsqlx::raw_sql(include_str!(\"schema.sql\")).execute(&db).await?;").lang(rust).title("backend/src/main.rs")
         section("rabbitmq"):
             text("Uses RabbitMQ. Added for you when something needs it.")
             code("rabbitmq()").lang(vpp)
@@ -46,7 +46,7 @@ with web-ui:
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("login(User).limit(5 per minute)").lang(vpp)
-                code("CREATE TABLE IF NOT EXISTS sessions (\n    token_hash TEXT PRIMARY KEY,\n    user_id BIGINT NOT NULL REFERENCES \"users\"(id) ON DELETE CASCADE,\n    expires_at TIMESTAMPTZ NOT NULL\n);\nCREATE TABLE IF NOT EXISTS login_attempts (key TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());\nCREATE INDEX IF NOT EXISTS login_attempts_key ON login_attempts (key);").lang(sql).title("backend/src/schema.sql")
+                code(".route(\"/ready\", get(|axum::extract::State(app): axum::extract::State<App>| async move {\n    sqlx::query(\"SELECT 1\").execute(&app.db).await.map(|_| \"ok\").map_err(support::AppError::from)\n}))\n.route(\"/api/auth/login\", post(auth::sign_in))\n.route(\"/api/auth/logout\", post(auth::sign_out))\n.route(\"/api/auth/me\", get(auth::me))\n.route(\"/api/auth/register\", post(auth::sign_up))").lang(rust).title("backend/src/main.rs")
         section("crud"):
             text("An API to list, create, update and delete rows.")
             code("crud(Task).owned().search(title).sort(-created)").lang(vpp)
@@ -78,6 +78,20 @@ with web-ui:
                 text("This line from `examples/tasks.vpp`:")
                 code("route(\"/api/progress\").returns(open: int, late: int, percent: int).does(\"count my tasks that are not done, count those that are not done and past their due date, and the percent of all my tasks that are done, rounded, 0 when I have none\")").lang(vpp)
                 code("pub async fn route_progress(app: &App, input: Value, user_id: Option<i64>) -> Result<Value, AppError> {\n    let (open, late, total): (i64, i64, i64) = sqlx::query_as::<_, (i64, i64, i64)>(\n        \"SELECT COUNT(*) FILTER (WHERE status <> 'done'), \\\n                COUNT(*) FILTER (WHERE status <> 'done' AND due < CURRENT_DATE), \\\n                COUNT(*) \\\n         FROM tasks WHERE owner_id = $1\",\n    )\n    .bind(user_id)\n    .fetch_one(&app.db)\n    .await?;\n    let done = total - open;\n    let percent = if total == 0 {\n        0\n    } else {\n        (done * 100 + total / 2) / total\n    };\n    Ok(serde_json::json!({ \"open\": open, \"late\": late, \"percent\": percent }))\n}").lang(rust).title("backend/src/ai.rs")
+        section("compute"):
+            text("An API route that only calculates. The AI writes it in C, C++ and Rust, and the fastest correct version wins.")
+            code("compute(\"/api/median\").takes(values: numbers).returns(median: number).does(\"the median of the values\")").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`path`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.takes()`", "Values the route needs, with their types.")
+                line("`.returns()`", "Values the route answers with, with their types.")
+                line("`.does()`", "Says in plain words what the code must do. The AI writes it, and the lockfile keeps it.")
+                line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
+            details("What it becomes"):
+                text("This line from `examples/calculator.vpp`:")
+                code("compute(\"/api/median\").takes(values: numbers).returns(median: number).does(\"the median of the values: the middle one after sorting, or the average of the two middle ones when their count is even. No answer for an empty list\")").lang(vpp)
+                code("#include <math.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n/* Puts the k-th smallest of a[lo..hi) at a[k], with nothing larger before it and nothing smaller after it. */\nstatic void pick(double *a, size_t lo, size_t hi, size_t k) {\n    uint64_t seed = 88172645463325252u;\n    while (hi - lo > 12) {\n        size_t len = hi - lo, i = lo, j = lo;\n        seed = seed * 6364136223846793005u + 1442695040888963407u;\n        double x = a[lo + (size_t)((seed >> 40) * (uint64_t)len >> 24)];\n        double y = a[lo + (size_t)(((seed >> 16) & 0xffffff) * (uint64_t)len >> 24)];\n        double z = a[lo + len / 2];\n        double small = x < y ? x : y, big = x < y ? y : x;\n        double p = z < small ? small : (z > big ? big : z);\n        for (; i < hi; i++) {\n… 150 more lines").lang(c).title("backend/src/compute/compute_median.c")
         section("every"):
             text("Runs a job on a timer, once even when many copies run.")
             code("every(1 hour).does(\"delete tasks that were done more than 30 days ago\")").lang(vpp)
@@ -632,6 +646,8 @@ with web-ui:
                 line("`email`", "An email address. A field called email gets this by itself.")
                 line("`url`", "A web address.")
                 line("`password`", "A password, stored only as a hash. Only for login data.")
+                line("`ints`", "Many whole numbers. Only for compute.")
+                line("`numbers`", "Many numbers. Only for compute.")
                 line("`a | b | c`", "One of these choices.")
                 line("`Project`", "A link to a row of other data.")
         section("Rules for the whole app"):

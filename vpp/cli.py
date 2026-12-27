@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agents, agree, compiler, keywords, resolve, review, run
+from . import __version__, agents, agree, compiler, editor, keywords, lsp, race, resolve, review, run
 from .parser import VppError
 
 STARTER = '''app("My app")
@@ -83,13 +83,14 @@ def cmd_answer(a):
     if not isinstance(answers, dict):
         raise VppError("the answers must be one JSON object: {\"id\": {...}}")
     open_ = {r.id: r for r in app.pending}
-    bad = [f"{k}: nobody asked this" for k in answers if k not in open_]
+    bad, settled = [f"{k}: nobody asked this" for k in answers if k not in open_], {}
     for k, r in open_.items():
         if k in answers:
-            bad += [f"{k} ({r.word!r}): {p}" for p in resolve.check(r, answers[k])]
+            settled[k], problems = resolve.settle(r, answers[k], print)
+            bad += [f"{k} ({r.word!r}): {p}" for p in problems or []]
     if bad:
         raise VppError("the answers were rejected, and nothing was saved\n  " + "\n  ".join(bad))
-    for k, v in answers.items():
+    for k, v in settled.items():
         app.lock.put(open_[k], v, a.by)
     app.lock.save()
     left = len(open_) - len(answers)
@@ -180,10 +181,16 @@ def cmd_explain(a):
     if words:
         print(f"\nOpen words, kept in {app.lock.path.name}:\n")
         for r, e in words:
-            v = "code" if "code" in e["value"] else ", ".join(f"{k} {x}" for k, x in e["value"].items() if k != "colors")
+            v = compute_line(e["value"]) if r.kind == "compute" else "code" if "code" in e["value"] else ", ".join(f"{k} {x}" for k, x in e["value"].items() if k != "colors")
             seal = e.get("review", {}).get("seal") == review.seal(r, e["value"]) if "code" in e["value"] else None
             v += "" if seal is None else ", approved by 3 agents" if seal else ", NOT approved yet"
             print(f"  {str(r.loc):<18} {r.kind} {r.word!r} by {e['by']}: {v}")
+
+
+def compute_line(v):
+    times = sorted(v["race"]["times_ns"].items(), key=lambda x: x[1])
+    out = "".join(f", {race.LANGS[k]} was out" for k in v["race"]["out"])
+    return f"{race.LANGS[v['language']]} won (" + ", ".join(f"{race.LANGS[k]} {race.fmt(t)}" for k, t in times) + out + ")"
 
 
 def cmd_trace(a):
@@ -294,6 +301,9 @@ def main(argv=None):
     c.add_argument("name", nargs="?", help="the agent: " + ", ".join([*agents.AGENTS, "custom"]) + ". For model, the model. For login, the provider")
     c.add_argument("--model", help="the model, to skip the list")
     c.add_argument("--command", help="for the custom agent: a command that reads a question and prints an answer")
+    cmd("editor", lambda a: editor.install(a.name), "install the plugin for your editor", file=False).add_argument(
+        "name", choices=["nvim", "vscode", *editor.CODES[1:]])
+    cmd("lsp", lambda a: lsp.main(), "run the language server, for editors", file=False)
     cmd("keywords", cmd_keywords, "list the language", file=False)
     a = p.parse_args(argv)
     for s in (sys.stdout, sys.stderr):

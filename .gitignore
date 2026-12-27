@@ -5,3 +5,4 @@ dist/
 target/
 node_modules/
 .env
+editors/vscode/dist/

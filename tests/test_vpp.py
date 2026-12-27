@@ -13,7 +13,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from vpp import agents, agree, colors, compiler, keywords, library, pick, resolve, review
+from vpp import agents, agree, colors, compiler, keywords, library, pick, race, resolve, review
 from vpp.cli import STARTER
 from vpp.parser import VppError
 
@@ -401,6 +401,86 @@ class Claude(Base):
 
     def test_no_key_says_what_to_do(self):
         self.fails(WEB + '        text("a").style("bubblegum")\n', "vpp compiler agent")
+
+
+COMPUTE = 'with backend:\n    compute("/api/sum").takes(values: ints).returns(total: int).does("the sum of the values, 0 for none")\n'
+SUM_C = """#include <stddef.h>
+#include <stdint.h>
+int32_t compute_sum(const int64_t *in_values, size_t in_values_len, int64_t *out_total) {
+    uint64_t t = 0;
+    for (size_t i = 0; i < in_values_len; i++) t += (uint64_t)in_values[i];
+    *out_total = (int64_t)t;
+    return 0;
+}
+"""
+SUM = {"c": SUM_C, "cpp": SUM_C.replace("int32_t compute_sum", 'extern "C" int32_t compute_sum').replace("*out_total) {", "*out_total) noexcept {"),
+       "rust": "pub fn compute_sum(in_values: &[i64]) -> Option<(i64,)> {\n    Some((in_values.iter().fold(0, |a, b| a.wrapping_add(*b)),))\n}\n", "notes": ""}
+
+
+@unittest.skipUnless(all(race.tool(x) for x in race.LANGS), "needs C, C++ and Rust compilers")
+class Race(Base):
+    TYPES = ("compute_sum", [("values", "ints")], [("total", "int")])
+
+    def go(self, **change):
+        return race.race({**SUM, **change}, *self.TYPES)
+
+    def test_right_versions_all_run(self):
+        w = self.go()
+        self.assertEqual((set(w["race"]["times_ns"]), w["race"]["out"]), (set(race.LANGS), {}))
+
+    def test_slow_version_loses(self):
+        slow = SUM["rust"].replace("    Some", "    let mut x = 1u64;\n    for i in 0..20_000_000u64 { x = std::hint::black_box(x ^ i); }\n    if x == 7 { return None; }\n    Some")
+        self.assertNotEqual(self.go(rust=slow)["language"], "rust")
+
+    def test_wrong_version_is_outvoted(self):
+        w = self.go(c=SUM_C.replace("t = 0;", "t = 1;"))
+        self.assertIn("wrong answer", w["race"]["out"]["c"])
+        self.assertNotEqual(w["language"], "c")
+
+    def test_version_that_does_not_compile_is_out(self):
+        self.assertIn("does not compile", self.go(cpp=SUM["cpp"].replace("uint64_t t", "nonsense t"))["race"]["out"]["cpp"])
+
+    @unittest.skipUnless(sys.platform == "linux", "needs the memory checker")
+    def test_reading_past_the_end_is_caught(self):
+        self.assertIn("memory", self.go(c=SUM_C.replace("i < in_values_len", "i <= in_values_len"))["race"]["out"]["c"])
+
+    def test_no_majority_stops_the_build(self):
+        with self.assertRaises(VppError) as e:
+            self.go(c=SUM_C.replace("t = 0;", "t = 1;"), rust=SUM["rust"].replace("fold(0", "fold(2"))
+        self.assertIn("no majority", str(e.exception))
+
+    def test_answer_races_locks_and_builds_the_same(self):
+        p = self.script(COMPUTE)
+        app = compiler.load(p, pending_ok=True)
+        (req,) = app.pending
+        value, bad = resolve.settle(req, SUM)
+        self.assertIsNone(bad)
+        app.lock.put(req, value, "test")
+        app.lock.save()
+        files = compiler.generate(compiler.load(p)).files
+        end = {"rust": "rs"}.get(value["language"], value["language"])
+        self.assertIn(f"backend/src/compute/compute_sum.{end}", files)
+        self.assertEqual("backend/build.rs" in files, value["language"] != "rust")
+        (r, v), = review.written(compiler.load(p))
+        self.assertNotEqual(review.seal(r, v), review.seal(r, {**v, "language": "c" if v["language"] != "c" else "cpp"}))
+
+
+class RaceRules(Base):
+    def test_risky_code_never_runs(self):
+        for lang, code in (("c", SUM_C + '#include <stdio.h>'), ("c", SUM_C.replace("t = 0;", 't = 0; system("x");')), ("c", "extern int x;" + SUM_C),
+                           ("cpp", SUM["cpp"].replace("t = 0;", 't = 0; asm("");')), ("cpp", SUM_C), ("rust", "unsafe {}" + SUM["rust"]), ("rust", "fn other() {}")):
+            self.assertTrue(race.problems(lang, code, "compute_sum"), code[:40])
+        for lang in race.LANGS:
+            self.assertEqual(race.problems(lang, SUM[lang], "compute_sum"), [])
+
+    def test_inputs_are_always_the_same(self):
+        t = [("a", "numbers"), ("b", "text"), ("c", "int")]
+        self.assertEqual(race.pack([v for _, v in race.cases(t)], t), race.pack([v for _, v in race.cases(t)], t))
+
+    def test_mistakes(self):
+        self.fails(COMPUTE.replace(".takes(values: ints)", ""), "needs .takes()")
+        self.fails(COMPUTE.replace("total: int", "total: text"), "cannot use 'text'")
+        self.fails(COMPUTE.replace("compute(", "route("), "only works in what compute takes")
 
 
 FAKE_CLI = """import json, os, sys

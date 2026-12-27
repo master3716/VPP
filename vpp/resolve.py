@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import colors, library
+from . import colors, library, race
 from .parser import VppError
 
 DEFAULT_MODEL = "claude-opus-5-6"
@@ -102,6 +102,16 @@ Rules:
 - Label every control for screen readers. It must work at 320px wide.
 - Write what the line asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences."""
 
+COMPUTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["c", "cpp", "rust", "notes"],
+                  "properties": {k: {"type": "string"} for k in ("c", "cpp", "rust", "notes")}}
+
+
+def compute_request(path, word, fn, takes, returns, loc):
+    r = Request("compute", word, loc, race.prompt(path, word, fn, takes, returns), COMPUTE_SCHEMA, json.dumps([fn, takes, returns]))
+    r.race = (fn, takes, returns)
+    return r
+
+
 BANNED_RUST = r"\bunsafe\b|std::(process|fs|env|net)|include(_str|_bytes)?!|env!|\bextern\b|tokio::(fs|process|net)|#!?\["
 BANNED_TSX = r"dangerouslySetInnerHTML|\beval\b|\bFunction\(|\bfetch\(|XMLHttpRequest|WebSocket|document\.cookie|localStorage|import\("
 
@@ -122,6 +132,8 @@ def check(req, value):
                 bad.append(f"{k} must be one of {p['enum']}")
     if bad:
         return bad
+    if req.kind == "compute":
+        bad = [p for lang in race.LANGS for p in race.problems(lang, value[lang], req.race[0])]
     if req.kind == "rust":
         m = re.search(BANNED_RUST, value["code"])
         if m:
@@ -138,6 +150,31 @@ def check(req, value):
         if others:
             bad.append(f"the code may only import from react, not {others}")
     return bad
+
+
+def settle(req, answer, say=None):
+    """Checks an answer. Returns (what to lock, None) or (None, problems). Calculations have to win their race first."""
+    bad = check(req, answer)
+    if bad or req.kind != "compute":
+        return (None, bad) if bad else (answer, None)
+    if say:
+        say(f"Racing C, C++ and Rust for {req.word!r}")
+    try:
+        won = race.race(answer, *req.race, req.loc, say)
+    except VppError as e:
+        if "no majority" in e.msg:
+            raise
+        return None, [e.msg]
+    return {**won, "notes": answer["notes"]}, None
+
+
+def check_locked(req, value):
+    """Problems with a lockfile entry."""
+    if req.kind != "compute":
+        return check(req, {k: v for k, v in value.items() if k != "colors"})
+    if value.get("language") not in race.LANGS or not all(isinstance(value.get(k), str) for k in ("code", "notes")):
+        return ["it needs language, code and notes"]
+    return race.problems(value["language"], value["code"], req.race[0])
 
 
 def call_claude(path, key, body=None):
@@ -190,7 +227,7 @@ class Lock:
         if not e:
             return None
         self.used.add(req.id)
-        problems = check(req, {k: v for k, v in e["value"].items() if k != "colors"})
+        problems = check_locked(req, e["value"])
         if problems:
             raise VppError(f"{self.path.name}: the entry for {req.word!r} is not valid: {'; '.join(problems)}", req.loc)
         return tidy(e["value"])
@@ -233,8 +270,7 @@ def resolve(reqs, lock, ask=None, pending_ok=False):
             else:
                 problems = None
                 for _ in range(RETRIES):
-                    ans = ask(r, problems)
-                    problems = check(r, ans)
+                    ans, problems = settle(r, ask(r, problems), print)
                     if not problems:
                         break
                 else:

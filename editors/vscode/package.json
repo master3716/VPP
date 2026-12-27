@@ -1,0 +1,72 @@
+{
+  "name": "vpp-lang",
+  "displayName": "V++",
+  "description": "Errors as you type, completion, docs and quick fixes for V++ scripts.",
+  "version": "0.1.0",
+  "publisher": "vpp",
+  "private": true,
+  "icon": "images/icon.png",
+  "repository": { "type": "git", "url": "https://github.com/master3716/VPP" },
+  "engines": { "vscode": "^1.91.0" },
+  "categories": ["Programming Languages"],
+  "keywords": ["vpp", "v++"],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": "limited", "description": "Only colors work until you trust the folder, because the settings name a program to run.", "restrictedConfigurations": ["vpp.command"] }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "vpp",
+        "aliases": ["V++", "vpp"],
+        "extensions": [".vpp"],
+        "configuration": "./language-configuration.json",
+        "icon": { "light": "./images/icon.png", "dark": "./images/icon.png" }
+      },
+      { "id": "json", "extensions": [".vpp.lock"] }
+    ],
+    "grammars": [{ "language": "vpp", "scopeName": "source.vpp", "path": "./syntaxes/vpp.tmLanguage.json" }],
+    "configuration": {
+      "title": "V++",
+      "properties": {
+        "vpp.command": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["vpp"],
+          "scope": "machine-overridable",
+          "markdownDescription": "The command that runs V++, one part per item. For example `[\"python\", \"-m\", \"vpp\"]`."
+        }
+      }
+    },
+    "configurationDefaults": { "[vpp]": { "editor.tabSize": 4, "editor.insertSpaces": true, "editor.detectIndentation": false } },
+    "commands": [
+      { "command": "vpp.run", "title": "Run This Script", "category": "V++", "icon": "$(play)" },
+      { "command": "vpp.build", "title": "Build This Script", "category": "V++" },
+      { "command": "vpp.explain", "title": "Explain What Was Decided", "category": "V++" },
+      { "command": "vpp.review", "title": "Have Agents Review the AI's Code", "category": "V++" },
+      { "command": "vpp.agent", "title": "Choose the Agent", "category": "V++" },
+      { "command": "vpp.restart", "title": "Restart the Language Server", "category": "V++" }
+    ],
+    "menus": {
+      "editor/title/run": [{ "command": "vpp.run", "when": "resourceLangId == vpp" }],
+      "commandPalette": [
+        { "command": "vpp.run", "when": "editorLangId == vpp" },
+        { "command": "vpp.build", "when": "editorLangId == vpp" },
+        { "command": "vpp.explain", "when": "editorLangId == vpp" },
+        { "command": "vpp.review", "when": "editorLangId == vpp" }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.js --bundle --minify --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "package": "npm run build && vsce package --no-dependencies --skip-license --out ../../vpp/editors/vpp.vsix"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "vscode-languageclient": "^12.0.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

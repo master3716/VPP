@@ -1,0 +1,20 @@
+# Calculations. The AI writes each one in C, C++ and Rust, and the fastest correct version wins.
+app("Number Lab")
+
+with backend:
+    compute("/api/median").takes(values: numbers).returns(median: number).does("the median of the values: the middle one after sorting, or the average of the two middle ones when their count is even. No answer for an empty list")
+    compute("/api/best-streak").takes(days: ints).returns(best: int).does("the largest sum of one or more neighbouring days. No answer for an empty list")
+    compute("/api/primes").takes(limit: int).returns(count: int).does("how many prime numbers are smaller than or equal to the limit, 0 when the limit is below 2. No answer when the limit is above 100 million")
+
+with web-ui:
+    UI.palette("dark purple", light: "lavender")
+    UI.style("friendly")
+    page("Number Lab", "/"):
+        hero("Number Lab", "Three calculations, each in the language that won its race.")
+        grid(3):
+            card("Median"):
+                form("/api/median")
+            card("Best streak"):
+                form("/api/best-streak")
+            card("Count primes"):
+                form("/api/primes")
