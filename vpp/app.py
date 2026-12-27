@@ -1,0 +1,335 @@
+"""Checks that a whole script makes sense and prepares it for the generators."""
+import json
+import re
+
+from . import keywords, resolve
+from .emit import Output
+from .parser import SECONDS, Name, VppError
+
+RESERVED = {"id", "created_at", "owner_id", "password_hash", "page", "size", "q"}
+RUST_WORDS = set("as async await box break const continue dyn else enum extern false final fn for if impl in let loop "
+                 "macro match mod move mut override priv pub ref return static struct trait true try type typeof union "
+                 "unsafe unsized use virtual where while yield abstract become do gen".split())
+RUST_NO = {"self", "super", "crate"}
+
+
+def snake(s):
+    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", s).lower()
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "app"
+
+
+def plural(s):
+    if re.search(r"[^aeiou]y$", s):
+        return s[:-1] + "ies"
+    return s + ("es" if re.search(r"(s|x|z|ch|sh)$", s) else "s")
+
+
+def label(s):
+    s = s.replace("_", " ").replace("-", " ")
+    return s[:1].upper() + s[1:]
+
+
+def seconds(q):
+    return int(q.value * SECONDS[q.unit])
+
+
+def walk(stmts):
+    for s in stmts:
+        yield s
+        yield from walk(s.block)
+
+
+class Model:
+    def __init__(self, data, prog):
+        self.name, self.loc, self.fields = data.name, data.loc, data.fields
+        self.snake = snake(data.name)
+        self.table = plural(self.snake)
+        self.api = "/api/" + self.table.replace("_", "-")
+        self.crud = None
+
+    def field(self, name, loc, why):
+        for f in self.fields:
+            if f.name == name:
+                return f
+        raise VppError(f"{why}: {self.name} has no field {name!r}", loc,
+                       keywords.suggest(name, [f.name for f in self.fields]))
+
+    def title_field(self):
+        """The field that stands for the row in menus and headings."""
+        for want in ("title", "name", "label", "email"):
+            for f in self.fields:
+                if f.name == want:
+                    return f
+        return next((f for f in self.fields if f.type == "text"), self.fields[0])
+
+
+class App:
+    def __init__(self, prog):
+        self.prog, self.out = prog, Output()
+        self.requests = []
+        self.values = {}
+        self.models = {n: Model(d, prog) for n, d in prog.data.items()}
+        self.start = prog.name_loc or (min(loc for loc, _ in prog.targets.values()) if prog.targets else None)
+        if not prog.targets:
+            raise VppError(f"{prog.path.name} builds nothing yet", hint="add a block such as 'with web-ui:'")
+        for s in prog.ui:
+            keywords.check_stmt(s, None, prog)
+        for t, (_, block) in prog.targets.items():
+            for s in block:
+                keywords.check_stmt(s, t, prog)
+        self.login = None
+        self.check_data()
+        self.collect_backend()
+        self.ui = {}
+        for t in ("web-ui", "tui"):
+            rules = {}
+            for s in prog.ui + [s for s in self.block(t) if s.head == "UI"]:
+                for m in s.mods:
+                    rules[m.name] = (m.args[0], m.loc)
+            self.ui[t] = rules
+        self.ask_words()
+
+    def block(self, target):
+        return self.prog.targets.get(target, (None, []))[1]
+
+    def loc(self, target):
+        return self.prog.targets[target][0]
+
+    def request(self, r):
+        if r.id not in [x.id for x in self.requests]:
+            self.requests.append(r)
+        return r.id
+
+    # ---- data ----
+    def check_data(self):
+        tables = {}
+        for m in self.models.values():
+            if m.table in tables or m.table in ("sessions", "login_attempts", "job_runs"):
+                raise VppError(f"{m.name} would use the table name {m.table!r}, which is taken", m.loc, "rename it")
+            tables[m.table] = m
+            seen = set()
+            for f in m.fields:
+                if f.name in RESERVED or f.name in RUST_NO:
+                    raise VppError(f"the field name {f.name!r} is reserved", f.loc)
+                if f.name in seen:
+                    raise VppError(f"{m.name} has two fields called {f.name!r}", f.loc)
+                seen.add(f.name)
+                if f.type not in keywords.TYPES and f.type != "choice" and f.type not in self.models:
+                    raise VppError(f"unknown type {f.type!r}", f.loc,
+                                   keywords.suggest(f.type, list(keywords.TYPES) + list(self.models)))
+                if f.type == m.name:
+                    raise VppError(f"{m.name} cannot link to itself yet", f.loc)
+                if len(set(f.options)) != len(f.options):
+                    raise VppError("two choices are the same", f.loc)
+                self.check_default(f)
+
+    def check_default(self, f):
+        d = f.default
+        if d is None:
+            return
+        ok = {"text": isinstance(d, str), "long": isinstance(d, str), "email": isinstance(d, str),
+              "url": isinstance(d, str), "bool": isinstance(d, bool),
+              "int": type(d) is int, "number": type(d) in (int, float),
+              "choice": isinstance(d, Name) and d.text in f.options}.get(f.type, False)
+        if not ok:
+            raise VppError(f"{f.name} cannot have that default", f.loc,
+                           "use one of its choices" if f.type == "choice" else None)
+        if f.type == "choice":
+            f.default = d.text
+
+    # ---- backend ----
+    def one(self, block, head):
+        found = [s for s in block if s.head == head]
+        if len(found) > 1:
+            raise VppError(f"{head} can be used once", found[1].loc, f"it is already at {found[0].loc}")
+        return found[0] if found else None
+
+    def collect_backend(self):
+        b, out = self.block("backend"), self.out
+        self.pg, self.mq = self.one(b, "postgres"), self.one(b, "rabbitmq")
+        self.port_s, self.login = self.one(b, "port"), self.one(b, "login")
+        self.port = self.port_s.args[0] if self.port_s else 8080
+        if self.port > 65535:
+            raise VppError("ports go up to 65535", self.port_s.loc)
+        self.routes, self.publishes, self.consumes, self.jobs = [], [], [], []
+        self.user = None
+        if self.login:
+            self.user = u = self.models[self.login.args[0].text]
+            types = {f.name: f.type for f in u.fields}
+            if types.get("email") != "email" or types.get("password") != "password":
+                raise VppError(f"login needs {u.name} to have the fields email and password", self.login.loc)
+            for f in u.fields:
+                if f.type in self.models:
+                    raise VppError("login data cannot link to other data yet", f.loc)
+            out.decide(self.login.loc, "Passwords are hashed with Argon2id and must have at least 8 characters.")
+            if not self.login.mod("limit"):
+                out.decide(self.login.loc, "At most 5 sign-in attempts per minute for one account. Change it with .limit().")
+            if not self.login.mod("session"):
+                out.decide(self.login.loc, "A sign-in lasts 7 days. Change it with .session().")
+            if not self.login.mod("closed"):
+                out.decide(self.login.loc, "Anyone can register. Turn that off with .closed().")
+        for m in self.models.values():
+            for f in m.fields:
+                if f.type == "password" and m is not self.user and "backend" in self.prog.targets:
+                    raise VppError("only the data used by login can hold a password", f.loc)
+                if self.user and f.type == self.user.name:
+                    raise VppError(f"fields cannot link to {self.user.name} yet", f.loc,
+                                   "use crud(...).owned() to give each user their own rows")
+        need_pg = need_mq = None
+        for s in b:
+            if s.head in ("crud", "login", "every"):
+                need_pg = need_pg or s
+            if s.head in ("publish", "consume"):
+                need_mq = need_mq or s
+            if s.head == "crud":
+                m = self.models[s.args[0].text]
+                if m is self.user:
+                    raise VppError(f"crud({m.name}) would let people edit accounts", s.loc,
+                                   "accounts are handled by login")
+                if m.crud:
+                    raise VppError(f"crud({m.name}) is already at {m.crud.loc}", s.loc)
+                if s.mod("owned") and not self.login:
+                    raise VppError(".owned() needs login", s.mod("owned").loc)
+                m.crud = s
+                for a in s.mod("search").args if s.mod("search") else []:
+                    if m.field(a.text, s.loc, "search").type not in ("text", "long", "email", "url"):
+                        raise VppError(f"cannot search in {a.text!r}, which is not text", s.loc)
+                if s.mod("search") and not s.mod("search").args:
+                    raise VppError(".search needs the fields to search in", s.loc)
+                if s.mod("sort"):
+                    self.sort_column(m, s.mod("sort"))
+                if s.mod("page") and s.mod("page").args[0] > 100:
+                    raise VppError("pages hold at most 100 rows", s.loc)
+                if not self.login:
+                    out.decide(s.loc, f"There is no login, so anyone who reaches the server can change {m.table}.")
+                elif s.mod("public"):
+                    w = "read and change" if s.mod("public").args else "read"
+                    out.decide(s.loc, f"Anyone can {w} {m.table}, because of .public().")
+                elif not s.mod("owned"):
+                    out.decide(s.loc, f"Every signed-in user can read and change all {m.table}. Use .owned() to keep them apart.")
+                if not s.mod("sort"):
+                    out.decide(s.loc, "Newest rows come first. Change it with .sort().")
+            elif s.head == "route":
+                p = s.args[0]
+                if not re.fullmatch(r"/api(/[a-z0-9-]+)+", p):
+                    raise VppError("a route starts with /api/ and uses lowercase words", s.loc, 'such as "/api/stats"')
+                if p in [r.args[0] for r in self.routes]:
+                    raise VppError(f"the route {p} already exists", s.loc)
+                if p.startswith("/api/auth"):
+                    raise VppError("/api/auth belongs to login", s.loc)
+                if not s.mod("does"):
+                    raise VppError("route needs .does() to say what it does", s.loc)
+                if not s.mod("returns"):
+                    raise VppError("route needs .returns() to say what it answers with", s.loc, ".returns(total: int)")
+                for m in ("takes", "returns"):
+                    for k, v in (s.mod(m).kwargs if s.mod(m) else {}).items():
+                        if not isinstance(v, Name) or v.text not in keywords.TYPES or not re.fullmatch("[a-z][a-z0-9_]*", k):
+                            raise VppError(f".{m}: {k!r} needs a lowercase name and a type", s.loc,
+                                           "types are " + ", ".join(keywords.TYPES))
+                self.routes.append(s)
+            elif s.head == "publish":
+                if not s.mod("on"):
+                    raise VppError("publish needs .on()", s.loc, ".on(create, Task)")
+                m = self.models[s.mod("on").args[1].text]
+                self.publishes.append((s, s.mod("on").args[0].text, m))
+            elif s.head == "consume":
+                if bool(s.mod("log")) == bool(s.mod("does")):
+                    raise VppError("consume needs .log() or .does()", s.loc)
+                if s.args[0] in [c.args[0] for c in self.consumes]:
+                    raise VppError(f"the queue {s.args[0]!r} is already consumed", s.loc)
+                self.consumes.append(s)
+            elif s.head == "every":
+                if not s.mod("does"):
+                    raise VppError("every needs .does()", s.loc)
+                self.jobs.append(s)
+            elif s.head == "cors":
+                for o in s.args:
+                    if not re.fullmatch(r"https?://[^/\s]+", o):
+                        raise VppError(f"{o!r} is not a site address", s.loc, 'such as "https://example.com"')
+        for s, _, m in self.publishes:
+            if not m.crud:
+                raise VppError(f"publish needs crud({m.name})", s.loc)
+        for m in self.models.values():
+            for f in m.fields:
+                if m.crud and f.type in self.models and not self.models[f.type].crud:
+                    raise VppError(f"{m.name}.{f.name} links to {f.type}, which has no crud", f.loc)
+            for r in self.routes:
+                if m.crud and (r.args[0] == m.api or r.args[0].startswith(m.api + "/")):
+                    raise VppError(f"{r.args[0]} clashes with crud({m.name})", r.loc)
+        if self.pg:
+            need_pg = self.pg
+        elif any(r for r in self.routes) or need_pg:
+            need_pg = need_pg or self.routes[0]
+            out.decide(need_pg.loc, "Added a PostgreSQL database, because this line needs one.")
+        if need_mq and not self.mq:
+            out.decide(need_mq.loc, "Added RabbitMQ, because this line needs it.")
+        self.mq = self.mq or need_mq
+        self.pg = self.pg or need_pg
+        if self.block("backend") and not self.pg:
+            self.pg = self.block("backend")[0]
+            out.decide(self.pg.loc, "Added a PostgreSQL database, because every backend has one.")
+
+    def sort_column(self, m, mod):
+        a = mod.args[0]
+        if a.text in ("created", "created_at"):
+            return "created_at", a.desc
+        f = m.field(a.text, mod.loc, "sort")
+        return f.name, a.desc
+
+    # ---- open words ----
+    def ask_words(self):
+        for t in ("web-ui", "tui"):
+            if t not in self.prog.targets:
+                continue
+            for rule, make in (("palette", resolve.palette_request), ("style", resolve.style_request)):
+                word, loc = self.ui[t].get(rule, ("plain", self.loc(t)))
+                self.ui[t][rule] = (self.request(make(word, loc)), loc)
+                if word == "plain":
+                    self.out.decide(loc, f"Uses the built-in 'plain' {rule}. Change it with UI.{rule}().")
+        self.styles = {}
+        for s in walk(self.block("web-ui")):
+            m = s.mod("style")
+            if m and s.head != "UI":
+                self.styles.setdefault(m.args[0], (self.request(resolve.style_request(m.args[0], m.loc)), []))[1].append(m.loc)
+        self.code = {}  # id(stmt) -> (request id, fn name)
+        for s in self.routes:
+            t, r = s.mod("takes"), s.mod("returns")
+            io = ""
+            if t:
+                io += "input is an object with these values, already checked: " + ", ".join(
+                    f"{k} ({v})" for k, v in t.kwargs.items()) + "\n"
+            else:
+                io += "input is null.\n"
+            io += "The answer must be an object with: " + ", ".join(f"{k} ({v})" for k, v in r.kwargs.items())
+            private = self.login and not s.mod("public")
+            scope = ("user_id is always Some: count, read and change only the rows this user owns."
+                     if private else "user_id is always None here.")
+            self.ask_rust(s, "route_" + s.args[0][5:].replace("/", "_").replace("-", "_"), io, scope)
+        for s in self.consumes:
+            if s.mod("does"):
+                self.ask_rust(s, "on_" + re.sub(r"\W", "_", s.args[0].lower()),
+                              "input is the message, as JSON. Return json!(null).", "user_id is always None here.")
+        for i, s in enumerate(self.jobs, 1):
+            self.ask_rust(s, f"job_{i}", "input is null. Return json!(null).",
+                          "This job works for all users. user_id is always None here.")
+        self.widgets = []
+        for s in walk(self.block("web-ui")):
+            if s.head == "widget":
+                r = resolve.Request("widget", s.args[0], s.loc, resolve.WIDGET_PROMPT.format(
+                    line=f"widget({json.dumps(s.args[0], ensure_ascii=False)})", word=s.args[0]), resolve.CODE_SCHEMA)
+                self.request(r)
+                self.widgets.append((s, r.id))
+
+    def ask_rust(self, s, fn, io, scope):
+        from .backend import schema_sql
+        tables = schema_sql(self)
+        publish = ('- app.mq.publish("queue.name", &json).await? sends a message' if self.mq else "")
+        word = s.mod("does").args[0]
+        line = f"{s.head}({json.dumps(s.args[0]) if isinstance(s.args[0], str) else '...'}) ... .does(...)"
+        r = resolve.Request("rust", word, s.loc, resolve.RUST_PROMPT.format(
+            line=line, word=word, fn=fn, io=io, publish=publish, tables=tables, scope=scope),
+            resolve.CODE_SCHEMA, context=json.dumps([io, scope, tables, publish]))
+        self.code[id(s)] = (self.request(r), fn)

@@ -1,0 +1,74 @@
+# A full web app: accounts, tasks, projects, a queue, a timed job and a Helm chart.
+app("Team Tasks")
+
+data User: email, password
+
+data Project:
+    name: text
+
+data Task:
+    title: text
+    status: todo | doing | done = todo
+    priority: low | normal | high = normal
+    due: date?
+    project: Project?
+
+with backend:
+    postgres().pool(20)
+    rabbitmq()
+    login(User).limit(5 per minute).session(14 days)
+    crud(Project).owned().sort(name)
+    crud(Task).owned().search(title).sort(-priority).page(10)
+
+    publish("tasks.created").on(create, Task)
+    consume("tasks.created").log()
+
+    route("/api/progress").returns(open: int, late: int, percent: int).does("count my tasks that are not done, count those that are not done and past their due date, and the percent of all my tasks that are done, rounded, 0 when I have none")
+    route("/api/finish-all").method(post).returns(finished: int).does("mark all my tasks as done and say how many changed")
+    every(1 hour).does("delete tasks that are done and were made more than 90 days ago")
+
+with web-ui:
+    UI.palette("northern lights")
+    UI.style("friendly")
+
+    page("Welcome", "/"):
+        hero("Your team's work, in one place", "Add tasks, move them along, and see what is late."):
+            button(login)
+        show(signed-out):
+            card("Create an account"):
+                form(register)
+        show(signed-in):
+            button("Open the board").to("/board")
+
+    page("Sign in", "/login").hidden():
+        card("Welcome back"):
+            form(login)
+
+    page("Board", "/board").private():
+        grid(3):
+            stat("Open", "/api/progress", open)
+            stat("Late", "/api/progress", late)
+            stat("Percent done", "/api/progress", percent)
+        board(Task, by: status)
+        details("Add a task"):
+            form(Task)
+
+    page("All tasks", "/tasks").private():
+        table(Task).columns(title, project, priority, due, status).search().edit().delete()
+        row:
+            button("Finish everything").calls("/api/finish-all").style("90s arcade")
+        chart(Task, by: priority)
+
+    page("Projects", "/projects").private():
+        card("New project"):
+            form(Project)
+        cards(Project).edit().delete()
+
+    page("Focus", "/focus").private():
+        widget("a pomodoro timer: 25 minutes of work, then a 5 minute break, with start, pause and reset")
+
+with helm:
+    chart("team-tasks").version("0.1.0")
+    service(app, "ghcr.io/example/team-tasks:0.1.0").autoscale(2 to 6, cpu: 70%).ingress("tasks.example.com", tls: yes).resources(cpu: "100m", memory: "128Mi")
+    postgres().storage(20gb)
+    rabbitmq().storage(5gb)

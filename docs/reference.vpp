@@ -1,0 +1,313 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Backend words", "/backend").group("Reference"):
+        hero("Backend words", "Everything under `with backend:` becomes a Rust server.")
+        section("postgres"):
+            text("Uses a PostgreSQL database. Added for you when something needs it.")
+            code("postgres().pool(20)")
+            static-table("Add", "What it does"):
+                line("`.pool()`", "Most database connections open at once. Default 10.")
+        section("rabbitmq"):
+            text("Uses RabbitMQ. Added for you when something needs it.")
+            code("rabbitmq()")
+        section("port"):
+            text("Port the server listens on. Default 8080.")
+            code("port(3000)")
+        section("login"):
+            text("Accounts, sign-in and sessions, stored in the data you name.")
+            code("login(User).limit(5 per minute).session(7 days)")
+            static-table("Add", "What it does"):
+                line("`.limit()`", "Most sign-in attempts for one account from one address. Default 5 per minute.")
+                line("`.session()`", "How long a sign-in lasts. Default 7 days.")
+                line("`.closed()`", "Turns off public registration.")
+        section("crud"):
+            text("An API to list, create, update and delete rows.")
+            code("crud(Task).owned().search(title).sort(-created)")
+            static-table("Add", "What it does"):
+                line("`.owned()`", "Each row belongs to the user who made it, and only they can see or change it.")
+                line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
+                line("`.only()`", "Builds only these actions.")
+                line("`.search()`", "Lets people search. In crud, name the text fields to search in.")
+                line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
+                line("`.page()`", "Rows per page. Default 20.")
+        section("route"):
+            text("An API route of your own.")
+            code("route(\"/api/stats\").returns(open: int).does(\"count the tasks that are not done\")")
+            static-table("Add", "What it does"):
+                line("`.method()`", "HTTP method. Default get, or post when the route takes values.")
+                line("`.takes()`", "Values the route needs, with their types.")
+                line("`.returns()`", "Values the route answers with, with their types.")
+                line("`.does()`", "Says in plain words what the code must do. The AI writes it, and the lockfile keeps it.")
+                line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
+        section("publish"):
+            text("Sends a message to a queue when a row changes.")
+            code("publish(\"tasks.created\").on(create, Task)")
+            static-table("Add", "What it does"):
+                line("`.on()`", "Sends the row when this happens.")
+        section("consume"):
+            text("Handles every message in a queue.")
+            code("consume(\"tasks.created\").log()")
+            static-table("Add", "What it does"):
+                line("`.log()`", "Writes each message to the log.")
+                line("`.does()`", "Says in plain words what the code must do. The AI writes it, and the lockfile keeps it.")
+        section("every"):
+            text("Runs a job on a timer, once even when many copies run.")
+            code("every(1 hour).does(\"delete tasks that were done more than 30 days ago\")")
+            static-table("Add", "What it does"):
+                line("`.does()`", "Says in plain words what the code must do. The AI writes it, and the lockfile keeps it.")
+        section("cors"):
+            text("Lets pages on other sites call the API.")
+            code("cors(\"https://example.com\")")
+    page("Web words", "/web-ui").group("Reference"):
+        hero("Web words", "Everything under `with web-ui:` becomes a React app. Elements go inside a page.")
+        section("page"):
+            text("A page at its own address. Pages fill the menu.")
+            code("page(\"Tasks\", \"/tasks\").private():")
+            static-table("Add", "What it does"):
+                line("`.private()`", "Only signed-in users can open the page.")
+                line("`.group()`", "Puts the page under this title in the menu.")
+                line("`.hidden()`", "Leaves the page out of the menu.")
+        section("hero"):
+            text("A large opening with room for buttons.")
+            code("hero(\"Get it done\", \"A task list for small teams\"):")
+        section("section"):
+            text("A part of the page with an optional title.")
+            code("section(\"Open tasks\"):")
+        section("card"):
+            text("A box.")
+            code("card(\"New task\"):")
+        section("row"):
+            text("Side by side. Wraps on small screens.")
+            code("row:")
+        section("column"):
+            text("One under the other.")
+            code("column:")
+        section("grid"):
+            text("Equal columns. Becomes one column on phones.")
+            code("grid(3):")
+        section("tabs"):
+            text("Shows one tab at a time.")
+            code("tabs:")
+        section("tab"):
+            text("One tab. Only inside tabs.")
+            code("tab(\"Board\"):")
+        section("details"):
+            text("Hidden until someone opens it.")
+            code("details(\"More options\"):")
+        section("show"):
+            text("Shows its content only to these visitors.")
+            code("show(signed-out):")
+        section("heading"):
+            text("A heading.")
+            code("heading(\"Your tasks\")")
+        section("subheading"):
+            text("A smaller heading.")
+            code("subheading(\"Done\")")
+        section("text"):
+            text("A paragraph. Bold, code and links work inside, written as in Markdown.")
+            code("text(\"Add a task and get going.\")")
+        section("list"):
+            text("A bulleted list.")
+            code("list(\"Fast\", \"Simple\")")
+        section("steps"):
+            text("A numbered list.")
+            code("steps(\"Install it\", \"Run it\")")
+        section("code"):
+            text("A block of code with a copy button.")
+            code("code(\"vpp build app.vpp\").lang(sh)")
+            static-table("Add", "What it does"):
+                line("`.lang()`", "Name of the code's language, shown as a label.")
+                line("`.title()`", "A title above the element.")
+        section("note"):
+            text("A highlighted note.")
+            code("note(\"Save your work\").kind(warning)")
+            static-table("Add", "What it does"):
+                line("`.kind()`", "What sort of note it is. Default info.")
+        section("quote"):
+            text("A quotation.")
+            code("quote(\"It just works\").by(\"A user\")")
+            static-table("Add", "What it does"):
+                line("`.by()`", "Who said it.")
+        section("badge"):
+            text("A small label.")
+            code("badge(\"New\")")
+        section("image"):
+            text("A picture, with words for people who cannot see it.")
+            code("image(\"https://example.com/cat.png\", \"A cat\")")
+        section("link"):
+            text("A link.")
+            code("link(\"Read more\").to(\"/about\")")
+            static-table("Add", "What it does"):
+                line("`.to()`", "Where it leads: a page path or a full address.")
+        section("divider"):
+            text("A line.")
+            code("divider()")
+        section("static-table"):
+            text("A table you fill in yourself.")
+            code("static-table(\"Plan\", \"Price\"):")
+        section("line"):
+            text("One line of a static-table.")
+            code("line(\"Basic\", \"Free\")")
+        section("button"):
+            text("A button. button(login) and button(logout) know what to do.")
+            code("button(\"Start\").to(\"/tasks\")")
+            static-table("Add", "What it does"):
+                line("`.to()`", "Where it leads: a page path or a full address.")
+                line("`.calls()`", "Runs a backend route when clicked.")
+        section("form"):
+            text("A complete form: form(login), form(register), form(Task) or a form for a route.")
+            code("form(login).style(\"apple\")")
+        section("table"):
+            text("A table of rows from the backend.")
+            code("table(Task).columns(title, done).edit().delete()")
+            static-table("Add", "What it does"):
+                line("`.columns()`", "Which fields to show, in order. Default all.")
+                line("`.edit()`", "Lets people change rows.")
+                line("`.delete()`", "Lets people delete rows.")
+                line("`.search()`", "Lets people search. In crud, name the text fields to search in.")
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.live()`", "Refreshes every 5 seconds.")
+        section("cards"):
+            text("The same rows as cards.")
+            code("cards(Task).edit()")
+            static-table("Add", "What it does"):
+                line("`.columns()`", "Which fields to show, in order. Default all.")
+                line("`.edit()`", "Lets people change rows.")
+                line("`.delete()`", "Lets people delete rows.")
+                line("`.search()`", "Lets people search. In crud, name the text fields to search in.")
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.live()`", "Refreshes every 5 seconds.")
+        section("board"):
+            text("Columns you move rows between, one for each choice.")
+            code("board(Task, by: status)")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.live()`", "Refreshes every 5 seconds.")
+        section("stat"):
+            text("One big number: a count of rows, or a value from a route.")
+            code("stat(\"Open\", Task).filter(done: false)")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.live()`", "Refreshes every 5 seconds.")
+        section("chart"):
+            text("A bar chart that counts rows for each choice.")
+            code("chart(Task, by: priority)")
+            static-table("Add", "What it does"):
+                line("`.live()`", "Refreshes every 5 seconds.")
+        section("widget"):
+            text("A part of your own, described in plain words and written by the AI.")
+            code("widget(\"a tip calculator with a slider\")")
+    page("Helm words", "/helm").group("Reference"):
+        hero("Helm words", "Everything under `with helm:` becomes a Helm chart for Kubernetes.")
+        section("chart"):
+            text("Names the chart.")
+            code("chart(\"tasks\").version(\"1.0.0\")")
+            static-table("Add", "What it does"):
+                line("`.version()`", "Chart version. Default 0.1.0.")
+                line("`.description()`", "Chart description.")
+        section("service"):
+            text("A program that keeps running. service(app, ...) is the app in this script.")
+            code("service(app, \"ghcr.io/me/tasks:1.0.0\").replicas(2).ingress(\"tasks.example.com\", tls: yes)")
+            static-table("Add", "What it does"):
+                line("`.port()`", "Port the container listens on. Default 8080.")
+                line("`.replicas()`", "How many copies run. Default 1.")
+                line("`.autoscale()`", "Adds copies under load, for example autoscale(2 to 10, cpu: 70%).")
+                line("`.ingress()`", "Opens the service to the internet at this host.")
+                line("`.health()`", "Path that answers when the service is well.")
+                line("`.env()`", "Plain environment variables.")
+                line("`.secret()`", "Environment variables whose values are given at install time.")
+                line("`.resources()`", "CPU and memory for each copy.")
+                line("`.run()`", "Command to run instead of the image's own.")
+                line("`.needs()`", "Passes the connection address of a service in this chart.")
+        section("cronjob"):
+            text("A program that runs on a schedule.")
+            code("cronjob(\"tidy\", \"ghcr.io/me/tidy:1.0.0\").schedule(\"0 3 * * *\")")
+            static-table("Add", "What it does"):
+                line("`.schedule()`", "When to run, in cron format.")
+                line("`.env()`", "Plain environment variables.")
+                line("`.secret()`", "Environment variables whose values are given at install time.")
+                line("`.resources()`", "CPU and memory for each copy.")
+                line("`.run()`", "Command to run instead of the image's own.")
+                line("`.needs()`", "Passes the connection address of a service in this chart.")
+        section("postgres"):
+            text("Runs PostgreSQL in the cluster.")
+            code("postgres().storage(20gb)")
+            static-table("Add", "What it does"):
+                line("`.storage()`", "Disk size. Default 5gb.")
+        section("rabbitmq"):
+            text("Runs RabbitMQ in the cluster.")
+            code("rabbitmq().storage(5gb)")
+            static-table("Add", "What it does"):
+                line("`.storage()`", "Disk size. Default 5gb.")
+    page("Terminal words", "/tui").group("Reference"):
+        hero("Terminal words", "Everything under `with tui:` becomes a terminal app. Elements go inside a screen.")
+        section("screen"):
+            text("A screen. Screens become tabs.")
+            code("screen(\"Tasks\"):")
+        section("row"):
+            text("Side by side.")
+            code("row:")
+        section("column"):
+            text("One under the other.")
+            code("column:")
+        section("heading"):
+            text("A bold line.")
+            code("heading(\"Today\")")
+        section("text"):
+            text("Plain text.")
+            code("text(\"Press a to add a task\")")
+        section("table"):
+            text("Rows you can add, edit, delete and filter. They are saved in a file on the computer.")
+            code("table(Task).columns(title, done).sort(-created)")
+            static-table("Add", "What it does"):
+                line("`.columns()`", "Which fields to show, in order. Default all.")
+                line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
+        section("stat"):
+            text("A count of rows.")
+            code("stat(\"Open\", Task).filter(done: false)")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+        section("gauge"):
+            text("How much of the total matches the filter.")
+            code("gauge(\"Done\", Task).filter(done: true)")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+        section("chart"):
+            text("A bar chart that counts rows for each choice.")
+            code("chart(Task, by: priority)")
+        section("command"):
+            text("Runs a command again and again and shows its output.")
+            code("command(\"uptime\").every(5 seconds)")
+            static-table("Add", "What it does"):
+                line("`.every()`", "How often to run again. Default 5 seconds.")
+                line("`.title()`", "A title above the element.")
+    page("Shared words", "/shared").group("Reference"):
+        hero("Shared words", "Words that work in more than one place.")
+        section("Rules for the whole app"):
+            static-table("Rule", "What it does"):
+                line("`UI.palette()`", "Colors for the whole app, by name.")
+                line("`UI.style()`", "A look for the whole app, by name.")
+                line("`UI.layout()`", "Where the menu goes. Default top.")
+                line("`UI.direction()`", "Reading direction. Use rtl for Hebrew or Arabic.")
+        section("Looks for one element"):
+            static-table("Add", "What it does"):
+                line("`.style()`", "Gives this element and everything in it a look, by name.")
+                line("`.align()`", "Aligns the content.")
+        section("Field types"):
+            static-table("Type", "What it holds"):
+                line("`text`", "One line of text. This is the default.")
+                line("`long`", "Text with many lines.")
+                line("`int`", "A whole number.")
+                line("`number`", "A number with decimals.")
+                line("`bool`", "True or false.")
+                line("`date`", "A day.")
+                line("`time`", "A day and a time.")
+                line("`email`", "An email address. A field called email gets this by itself.")
+                line("`url`", "A web address.")
+                line("`password`", "A password, stored only as a hash. Only for login data.")
+        section("Built-in names"):
+            text("These need no AI and mean the same thing in every script.")
+            static-table("Kind", "Names"):
+                line("Styles", "`plain`, `apple`, `pill`, `brutalist`, `paper`, `terminal`, `friendly`, `dense`")
+                line("Palettes", "`plain`, `sunset`, `ocean`, `forest`, `midnight`, `ember`, `mono`, `matrix`")

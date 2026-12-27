@@ -1,0 +1,469 @@
+// Fixed components that ship with the V++ compiler.
+import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+
+// ---- types ----
+export type Row = { id: number } & Record<string, unknown>;
+export interface Field {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options?: string[];
+  initial?: string | number | boolean;
+  link?: { api: string; label: string };
+}
+export interface Model {
+  name: string;
+  api: string;
+  title: string;
+  searchable: boolean;
+  fields: Field[];
+}
+export interface PageInfo {
+  path: string;
+  title: string;
+  group?: string;
+  hidden?: boolean;
+  isPrivate?: boolean;
+  guest?: boolean;
+  view: () => ReactNode;
+}
+type Look = { look?: string; line?: string };
+
+// ---- talking to the server ----
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("Cannot reach the server", 0);
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data === null) throw new ApiError(data?.error ?? `The server answered ${res.status}`, res.status);
+  return data as T;
+}
+const changed = (path: string) => window.dispatchEvent(new CustomEvent("vpp:changed", { detail: path }));
+
+function useApi<T>(path: string | null, watch: string, live = false) {
+  const [state, set] = useState<{ data?: T; error?: ApiError }>({});
+  const [turn, again] = useState(0);
+  useEffect(() => {
+    if (!path) return;
+    let on = true;
+    api<T>(path).then((data) => on && set({ data }), (error: ApiError) => on && set({ error }));
+    return () => { on = false; };
+  }, [path, turn]);
+  useEffect(() => {
+    // Counts and route values can depend on any row, so every change reloads them.
+    const f = (e: Event) => { if (!watch || (e as CustomEvent).detail === watch) again((n) => n + 1); };
+    window.addEventListener("vpp:changed", f);
+    const t = live ? window.setInterval(() => again((n) => n + 1), 5000) : 0;
+    return () => { window.removeEventListener("vpp:changed", f); window.clearInterval(t); };
+  }, [watch, live]);
+  return state;
+}
+
+// ---- pages ----
+interface Site {
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; side: boolean;
+}
+type User = { id: number; email: string } | null | undefined;
+const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void } | null>(null);
+const useApp = () => useContext(Ctx)!;
+// Static sites keep the page in the part after #, as plain words, so any host can serve them.
+const toHash = (path: string) => "#" + path.slice(1).replaceAll("/", "--");
+const fromHash = (hash: string) => "/" + hash.replace(/^#\/?/, "").replaceAll("--", "/");
+const isOutside = (to: string) => /^[a-z]+:/i.test(to);
+
+function A({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
+  const { site, go } = useApp();
+  if (isOutside(to)) return <a className={className} href={to} target="_blank" rel="noreferrer">{children}</a>;
+  return (
+    <a className={className} href={site.hash ? toHash(to) : to} aria-current={current ? "page" : undefined}
+      onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); go(to); } }}>{children}</a>
+  );
+}
+
+export function Site(site: Site) {
+  const read = useCallback(() => (site.hash ? fromHash(window.location.hash) : window.location.pathname), [site.hash]);
+  const [path, setPath] = useState(read);
+  const [user, setUser] = useState<User>(site.auth ? undefined : null);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    const f = () => { setPath(read()); setMenu(false); };
+    window.addEventListener("popstate", f);
+    window.addEventListener("hashchange", f);
+    if (site.auth) api<User>("/api/auth/me").then(setUser, () => setUser(null));
+    return () => { window.removeEventListener("popstate", f); window.removeEventListener("hashchange", f); };
+  }, [read, site.auth]);
+  const go = (to: string) => {
+    if (site.hash) window.location.hash = toHash(to);
+    else window.history.pushState(null, "", to);
+    setPath(to); setMenu(false); window.scrollTo(0, 0);
+  };
+  const page = site.pages.find((p) => p.path === path);
+  useEffect(() => { document.title = page && page.path !== "/" ? `${page.title} · ${site.name}` : site.name; }, [page, site.name]);
+  const shown = site.pages.filter((p) => !p.hidden && (!p.isPrivate || user) && !(p.guest && user));
+  const groups = [...new Set(shown.map((p) => p.group))];
+  const View = page?.view;
+  let body: ReactNode;
+  if (!page || !View) body = <Empty>There is no page here. <A to={site.pages[0].path}>Go to {site.pages[0].title}</A></Empty>;
+  else if (page.isPrivate && user === undefined) body = <Empty>Loading…</Empty>;
+  else if (page.isPrivate && !user) body = <div className="narrow"><p className="muted">Sign in to see this page.</p><AuthForm mode="login" /></div>;
+  else body = <View key={path} />;
+  return (
+    <Ctx.Provider value={{ site, path, go, user, setUser }}>
+      <div className={site.side ? "site side" : "site"}>
+        <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
+        <header className="menu">
+          <A to={site.pages[0].path} className="brand">{site.name}</A>
+          {(shown.length > 1 || site.auth) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
+          <nav className={menu ? "open" : ""} aria-label="Pages">
+            {shown.length > 1 && groups.map((g) => (
+              <div className="group" key={g ?? ""}>
+                {g && <span className="group-title">{g}</span>}
+                {shown.filter((p) => p.group === g).map((p) => <A key={p.path} to={p.path} current={p.path === path}>{p.title}</A>)}
+              </div>
+            ))}
+            {user && <SignOut quiet />}
+          </nav>
+        </header>
+        <main id="main" tabIndex={-1}>{body}</main>
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+// ---- layout ----
+const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
+type Box = Look & { children?: ReactNode };
+export const Section = ({ title, look, line, children }: Box & { title?: string }) => (
+  <section className={cx("stack section", look)} data-vpp={line}>{title && <h2>{title}</h2>}{children}</section>
+);
+export const Card = ({ title, look, line, children }: Box & { title?: string }) => (
+  <div className={cx("stack card", look)} data-vpp={line}>{title && <h3>{title}</h3>}{children}</div>
+);
+export const RowBox = ({ look, line, children }: Box) => <div className={cx("row", look)} data-vpp={line}>{children}</div>;
+export const Column = ({ look, line, children }: Box) => <div className={cx("stack", look)} data-vpp={line}>{children}</div>;
+export const Grid = ({ columns, look, line, children }: Box & { columns: number }) => (
+  <div className={cx("grid", look)} data-vpp={line} style={{ "--columns": columns } as React.CSSProperties}>{children}</div>
+);
+export const Hero = ({ title, text, look, line, children }: Box & { title: string; text?: string }) => (
+  <div className={cx("hero stack", look)} data-vpp={line}><h1>{title}</h1>{text && <p className="lead"><Rich text={text} /></p>}
+    {children && <div className="row">{children}</div>}</div>
+);
+export const Details = ({ title, look, line, children }: Box & { title: string }) => (
+  <details className={cx("details", look)} data-vpp={line}><summary>{title}</summary><div className="stack">{children}</div></details>
+);
+export function Tabs({ tabs, look, line }: Look & { tabs: { title: string; view: ReactNode }[] }) {
+  const [at, set] = useState(0);
+  const id = useId();
+  const move = (n: number) => { const k = (n + tabs.length) % tabs.length; set(k); document.getElementById(`${id}${k}`)?.focus(); };
+  return (
+    <div className={cx("stack", look)} data-vpp={line}>
+      <div className="tabs" role="tablist" onKeyDown={(e) => { if (e.key === "ArrowRight") move(at + 1); if (e.key === "ArrowLeft") move(at - 1); }}>
+        {tabs.map((t, i) => <button key={i} id={`${id}${i}`} role="tab" aria-selected={i === at} tabIndex={i === at ? 0 : -1} onClick={() => set(i)}>{t.title}</button>)}
+      </div>
+      <div className="stack" role="tabpanel" aria-labelledby={`${id}${at}`} key={at}>{tabs[at].view}</div>
+    </div>
+  );
+}
+export function Show({ who, children }: { who: "signed-in" | "signed-out"; children: ReactNode }) {
+  const { user } = useApp();
+  if (user === undefined) return null;
+  return (who === "signed-in") === !!user ? <>{children}</> : null;
+}
+
+// ---- text ----
+function Rich({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g);
+  return <>{parts.map((p, i) => {
+    if (/^\*\*.+\*\*$/.test(p)) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    if (/^`.+`$/.test(p)) return <code key={i}>{p.slice(1, -1)}</code>;
+    const m = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(p);
+    return m ? <A key={i} to={m[2]}>{m[1]}</A> : p;
+  })}</>;
+}
+export const Heading = ({ text, small, look, line }: Look & { text: string; small?: boolean }) =>
+  small ? <h3 className={look} data-vpp={line}>{text}</h3> : <h2 className={look} data-vpp={line}>{text}</h2>;
+export const Text = ({ text, look, line }: Look & { text: string }) => <p className={look} data-vpp={line}><Rich text={text} /></p>;
+export const List = ({ items, steps, look, line }: Look & { items: string[]; steps?: boolean }) => {
+  const li = items.map((t, i) => <li key={i}><Rich text={t} /></li>);
+  return steps ? <ol className={look} data-vpp={line}>{li}</ol> : <ul className={look} data-vpp={line}>{li}</ul>;
+};
+export function Code({ code, title, look, line }: Look & { code: string; title?: string }) {
+  const [done, set] = useState(false);
+  const copy = () => navigator.clipboard?.writeText(code).then(() => { set(true); window.setTimeout(() => set(false), 1500); }, () => {});
+  return (
+    <figure className={cx("code", look)} data-vpp={line}>
+      <figcaption><span>{title}</span><button onClick={copy}>{done ? "Copied" : "Copy"}</button></figcaption>
+      <pre tabIndex={0}><code>{code}</code></pre>
+    </figure>
+  );
+}
+export const Note = ({ text, kind, look, line }: Look & { text: string; kind: string }) => (
+  <div className={cx("note", kind, look)} role="note" data-vpp={line}><Rich text={text} /></div>
+);
+export const Quote = ({ text, by, look, line }: Look & { text: string; by?: string }) => (
+  <blockquote className={look} data-vpp={line}><Rich text={text} />{by && <footer>{by}</footer>}</blockquote>
+);
+export const Badge = ({ text, look, line }: Look & { text: string }) => <span className={cx("badge", look)} data-vpp={line}>{text}</span>;
+export const Picture = ({ src, alt, look, line }: Look & { src: string; alt: string }) => <img className={look} src={src} alt={alt} loading="lazy" data-vpp={line} />;
+export const Link = ({ text, to, look, line }: Look & { text: string; to: string }) => <span className={look} data-vpp={line}><A to={to}>{text}</A></span>;
+export const StaticTable = ({ head, rows, look, line }: Look & { head: string[]; rows: string[][] }) => (
+  <div className={cx("scroll", look)} tabIndex={0} data-vpp={line}><table><thead><tr>{head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>
+    <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}><Rich text={c} /></td>)}</tr>)}</tbody></table></div>
+);
+const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+const Problem = ({ error }: { error?: string }) => (error ? <p className="problem" role="alert">{error}</p> : null);
+
+// ---- actions ----
+export function Button({ text, to, calls, look, line }: Look & { text: string; to?: string; calls?: string }) {
+  const [state, set] = useState<{ busy?: boolean; error?: string; done?: boolean }>({});
+  if (to) return <span className={look} data-vpp={line}><A to={to} className="btn">{text}</A></span>;
+  const run = async () => {
+    if (!calls) return;
+    set({ busy: true });
+    try { await api(calls, "POST"); set({ done: true }); changed(""); } catch (e) { set({ error: (e as Error).message }); }
+  };
+  return <span className={look} data-vpp={line}><button className="btn" disabled={state.busy} onClick={run}>{text}</button>
+    <span role="status" className="muted">{state.done ? " Done" : ""}</span><Problem error={state.error} /></span>;
+}
+export function SignInButton({ to, look, line }: Look & { to: string }) {
+  const { user } = useApp();
+  return user ? null : <Button text="Sign in" to={to} look={look} line={line} />;
+}
+export function SignOut({ quiet, look, line }: Look & { quiet?: boolean }) {
+  const { user, setUser, go, site } = useApp();
+  if (!user) return null;
+  const out = () => api("/api/auth/logout", "POST").then(() => { setUser(null); go(site.pages.find((p) => !p.isPrivate)?.path ?? "/"); });
+  return <span className={look} data-vpp={line}><button className={cx("btn", quiet && "quiet")} onClick={out}>Sign out</button></span>;
+}
+
+// ---- forms ----
+type Values = Record<string, string | boolean>;
+const start = (fields: Field[], row?: Row): Values => Object.fromEntries(fields.map((f) => {
+  const v = row ? row[f.name] : f.initial;
+  if (f.type === "bool") return [f.name, v === true];
+  if (f.type === "time" && typeof v === "string") {
+    const d = new Date(v);
+    return [f.name, new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)];
+  }
+  return [f.name, v === undefined || v === null ? "" : String(v)];
+}));
+const finish = (fields: Field[], v: Values) => Object.fromEntries(fields.map((f) => {
+  const x = v[f.name];
+  if (typeof x === "boolean") return [f.name, x];
+  if (x === "" && f.type !== "password") return [f.name, f.required && ["text", "long", "email", "url"].includes(f.type) ? "" : null];
+  if (["int", "number", "link"].includes(f.type)) return [f.name, Number(x)];
+  if (f.type === "time") return [f.name, new Date(x).toISOString()];
+  return [f.name, x];
+}));
+
+function Input({ field: f, value, set, signUp }: { field: Field; value: string | boolean; set: (v: string | boolean) => void; signUp?: boolean }) {
+  const id = useId();
+  const links = useApi<{ items: Row[] }>(f.link ? `${f.link.api}?size=100` : null, f.link?.api ?? "-");
+  if (f.type === "bool") return <label className="check"><input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} /> {f.label}</label>;
+  const v = String(value);
+  const props = { id, className: "input", value: v, required: f.required, name: f.name,
+    onChange: (e: { target: { value: string } }) => set(e.target.value) };
+  let el: ReactNode;
+  if (f.type === "long") el = <textarea {...props} rows={4} maxLength={20000} />;
+  else if (f.options || f.link) {
+    const opts = f.options ? f.options.map((o) => [o, words(o)]) : (links.data?.items ?? []).map((r) => [String(r.id), String(r[f.link!.label])]);
+    el = <select {...props}><option value="" disabled={f.required}>{f.required ? "Choose…" : "None"}</option>{opts.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>;
+  } else {
+    const type = { int: "number", number: "number", date: "date", time: "datetime-local", email: "email", url: "url", password: "password" }[f.type] ?? "text";
+    const auto = f.type === "email" ? "email" : f.type === "password" ? (signUp ? "new-password" : "current-password") : "off";
+    el = <input {...props} type={type} step={f.type === "number" ? "any" : undefined} minLength={signUp && f.type === "password" ? 8 : undefined} autoComplete={auto} />;
+  }
+  return <div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>{el}</div>;
+}
+
+function FormBox({ fields, row, submit, action, cancel, signUp, look, line, keep }: Look & {
+  fields: Field[]; row?: Row; submit: (v: Record<string, unknown>) => Promise<string | void>; action: string; cancel?: () => void; signUp?: boolean; keep?: boolean;
+}) {
+  const [values, set] = useState(() => start(fields, row));
+  const [state, setState] = useState<{ busy?: boolean; error?: string; done?: string }>({});
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setState({ busy: true });
+    try {
+      const done = await submit(finish(fields, values));
+      if (!keep) set(start(fields));
+      setState({ done: done ?? undefined });
+    } catch (err) { setState({ error: (err as Error).message }); }
+  };
+  return (
+    <form className={cx("stack form", look)} onSubmit={send} data-vpp={line}>
+      {fields.map((f) => <Input key={f.name} field={f} value={values[f.name]} signUp={signUp} set={(v) => set((o) => ({ ...o, [f.name]: v }))} />)}
+      <Problem error={state.error} />
+      <div className="row"><button className="btn" disabled={state.busy}>{action}</button>
+        {cancel && <button type="button" className="btn quiet" onClick={cancel}>Cancel</button>}
+        <span role="status" className="muted">{state.done}</span></div>
+    </form>
+  );
+}
+export function AuthForm({ mode, extra = [], after, other, look, line }: Look & { mode: "login" | "register"; extra?: Field[]; after?: string; other?: string }) {
+  const { user, setUser, go, path } = useApp();
+  if (user) return <p className={look} data-vpp={line}>You are signed in as {user.email}.</p>;
+  const fields: Field[] = mode === "login" || !extra.length ? [
+    { name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true }] : extra;
+  return <div className={cx("stack", look)} data-vpp={line}>
+    <FormBox keep fields={fields} signUp={mode === "register"} action={mode === "login" ? "Sign in" : "Create account"} submit={async (v) => {
+      setUser(await api<User>(`/api/auth/${mode}`, "POST", v)); changed(""); if (after && after !== path) go(after);
+    }} />
+    {other && <p className="muted">{mode === "login" ? <>No account yet? <A to={other}>Create one</A></> : <>Have an account? <A to={other}>Sign in</A></>}</p>}
+  </div>;
+}
+export const DataForm = ({ model, look, line }: Look & { model: Model }) => (
+  <FormBox fields={model.fields} action={`Add ${model.name.toLowerCase()}`} look={look} line={line}
+    submit={async (v) => { await api(model.api, "POST", v); changed(model.api); return "Added"; }} />
+);
+export function RouteForm({ path, method, fields, returns, look, line }: Look & { path: string; method: string; fields: Field[]; returns: string[] }) {
+  const [answer, set] = useState<Record<string, unknown>>();
+  return <div className={cx("stack", look)} data-vpp={line}>
+    <FormBox keep fields={fields} action="Send" submit={async (v) => {
+      set(undefined);
+      const query = new URLSearchParams(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, String(x)]));
+      set(method === "GET" ? await api(`${path}?${query}`) : await api(path, method, v)); if (method !== "GET") changed("");
+    }} />
+    {answer && <dl role="status">{returns.map((k) => <div key={k}><dt>{words(k)}</dt><dd>{String(answer[k])}</dd></div>)}</dl>}
+  </div>;
+}
+
+// ---- rows ----
+const words = (s: string) => { const t = s.replace(/[_-]/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const query = (o: Record<string, unknown>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== "" && v !== undefined).map(([k, v]) => [k, String(v)])).toString();
+
+function Cell({ field: f, row, links, toggle }: { field: Field; row: Row; links: Record<string, Row[] | undefined>; toggle?: () => void }) {
+  const v = row[f.name];
+  if (f.type === "bool") return <input type="checkbox" checked={v === true} disabled={!toggle} onChange={toggle} aria-label={f.label} />;
+  if (v === null || v === undefined || v === "") return <span className="muted">–</span>;
+  if (f.options) return <span className="badge">{words(String(v))}</span>;
+  if (f.link) return <>{String(links[f.link.api]?.find((r) => r.id === v)?.[f.link.label] ?? `#${v}`)}</>;
+  if (f.type === "date") return <>{new Date(`${v}T00:00`).toLocaleDateString()}</>;
+  if (f.type === "time") return <>{new Date(String(v)).toLocaleString()}</>;
+  if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer">{String(v)}</a>;
+  return <>{String(v)}</>;
+}
+function useLinks(model: Model) {
+  const apis = [...new Set(model.fields.flatMap((f) => (f.link ? [f.link.api] : [])))].join(" ");
+  const [links, set] = useState<Record<string, Row[]>>({});
+  useEffect(() => {
+    if (!apis) return;
+    for (const a of apis.split(" ")) api<{ items: Row[] }>(`${a}?size=100`).then((d) => set((o) => ({ ...o, [a]: d.items })), () => {});
+  }, [apis]);
+  return links;
+}
+interface RowsProps extends Look {
+  model: Model; columns?: string[]; canEdit?: boolean; canDelete?: boolean; search?: boolean; filter?: Record<string, unknown>; live?: boolean; cards?: boolean;
+}
+export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, live, cards, look, line }: RowsProps) {
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState<number>();
+  const [error, setError] = useState<string>();
+  const links = useLinks(model);
+  const { data, error: failed } = useApi<{ items: Row[]; total: number; size: number }>(`${model.api}?${query({ ...filter, q, page })}`, model.api, live);
+  const fields = columns ? columns.map((c) => model.fields.find((f) => f.name === c)!) : model.fields;
+  const act = async (go: () => Promise<unknown>) => { setError(undefined); try { await go(); changed(model.api); } catch (e) { setError((e as Error).message); } };
+  const body = (r: Row) => Object.fromEntries(model.fields.map((f) => [f.name, r[f.name]]));
+  const remove = (r: Row) => act(() => api(`${model.api}/${r.id}`, "DELETE"));
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
+  useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);
+  const tools = (r: Row) => (
+    <span className="tools">
+      {canEdit && <button className="btn quiet" onClick={() => setOpen(r.id)} aria-label={`Edit ${r[model.title]}`}>Edit</button>}
+      {canDelete && <DeleteButton name={String(r[model.title])} go={() => remove(r)} />}
+    </span>
+  );
+  const cell = (f: Field, r: Row) => <Cell field={f} row={r} links={links} toggle={canEdit ? () => act(() => api(`${model.api}/${r.id}`, "PUT", { ...body(r), [f.name]: !r[f.name] })) : undefined} />;
+  const editor = (r: Row) => <FormBox fields={model.fields} row={r} action="Save" keep cancel={() => setOpen(undefined)}
+    submit={async (v) => { await api(`${model.api}/${r.id}`, "PUT", v); setOpen(undefined); changed(model.api); }} />;
+  return (
+    <div className={cx("stack", look)} data-vpp={line}>
+      {search && <input className="input" type="search" placeholder="Search" aria-label="Search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />}
+      <Problem error={error ?? failed?.message} />
+      {!data && !failed && <Empty>Loading…</Empty>}
+      {data && !data.items.length && <Empty>{q ? "Nothing matches." : "Nothing here yet."}</Empty>}
+      {data && data.items.length > 0 && (cards ? (
+        <div className="grid" style={{ "--columns": 3 } as React.CSSProperties}>{data.items.map((r) => (
+          <div className="card stack" key={r.id}>{open === r.id ? editor(r) : <>
+            <h3>{String(r[model.title])}</h3>
+            <dl>{fields.filter((f) => f.name !== model.title).map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{cell(f, r)}</dd></div>)}</dl>
+            {(canEdit || canDelete) && tools(r)}</>}
+          </div>))}
+        </div>
+      ) : (
+        <div className="scroll"><table>
+          <thead><tr>{fields.map((f) => <th key={f.name} scope="col">{f.label}</th>)}{(canEdit || canDelete) && <th scope="col"><span className="hide">Actions</span></th>}</tr></thead>
+          <tbody>{data.items.map((r) => open === r.id
+            ? <tr key={r.id}><td colSpan={fields.length + 1}>{editor(r)}</td></tr>
+            : <tr key={r.id}>{fields.map((f) => <td key={f.name}>{cell(f, r)}</td>)}{(canEdit || canDelete) && <td>{tools(r)}</td>}</tr>)}</tbody>
+        </table></div>
+      ))}
+      {pages > 1 && <div className="row pager"><button className="btn quiet" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+        <span className="muted">Page {page} of {pages}</span><button className="btn quiet" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}
+    </div>
+  );
+}
+function DeleteButton({ name, go }: { name: string; go: () => void }) {
+  const [sure, set] = useState(false);
+  useEffect(() => { if (!sure) return; const t = window.setTimeout(() => set(false), 4000); return () => window.clearTimeout(t); }, [sure]);
+  return <button className="btn quiet danger" onClick={() => (sure ? go() : set(true))} aria-label={sure ? `Really delete ${name}` : `Delete ${name}`}>{sure ? "Really?" : "Delete"}</button>;
+}
+export function Board({ model, by, filter = {}, live, look, line }: Look & { model: Model; by: string; filter?: Record<string, unknown>; live?: boolean }) {
+  const field = model.fields.find((f) => f.name === by)!;
+  const { data, error: failed } = useApi<{ items: Row[]; total: number }>(`${model.api}?${query({ ...filter, size: 100 })}`, model.api, live);
+  const [error, setError] = useState<string>();
+  const move = async (r: Row, to: string) => {
+    setError(undefined);
+    try { await api(`${model.api}/${r.id}`, "PUT", { ...Object.fromEntries(model.fields.map((f) => [f.name, r[f.name]])), [by]: to }); changed(model.api); }
+    catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <div className={cx("stack", look)} data-vpp={line}>
+      <Problem error={error ?? failed?.message} />
+      {data && data.total > data.items.length && <p className="muted">Showing {data.items.length} of {data.total}.</p>}
+      <div className="grid board" style={{ "--columns": field.options!.length } as React.CSSProperties}>
+        {field.options!.map((o) => {
+          const rows = data?.items.filter((r) => r[by] === o) ?? [];
+          return <div className="lane stack" key={o} onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { const r = data?.items.find((x) => String(x.id) === e.dataTransfer.getData("text/plain")); if (r && r[by] !== o) move(r, o); }}>
+            <h3>{words(o)} <span className="muted">{rows.length}</span></h3>
+            {rows.map((r) => <div className="card" key={r.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(r.id))}>
+              <p>{String(r[model.title])}</p>
+              <select className="input" aria-label={`Move ${r[model.title]}`} value={o} onChange={(e) => move(r, e.target.value)}>{field.options!.map((x) => <option key={x} value={x}>{words(x)}</option>)}</select>
+            </div>)}
+          </div>;
+        })}
+      </div>
+    </div>
+  );
+}
+export function Stat({ label, model, filter = {}, route, value, live, look, line }: Look & { label: string; model?: Model; filter?: Record<string, unknown>; route?: string; value?: string; live?: boolean }) {
+  const { data, error } = useApi<Record<string, unknown>>(route ?? `${model!.api}?${query({ ...filter, size: 1 })}`, model?.api ?? "", live);
+  return <div className={cx("stat", look)} data-vpp={line}><span className="number">{error ? "–" : data ? String(data[value ?? "total"]) : "…"}</span><span className="muted">{error ? error.message : label}</span></div>;
+}
+export function Chart({ model, by, live, look, line }: Look & { model: Model; by: string; live?: boolean }) {
+  const field = model.fields.find((f) => f.name === by)!;
+  const { data, error } = useApi<{ value: string | null; count: number }[]>(`${model.api}/by/${by}`, model.api, live);
+  const keys = field.options ?? ["true", "false"];
+  const n = (k: string) => data?.find((d) => d.value === k)?.count ?? 0;
+  const top = Math.max(1, ...keys.map(n));
+  return <figure className={cx("chart stack", look)} data-vpp={line}><figcaption>{words(model.api.slice(5))} by {field.label.toLowerCase()}</figcaption><Problem error={error?.message} />
+    {keys.map((k) => <div className="bar" key={k}><span>{field.options ? words(k) : k === "true" ? "Yes" : "No"}</span><span className="track"><span style={{ width: `${(n(k) / top) * 100}%` }} /></span><span>{n(k)}</span></div>)}</figure>;
+}
+export const Holder = ({ look, line, children }: Box) => <div className={cx("widget", look)} data-vpp={line}>{children}</div>;

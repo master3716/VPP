@@ -1,0 +1,25 @@
+# A terminal app. Rows are saved in a file on your computer.
+app("Todo")
+
+data Task:
+    title: text
+    done: bool
+    priority: low | normal | high = normal
+    due: date?
+
+with tui:
+    UI.palette("midnight")
+    UI.style("friendly")
+
+    screen("Tasks"):
+        row:
+            stat("Open", Task).filter(done: false)
+            stat("Urgent", Task).filter(done: false, priority: high)
+            gauge("Done", Task).filter(done: true)
+        table(Task).columns(done, title, priority, due).sort(-priority)
+
+    screen("Overview"):
+        chart(Task, by: priority)
+        row:
+            command("date").title("Clock").every(1 second)
+            command("uptime").title("This computer").every(5 seconds)

@@ -1,0 +1,300 @@
+"""Every fixed word in the language. The checker and the docs both read this table."""
+import difflib
+from dataclasses import dataclass, field
+
+from .parser import Name, Quantity, VppError
+
+
+@dataclass
+class Keyword:
+    target: str
+    name: str
+    sig: str
+    summary: str
+    example: str
+    mods: tuple = ()
+    block: str = "no"  # no | optional | required
+    kwargs: str = ""   # "" none, "a b" those names, "*" any name
+
+
+@dataclass
+class Mod:
+    sig: str
+    summary: str
+    kwargs: str = ""
+
+
+STYLED = ("style", "align")
+ROWS = ("columns", "edit", "delete", "search", "filter", "live") + STYLED
+WORKLOAD = ("env", "secret", "resources", "run", "needs")
+
+MODS = {
+    "style": Mod("word:str", "Gives this element and everything in it a look, by name."),
+    "align": Mod("side:start|center|end", "Aligns the content."),
+    "pool": Mod("size:int", "Most database connections open at once. Default 10."),
+    "limit": Mod("rate:rate", "Most sign-in attempts for one account from one address. Default 5 per minute."),
+    "session": Mod("length:duration", "How long a sign-in lasts. Default 7 days."),
+    "closed": Mod("", "Turns off public registration."),
+    "owned": Mod("", "Each row belongs to the user who made it, and only they can see or change it."),
+    "public": Mod("what:write?", "Reading needs no sign-in. public(write) opens changes too."),
+    "only": Mod("*actions:list|create|update|delete", "Builds only these actions."),
+    "search": Mod("*fields:name", "Lets people search. In crud, name the text fields to search in."),
+    "sort": Mod("field:name", "Order of rows. A minus sign puts the largest or newest first."),
+    "page": Mod("size:int", "Rows per page. Default 20."),
+    "method": Mod("verb:get|post", "HTTP method. Default get, or post when the route takes values."),
+    "takes": Mod("", "Values the route needs, with their types.", "*"),
+    "returns": Mod("", "Values the route answers with, with their types.", "*"),
+    "does": Mod("what:str", "Says in plain words what the code must do. The AI writes it, and the lockfile keeps it."),
+    "on": Mod("event:create|update|delete data:data", "Sends the row when this happens."),
+    "log": Mod("", "Writes each message to the log."),
+    "private": Mod("", "Only signed-in users can open the page."),
+    "group": Mod("title:str", "Puts the page under this title in the menu."),
+    "hidden": Mod("", "Leaves the page out of the menu."),
+    "lang": Mod("name:name", "Name of the code's language, shown as a label."),
+    "title": Mod("text:str", "A title above the element."),
+    "kind": Mod("kind:info|success|warning", "What sort of note it is. Default info."),
+    "by": Mod("who:str", "Who said it."),
+    "to": Mod("path:str", "Where it leads: a page path or a full address."),
+    "calls": Mod("path:str", "Runs a backend route when clicked."),
+    "columns": Mod("*fields:name", "Which fields to show, in order. Default all."),
+    "edit": Mod("", "Lets people change rows."),
+    "delete": Mod("", "Lets people delete rows."),
+    "filter": Mod("", "Shows only rows that match. Works on choice and bool fields.", "*"),
+    "live": Mod("", "Refreshes every 5 seconds."),
+    "version": Mod("number:str", "Chart version. Default 0.1.0."),
+    "description": Mod("text:str", "Chart description."),
+    "port": Mod("number:int", "Port the container listens on. Default 8080."),
+    "replicas": Mod("count:int", "How many copies run. Default 1."),
+    "autoscale": Mod("range:range", "Adds copies under load, for example autoscale(2 to 10, cpu: 70%).", "cpu"),
+    "ingress": Mod("host:str", "Opens the service to the internet at this host.", "tls class"),
+    "env": Mod("", "Plain environment variables.", "*"),
+    "secret": Mod("*names:name", "Environment variables whose values are given at install time."),
+    "resources": Mod("", "CPU and memory for each copy.", "cpu memory"),
+    "health": Mod("path:str", "Path that answers when the service is well."),
+    "run": Mod("command:str", "Command to run instead of the image's own."),
+    "needs": Mod("*what:postgres|rabbitmq", "Passes the connection address of a service in this chart."),
+    "schedule": Mod("cron:str", "When to run, in cron format."),
+    "storage": Mod("size:size", "Disk size. Default 5gb."),
+    "every": Mod("gap:duration", "How often to run again. Default 5 seconds."),
+}
+
+_K = [
+    Keyword("backend", "postgres", "", "Uses a PostgreSQL database. Added for you when something needs it.",
+            "postgres().pool(20)", ("pool",)),
+    Keyword("backend", "rabbitmq", "", "Uses RabbitMQ. Added for you when something needs it.", "rabbitmq()"),
+    Keyword("backend", "port", "number:int", "Port the server listens on. Default 8080.", "port(3000)"),
+    Keyword("backend", "login", "users:data", "Accounts, sign-in and sessions, stored in the data you name.",
+            "login(User).limit(5 per minute).session(7 days)", ("limit", "session", "closed")),
+    Keyword("backend", "crud", "data:data", "An API to list, create, update and delete rows.",
+            "crud(Task).owned().search(title).sort(-created)",
+            ("owned", "public", "only", "search", "sort", "page")),
+    Keyword("backend", "route", "path:str", "An API route of your own.",
+            'route("/api/stats").returns(open: int).does("count the tasks that are not done")',
+            ("method", "takes", "returns", "does", "public")),
+    Keyword("backend", "publish", "queue:str", "Sends a message to a queue when a row changes.",
+            'publish("tasks.created").on(create, Task)', ("on",)),
+    Keyword("backend", "consume", "queue:str", "Handles every message in a queue.",
+            'consume("tasks.created").log()', ("log", "does")),
+    Keyword("backend", "every", "gap:duration", "Runs a job on a timer, once even when many copies run.",
+            'every(1 hour).does("delete tasks that were done more than 30 days ago")', ("does",)),
+    Keyword("backend", "cors", "*origins:str", "Lets pages on other sites call the API.",
+            'cors("https://example.com")'),
+
+    Keyword("web-ui", "page", "title:str path:str", "A page at its own address. Pages fill the menu.",
+            'page("Tasks", "/tasks").private():', ("private", "group", "hidden"), "required"),
+    Keyword("web-ui", "hero", "title:str text:str?", "A large opening with room for buttons.",
+            'hero("Get it done", "A task list for small teams"):', STYLED, "optional"),
+    Keyword("web-ui", "section", "title:str?", "A part of the page with an optional title.", 'section("Open tasks"):',
+            STYLED, "required"),
+    Keyword("web-ui", "card", "title:str?", "A box.", 'card("New task"):', STYLED, "required"),
+    Keyword("web-ui", "row", "", "Side by side. Wraps on small screens.", "row:", STYLED, "required"),
+    Keyword("web-ui", "column", "", "One under the other.", "column:", STYLED, "required"),
+    Keyword("web-ui", "grid", "columns:int", "Equal columns. Becomes one column on phones.", "grid(3):", STYLED,
+            "required"),
+    Keyword("web-ui", "tabs", "", "Shows one tab at a time.", "tabs:", STYLED, "required"),
+    Keyword("web-ui", "tab", "title:str", "One tab. Only inside tabs.", 'tab("Board"):', (), "required"),
+    Keyword("web-ui", "details", "title:str", "Hidden until someone opens it.", 'details("More options"):', STYLED,
+            "required"),
+    Keyword("web-ui", "show", "who:signed-in|signed-out", "Shows its content only to these visitors.",
+            "show(signed-out):", (), "required"),
+    Keyword("web-ui", "heading", "text:str", "A heading.", 'heading("Your tasks")', STYLED),
+    Keyword("web-ui", "subheading", "text:str", "A smaller heading.", 'subheading("Done")', STYLED),
+    Keyword("web-ui", "text", "text:str", "A paragraph. Bold, code and links work inside, written as in Markdown.",
+            'text("Add a task and get going.")', STYLED),
+    Keyword("web-ui", "list", "*items:str", "A bulleted list.", 'list("Fast", "Simple")', STYLED),
+    Keyword("web-ui", "steps", "*items:str", "A numbered list.", 'steps("Install it", "Run it")', STYLED),
+    Keyword("web-ui", "code", "code:str", "A block of code with a copy button.", 'code("vpp build app.vpp").lang(sh)',
+            ("lang", "title") + STYLED),
+    Keyword("web-ui", "note", "text:str", "A highlighted note.", 'note("Save your work").kind(warning)',
+            ("kind",) + STYLED),
+    Keyword("web-ui", "quote", "text:str", "A quotation.", 'quote("It just works").by("A user")', ("by",) + STYLED),
+    Keyword("web-ui", "badge", "text:str", "A small label.", 'badge("New")', STYLED),
+    Keyword("web-ui", "image", "src:str alt:str", "A picture, with words for people who cannot see it.",
+            'image("https://example.com/cat.png", "A cat")', STYLED),
+    Keyword("web-ui", "link", "text:str", "A link.", 'link("Read more").to("/about")', ("to",) + STYLED),
+    Keyword("web-ui", "divider", "", "A line.", "divider()"),
+    Keyword("web-ui", "static-table", "*titles:str", "A table you fill in yourself.", 'static-table("Plan", "Price"):',
+            STYLED, "required"),
+    Keyword("web-ui", "line", "*cells:str", "One line of a static-table.", 'line("Basic", "Free")'),
+    Keyword("web-ui", "button", "what:any", "A button. button(login) and button(logout) know what to do.",
+            'button("Start").to("/tasks")', ("to", "calls") + STYLED),
+    Keyword("web-ui", "form", "what:any",
+            "A complete form: form(login), form(register), form(Task) or a form for a route.",
+            'form(login).style("apple")', STYLED),
+    Keyword("web-ui", "table", "data:data", "A table of rows from the backend.",
+            "table(Task).columns(title, done).edit().delete()", ROWS),
+    Keyword("web-ui", "cards", "data:data", "The same rows as cards.", "cards(Task).edit()", ROWS),
+    Keyword("web-ui", "board", "data:data", "Columns you move rows between, one for each choice.",
+            "board(Task, by: status)", ("filter", "live") + STYLED, kwargs="by"),
+    Keyword("web-ui", "stat", "label:str of:any value:name?", "One big number: a count of rows, or a value from a route.",
+            'stat("Open", Task).filter(done: false)', ("filter", "live") + STYLED),
+    Keyword("web-ui", "chart", "data:data", "A bar chart that counts rows for each choice.",
+            "chart(Task, by: priority)", ("live",) + STYLED, kwargs="by"),
+    Keyword("web-ui", "widget", "what:str", "A part of your own, described in plain words and written by the AI.",
+            'widget("a tip calculator with a slider")', STYLED),
+
+    Keyword("helm", "chart", "name:str", "Names the chart.", 'chart("tasks").version("1.0.0")',
+            ("version", "description")),
+    Keyword("helm", "service", "name:any image:str",
+            "A program that keeps running. service(app, ...) is the app in this script.",
+            'service(app, "ghcr.io/me/tasks:1.0.0").replicas(2).ingress("tasks.example.com", tls: yes)',
+            ("port", "replicas", "autoscale", "ingress", "health") + WORKLOAD),
+    Keyword("helm", "cronjob", "name:str image:str", "A program that runs on a schedule.",
+            'cronjob("tidy", "ghcr.io/me/tidy:1.0.0").schedule("0 3 * * *")', ("schedule",) + WORKLOAD),
+    Keyword("helm", "postgres", "", "Runs PostgreSQL in the cluster.", "postgres().storage(20gb)", ("storage",)),
+    Keyword("helm", "rabbitmq", "", "Runs RabbitMQ in the cluster.", "rabbitmq().storage(5gb)", ("storage",)),
+
+    Keyword("tui", "screen", "title:str", "A screen. Screens become tabs.", 'screen("Tasks"):', (), "required"),
+    Keyword("tui", "row", "", "Side by side.", "row:", (), "required"),
+    Keyword("tui", "column", "", "One under the other.", "column:", (), "required"),
+    Keyword("tui", "heading", "text:str", "A bold line.", 'heading("Today")'),
+    Keyword("tui", "text", "text:str", "Plain text.", 'text("Press a to add a task")'),
+    Keyword("tui", "table", "data:data",
+            "Rows you can add, edit, delete and filter. They are saved in a file on the computer.",
+            "table(Task).columns(title, done).sort(-created)", ("columns", "sort")),
+    Keyword("tui", "stat", "label:str data:data", "A count of rows.", 'stat("Open", Task).filter(done: false)',
+            ("filter",)),
+    Keyword("tui", "gauge", "label:str data:data", "How much of the total matches the filter.",
+            'gauge("Done", Task).filter(done: true)', ("filter",)),
+    Keyword("tui", "chart", "data:data", "A bar chart that counts rows for each choice.",
+            "chart(Task, by: priority)", (), kwargs="by"),
+    Keyword("tui", "command", "command:str", "Runs a command again and again and shows its output.",
+            'command("uptime").every(5 seconds)', ("every", "title")),
+]
+KEYWORDS = {(k.target, k.name): k for k in _K}
+
+UI_RULES = {
+    "palette": Mod("word:str", "Colors for the whole app, by name."),
+    "style": Mod("word:str", "A look for the whole app, by name."),
+    "layout": Mod("where:top|side", "Where the menu goes. Default top."),
+    "direction": Mod("way:ltr|rtl", "Reading direction. Use rtl for Hebrew or Arabic."),
+}
+TYPES = {
+    "text": "One line of text. This is the default.",
+    "long": "Text with many lines.",
+    "int": "A whole number.",
+    "number": "A number with decimals.",
+    "bool": "True or false.",
+    "date": "A day.",
+    "time": "A day and a time.",
+    "email": "An email address. A field called email gets this by itself.",
+    "url": "A web address.",
+    "password": "A password, stored only as a hash. Only for login data.",
+}
+
+
+def suggest(word, options):
+    m = difflib.get_close_matches(str(word), [str(o) for o in options], 1)
+    return f"did you mean {m[0]!r}?" if m else None
+
+
+def _fits(v, t, prog):
+    if t == "any":
+        return True
+    if t == "str":
+        return isinstance(v, str)
+    if t == "int":
+        return isinstance(v, int) and not isinstance(v, bool) and v > 0
+    if t == "name":
+        return isinstance(v, Name)
+    if t == "data":
+        return isinstance(v, Name) and v.text in prog.data
+    if t in ("rate", "duration", "range", "size", "percent"):
+        return isinstance(v, Quantity) and v.kind == t
+    return isinstance(v, Name) and v.text in t.split("|")
+
+
+WANT = {"str": "text in quotes", "int": "a whole number", "name": "a field name", "rate": "a rate such as 5 per minute",
+        "duration": "a length of time such as 7 days", "range": "a range such as 2 to 10", "size": "a size such as 5gb"}
+
+
+def check_args(what, sig, kwargs, call, loc, prog):
+    parts, i = sig.split(), 0
+    for p in parts:
+        name, t = p.split(":", 1)
+        if name[0] == "*":
+            rest = call.args[i:]
+            if not rest and what != ".search":
+                raise VppError(f"{what} needs at least one value", loc)
+            vals, i = rest, len(call.args)
+        else:
+            opt = t.endswith("?")
+            t = t.rstrip("?")
+            if i >= len(call.args):
+                if opt:
+                    continue
+                want = WANT.get(t) or ("the name of your data" if t == "data" else t.replace("|", " or "))
+                raise VppError(f"{what} needs {want}", loc)
+            vals, i = [call.args[i]], i + 1
+        for v in vals:
+            if not _fits(v, t, prog):
+                if t == "data":
+                    raise VppError(f"{what}: there is no data called {str(v)!r}", loc, suggest(v, prog.data))
+                want = WANT.get(t, t.replace("|", " or "))
+                raise VppError(f"{what} needs {want}, not {str(v)!r}", loc,
+                               None if t != "int" else "the number must be above zero")
+    if i < len(call.args):
+        raise VppError(f"{what} has too many values", loc)
+    if kwargs != "*":
+        for k in call.kwargs:
+            if k not in kwargs.split():
+                raise VppError(f"{what} does not take {k!r}", loc, suggest(k, kwargs.split()))
+
+
+def check_stmt(s, target, prog):
+    if s.head == "UI":
+        if target not in ("web-ui", "tui", None):
+            raise VppError("UI rules belong in web-ui, tui or the top level", s.loc)
+        if not s.mods or s.args or s.has_block:
+            raise VppError('write a rule such as UI.palette("sunset")', s.loc)
+        for m in s.mods:
+            if m.name == "pallate":
+                raise VppError("unknown rule UI.pallate", m.loc, "did you mean 'palette'?")
+            r = UI_RULES.get(m.name)
+            if not r:
+                raise VppError(f"unknown rule UI.{m.name}", m.loc, suggest(m.name, UI_RULES))
+            check_args(f"UI.{m.name}", r.sig, r.kwargs, m, m.loc, prog)
+        return
+    k = KEYWORDS.get((target, s.head))
+    if not k:
+        here = [n for t, n in KEYWORDS if t == target]
+        other = [t for t, n in KEYWORDS if n == s.head]
+        raise VppError(f"unknown keyword {s.head!r} in {target}", s.loc,
+                       suggest(s.head, here) or (f"it belongs in {other[0]}" if other else None))
+    check_args(s.head, k.sig, k.kwargs, s, s.loc, prog)
+    if s.has_block and k.block == "no":
+        raise VppError(f"{s.head} cannot have lines under it", s.loc)
+    if k.block == "required" and not s.has_block:
+        raise VppError(f"{s.head} needs lines under it", s.loc, "end the line with ':'")
+    seen = set()
+    for m in s.mods:
+        if m.name not in k.mods:
+            raise VppError(f"{s.head} has no .{m.name}", m.loc,
+                           suggest(m.name, k.mods) or (f"it has {', '.join('.' + x for x in k.mods)}" if k.mods else None))
+        if m.name in seen:
+            raise VppError(f".{m.name} is used twice", m.loc)
+        seen.add(m.name)
+        spec = MODS[m.name]
+        check_args(f".{m.name}", spec.sig, spec.kwargs, m, m.loc, prog)
+    for c in s.block:
+        check_stmt(c, target, prog)

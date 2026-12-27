@@ -1,0 +1,203 @@
+# The V++ docs website, written in V++. Build it with: vpp build docs/docs.vpp
+app("V++")
+
+with web-ui:
+    UI.palette("midnight")
+    UI.style("apple")
+    UI.layout(side)
+
+    page("What is V++?", "/").group("Start"):
+        hero("Say what you want. Get real Rust and React.", "V++ is a small language that is simpler than Python. Its compiler writes the Rust, the React, the Helm chart or the terminal app for you."):
+            button("Build your first app").to("/start")
+            button("See the examples").to("/examples").style("quiet outline")
+        code("""
+            data User: email, password
+
+            with backend:
+                login(User).limit(5 per minute)
+
+            with web-ui:
+                UI.palette("sunset")
+                page("Sign in", "/"):
+                    form(login).style("apple")
+        """).title("A login app: Rust server, PostgreSQL and React")
+        section("What one script can make"):
+            grid(2):
+                card("Web apps"):
+                    text("A Rust server and a React frontend, with accounts, PostgreSQL, RabbitMQ and timed jobs. [Backend words](/backend)")
+                card("Websites"):
+                    text("Plain files for any web host. This website is one. [Web words](/web-ui)")
+                card("Helm charts"):
+                    text("Services, scheduled jobs, databases and queues for Kubernetes. [Helm words](/helm)")
+                card("Terminal apps"):
+                    text("Tables, forms, charts and live command output. [Terminal words](/tui)")
+        section("Three promises"):
+            list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script.", "**You can see every decision.** `vpp explain` lists what the compiler decided for you.", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
+        note("V++ is an early prototype. Read [what does not work yet](/limits) before you use it for something real.").kind(warning)
+
+    page("Your first app", "/start").group("Start"):
+        hero("Your first app", "From nothing to a running app with accounts and private notes.")
+        section("1. Install"):
+            text("You need Python 3.10 or newer, [Node.js](https://nodejs.org) 22 or newer, and [Rust](https://rustup.rs). Then, in the V++ folder:")
+            code("pip install .").lang(shell)
+        section("2. Write a script"):
+            text("This writes a small app you can change:")
+            code("vpp new notes.vpp").lang(shell)
+        section("3. Build it"):
+            code("vpp build notes.vpp").lang(shell)
+            text("The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
+        section("4. Run it"):
+            text("The easy way needs Docker. It starts the app and a database:")
+            code("""
+                cd build/notes
+                docker compose up --build
+            """).lang(shell)
+            text("Without Docker, start PostgreSQL yourself, then:")
+            code("""
+                cd build/notes/backend
+                DATABASE_URL=postgres://user:password@localhost/notes ./target/release/server
+            """).lang(shell)
+            text("Then open `http://localhost:8080`.")
+        section("When does it need an API key?"):
+            text("Only for words the language does not know. The starter script uses built-in names, so it builds without one. For your own words, set `ANTHROPIC_API_KEY` before you build. The answers are saved, so each word is asked once.")
+
+    page("The language", "/language").group("Start"):
+        hero("The language", "Four ideas cover almost all of it.")
+        section("Data"):
+            text("Say what your app stores. You write it once, and the database, server and pages all use it.")
+            code("""
+                data Task:
+                    title: text
+                    status: todo | doing | done = todo
+                    due: date?
+                    project: Project?
+            """)
+            list("`|` lists the choices.", "`=` sets the starting value.", "`?` means the field can be empty.", "The name of other data makes a link to it.")
+            text("[All field types](/shared)")
+        section("Targets"):
+            text("A `with` block says what to build: `with backend:`, `with web-ui:`, `with helm:` or `with tui:`. One script can have several.")
+        section("Words and extras"):
+            text("Each line starts with a word. Add extras with dots, and put other lines inside by indenting them.")
+            code("""
+                card("My tasks"):
+                    table(Task).columns(title, due).edit().delete()
+            """)
+        section("Plain words"):
+            text("Where the language ends, describe what you want. The AI writes that part, and it stays the same from then on.")
+            code("""
+                route("/api/stats").returns(late: int).does("count my tasks that are past their due date")
+                widget("a tip calculator with a slider")
+                UI.palette("northern lights")
+            """)
+        section("Several files"):
+            text("`include` adds another file. This website keeps its reference pages in one.")
+            code("include(\"reference.vpp\")")
+
+    page("Examples", "/examples").group("Start"):
+        hero("Examples", "Each one is in the examples folder, and each one builds.")
+        tabs:
+            tab("Web app"):
+                text("Tasks that belong to one user, a queue, a route of your own and a timed job. This is the core of `examples/tasks.vpp`.")
+                code("""
+                    with backend:
+                        rabbitmq()
+                        login(User).session(14 days)
+                        crud(Task).owned().search(title).sort(-priority)
+
+                        publish("tasks.created").on(create, Task)
+                        consume("tasks.created").log()
+
+                        route("/api/finish-all").method(post).returns(finished: int).does("mark all my tasks as done and say how many changed")
+                        every(1 hour).does("delete tasks that are done and were made more than 90 days ago")
+
+                    with web-ui:
+                        page("Board", "/board").private():
+                            board(Task, by: status)
+                            button("Finish everything").calls("/api/finish-all")
+                """)
+            tab("Helm chart"):
+                text("From `examples/shop.vpp`.")
+                code("""
+                    with helm:
+                        chart("shop").version("1.2.0")
+                        service("api", "ghcr.io/example/shop-api:2.4.1").autoscale(2 to 10, cpu: 70%).needs(postgres).secret(STRIPE_KEY)
+                        cronjob("tidy", "postgres:17").schedule("0 3 * * *").needs(postgres).run("psql $DATABASE_URL -c 'VACUUM ANALYZE'")
+                        postgres().storage(50gb)
+                """)
+            tab("Terminal app"):
+                text("From `examples/todo-tui.vpp`.")
+                code("""
+                    with tui:
+                        UI.palette("midnight")
+                        screen("Tasks"):
+                            row:
+                                stat("Open", Task).filter(done: false)
+                                gauge("Done", Task).filter(done: true)
+                            table(Task).columns(done, title, priority).sort(-priority)
+                """)
+
+    page("How it stays the same", "/same").group("How it works"):
+        hero("How it stays the same", "An AI model can answer the same question in two ways. V++ asks each question once.")
+        section("What happens when you compile"):
+            steps("**Read.** A normal parser reads the script. No AI is involved.", "**Resolve.** The AI is asked about each word the language does not know, such as a palette name or a `.does()` line.", "**Lock.** Its answers are checked and saved next to the script, in `app.vpp.lock`.", "**Generate.** The compiler writes the program from the script and the lockfile.", "**Check.** Rust and TypeScript compile it. Mistakes point to the line in your script.")
+        section("Fixed words and open words"):
+            static-table("", "Fixed words", "Open words"):
+                line("Examples", "`button`, `crud`, `.limit()`", "`.style(\"90s arcade\")`, `.does(\"...\")`")
+                line("Who decides", "The language", "The AI, once")
+                line("Can it change?", "Never, within one version of V++", "Not while it is in the lockfile")
+        section("Keep the lockfile"):
+            note("Commit `app.vpp.lock` to git with your script. Without it, open words are asked again, and the answers can differ.").kind(warning)
+            text("You can edit it. Change a color there and every later build uses yours. To ask again about one word, delete its entry.")
+        section("Check it yourself"):
+            code("vpp verify app.vpp --times 20").lang(shell)
+            text("Two computers have the same program when `vpp compile` prints the same fingerprint. The fingerprint covers every generated source file.")
+
+    page("Agents as the compiler", "/agents").group("How it works"):
+        hero("Agents as the compiler", "A coding agent can answer the compiler's questions, so no API key is needed.")
+        section("How"):
+            steps("The agent runs `vpp ask app.vpp`, which prints the open questions as JSON.", "It writes its answers to a file, as one object that maps each `id` to its answer.", "It runs `vpp answer app.vpp answers.json`. Bad answers are refused with a reason, and nothing is saved until all of them pass.")
+        section("Many agents, one result"):
+            text("Let one agent answer and commit the lockfile. Every other agent that compiles with that lockfile gets the same fingerprint.")
+            text("Agents that start without the lockfile answer for themselves. Their programs do the same job, but they are not the same program.")
+
+    page("Find out why", "/why").group("How it works"):
+        hero("Find out why", "Generated code should never be a mystery.")
+        section("What did it decide for me?"):
+            code("vpp explain app.vpp").lang(shell)
+            code("""
+                What the compiler decided for you:
+
+                  login.vpp:7        Passwords are hashed with Argon2id and must have at least 8 characters.
+                  login.vpp:7        A sign-in lasts 7 days. Change it with .session().
+                  login.vpp:7        Anyone can register. Turn that off with .closed().
+            """).title("Part of the answer for examples/login.vpp")
+        section("Why does this line exist?"):
+            text("Give `vpp trace` a place in the generated code, and it names the script line. Give it a script line, and it lists all the code that line made.")
+            code("""
+                vpp trace app.vpp backend/src/api.rs:40
+                vpp trace app.vpp app.vpp:12
+            """).lang(shell)
+            text("If any generated line has no script line behind it, the compiler stops with an error.")
+        section("On a web page"):
+            text("Elements on the page carry their script line in `data-vpp`. Inspect one in the browser to see where it came from.")
+
+    page("Commands", "/commands").group("How it works"):
+        hero("Commands", "All of them take a .vpp file, except keywords.")
+        static-table("Command", "What it does"):
+            line("`vpp new`", "Writes a small starter script.")
+            line("`vpp check`", "Looks for mistakes without building.")
+            line("`vpp build`", "Compiles the script and builds everything.")
+            line("`vpp compile`", "Writes the generated code only.")
+            line("`vpp verify`", "Compiles many times and compares the results.")
+            line("`vpp explain`", "Lists every decision made for you.")
+            line("`vpp trace`", "Goes from generated code to the script line, or back.")
+            line("`vpp ask`", "Prints the open questions, for an agent.")
+            line("`vpp answer`", "Checks and locks an agent's answers.")
+            line("`vpp keywords`", "Lists the language in your terminal.")
+        text("Results go to `build/<name>` next to the script. Choose another folder with `--out`.")
+
+    page("What does not work yet", "/limits").group("How it works"):
+        hero("What does not work yet", "This is version 0.1. These are the gaps to know about.")
+        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Code from `.does()` and `widget()` is compiled and checked for risky calls, but nobody has tested that it does the right thing. Read it before you rely on it.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
+
+include("reference.vpp")

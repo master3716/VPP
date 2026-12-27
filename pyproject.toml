@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vpp-lang"
+version = "0.1.0"
+description = "V++: a declarative language with an AI model as part of its compiler"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+vpp = "vpp.cli:main"
+
+[tool.setuptools]
+packages = ["vpp"]
+
+[tool.setuptools.package-data]
+vpp = ["runtime/**/*"]

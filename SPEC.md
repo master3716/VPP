@@ -1,10 +1,11 @@
-# V++: Draft Spec v0.1
+# V++: Draft Spec v0.2
 
 Each section is marked with its status:
 
 - **Core**: part of the original vision.
 - **Proposed**: a suggested way to make the vision work, not yet agreed.
 - **Open**: needs a decision.
+- **Built**: works in the prototype. The [docs](docs/docs.vpp) describe it in full.
 
 ## 1. Vision (Core)
 
@@ -24,9 +25,9 @@ The compiler uses an existing model, such as Claude Opus 5.6. Training a new mod
 
 Hosted models do not promise identical output for identical input, so the model alone cannot provide the guarantee. Section 5 describes how the compiler would.
 
-## 3. Syntax (Core idea, details Proposed)
+## 3. Syntax (Core idea, Built)
 
-The syntax is structured code, not free-form English. The examples below are illustrative, and the exact grammar is still open.
+The syntax is structured code, not free-form English. `vpp keywords` lists every word. In a web app, elements go inside a `page`, which the short examples below leave out.
 
 ```
 UI.palette("sunset")
@@ -57,30 +58,29 @@ with web-ui:
 
 `User` is written once. The compiler generates the database table, the backend types, the frontend types and the connection between them.
 
-## 4. Fixed words and open words (Proposed)
+## 4. Fixed words and open words (Built)
 
 - **Fixed words** belong to the language: `with`, `data`, `button`, `form`, `.style`, `.limit`. A normal parser reads them, and their meaning never changes.
 - **Open words** are interpreted by the AI: `"apple"`, `"sunset"`, `"90s arcade"`. The user can invent any open word.
 
 Open words are what make the language more than a UI library. They are also the main place where two builds could drift apart.
 
-## 5. How the guarantee is kept (Proposed)
+## 5. How the guarantee is kept (Built, except the UI check)
 
 1. **Parse.** A normal parser turns the script into a structure. No AI is involved.
 2. **Resolve.** The first time an open word appears, the AI turns it into an exact definition.
 3. **Lock.** The definition is saved in a lockfile that travels with the script. Later compiles read it instead of asking the AI again.
-4. **Generate.** The AI writes the implementation from the script and the locked definitions.
-5. **Check.** The compiler tests behavior and compares the UI with the definitions. A failed build is retried, then rejected with an error.
+4. **Generate.** The compiler writes the program. Fixed words come from templates in the compiler. Code for `.does()` and `widget()` is written by the AI and locked.
+5. **Check.** The AI's answers are checked against a fixed shape and a list of risky calls, and are asked again if they fail. Rust and TypeScript then compile the result. Testing behavior and comparing the finished UI automatically is still to come.
 
-Example of a locked definition:
+A style is made of a few fields with a short list of allowed values, so there is little room for two answers to differ:
 
 ```
-style "apple":
-    radius: 12px
-    font: system-ui, 17px, semibold
-    padding: 12px 22px
-    background: palette.primary
+"radius": 12, "font": "system", "weight": 600, "density": "cozy", "border": 0,
+"shadow": "soft", "fill": "solid", "case": "normal", "tracking": "tight"
 ```
+
+A palette is a recipe of hues. The compiler turns it into exact colors that always have readable contrast.
 
 The user never has to write this file, but can edit it.
 
@@ -88,9 +88,9 @@ The user never has to write this file, but can edit it.
 
 - The guarantee depends on the lockfile. Without it, the AI may resolve an open word differently.
 - Tests can catch differences in behavior, but cannot prove that two builds match in every case.
-- Saving the generated code as well would make repeat builds exact. See Open question 2.
+- The guarantee covers the generated source, and holds within one version of the compiler.
 
-## 6. Decisions the user did not write (Proposed)
+## 6. Decisions the user did not write (Built)
 
 Short scripts leave a lot unsaid, such as how long a login lasts. Three layers handle this:
 
@@ -106,27 +106,39 @@ The output should perform like a program written directly in the target language
 
 Using Rust does not by itself make a program fast, since a poor query or algorithm is still slow. Performance claims should be backed by benchmarks.
 
-## 8. Debugging (Core idea, details for later)
+## 8. Debugging (Core idea, first part Built)
 
 While compiling, the AI marks each part of the generated code and links it to the script line that justifies its existence. Debugging then works through those links, so a problem in the generated code leads back to a line in the script.
 
-Two possible benefits to explore:
+What works now:
 
-- Generated code with no matching script line can be flagged as unjustified.
-- Errors can be shown in terms of the script, so the user does not need to read Rust or TSX.
+- `vpp trace` goes from a generated line to its script line, and back.
+- Generated code with no matching script line stops the build.
+- Errors from the Rust and TypeScript compilers name the script line.
 
-## 9. First milestone (Proposed)
+Still to design: following a problem in a running app back to the script.
 
-**Step 1: test the guarantee.** Support only `palette`, `button`, `text`, `input` and `style`, compiled to a web page. Compile the same script 20 times with a shared lockfile. It passes if the page looks identical every time.
+## 9. Milestones
 
-**Step 2: a full login app.** Compile the fuller example in section 3 into a working Rust backend and React frontend.
+**Step 1: test the guarantee. Done.** Four agents compiled five scripts with shared lockfiles. Every generated file was byte-identical, and so was the finished docs page. This ran on one Linux machine, so Windows and Mac still need a test.
 
-## 10. Open questions
+**Step 2: a full login app. Done.** `examples/login.vpp` compiles into a working Rust backend and React frontend.
 
-1. When a script is vague, should the compiler pick a default, ask once and save the answer, or refuse to compile?
-2. Should the lockfile hold only definitions, or the generated code too?
-3. Must the guarantee hold without the lockfile? If so, a hosted model cannot provide it.
-4. What happens to locked definitions when the user changes to a newer model?
-5. How does a user write custom logic that no keyword covers?
-6. Which targets come after web: mobile, desktop, command line?
-7. What is the file extension? Suggested: `.vpp`, since `.v` is already used by Verilog and the V language.
+**Also built:** RabbitMQ, timed jobs, custom routes, Helm charts, terminal apps and static websites.
+
+## 10. Choices made in the prototype
+
+These were open questions. The prototype had to pick an answer, and each one can still change.
+
+1. **Vague scripts:** the compiler uses a safe default and lists it in `vpp explain`. Open words are asked once and saved.
+2. **What the lockfile holds:** definitions, and the code the AI wrote. Code from templates is not in it.
+3. **Without the lockfile:** the guarantee does not hold for open words. Three agents that started without one made programs that behaved the same but were not identical.
+4. **Custom logic:** `.does("...")` on the backend and `widget("...")` on the web.
+5. **File extension:** `.vpp`.
+
+## 11. Open questions
+
+1. What happens to locked definitions when the user changes to a newer model? Today they stay until their entry is deleted.
+2. Should fixed words also be generated by the AI, or stay as templates?
+3. How should a changed data field update an existing database?
+4. How should the compiler test that AI-written code does what its sentence says?

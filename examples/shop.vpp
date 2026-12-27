@@ -1,0 +1,11 @@
+# Only a Helm chart: three programs, a nightly clean-up, a database and a queue.
+app("Shop")
+
+with helm:
+    chart("shop").version("1.2.0").description("The whole shop")
+    service("storefront", "ghcr.io/example/storefront:2.4.1").port(3000).replicas(2).ingress("shop.example.com", tls: yes)
+    service("api", "ghcr.io/example/shop-api:2.4.1").health("/health").autoscale(2 to 10, cpu: 70%).needs(postgres, rabbitmq).secret(STRIPE_KEY).env(LOG_LEVEL: "info").resources(cpu: "250m", memory: "256Mi")
+    service("mailer", "ghcr.io/example/mailer:1.0.3").needs(rabbitmq).secret(SMTP_PASSWORD)
+    cronjob("tidy", "postgres:17").schedule("0 3 * * *").needs(postgres).run("psql $DATABASE_URL -c 'VACUUM ANALYZE'")
+    postgres().storage(50gb)
+    rabbitmq()

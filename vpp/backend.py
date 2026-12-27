@@ -1,0 +1,532 @@
+"""Generates the Rust server."""
+from . import app as A
+from .parser import VppError
+
+SQL = {"text": "TEXT", "long": "TEXT", "email": "TEXT", "url": "TEXT", "choice": "TEXT", "int": "BIGINT",
+       "number": "DOUBLE PRECISION", "bool": "BOOLEAN", "date": "DATE", "time": "TIMESTAMPTZ"}
+RUST = {"text": "String", "long": "String", "email": "String", "url": "String", "choice": "String", "int": "i64",
+        "number": "f64", "bool": "bool", "date": "NaiveDate", "time": "DateTime<Utc>"}
+TEXTY = {"text", "long", "email", "url", "choice"}
+LIMITS = {"text": 500, "long": 20000, "email": 254, "url": 2000}
+
+
+def q(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+def rs(s):
+    out = ['"']
+    for c in s:
+        out.append({'"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t"}.get(c, c))
+    return "".join(out) + '"'
+
+
+def ident(n):
+    return "r#" + n if n in A.RUST_WORDS else n
+
+
+def rust_type(f):
+    return RUST.get(f.type, "i64")
+
+
+def default_of(f):
+    return False if f.type == "bool" and f.default is None and not f.optional else f.default
+
+
+def rust_literal(f, d):
+    if isinstance(d, bool):
+        return str(d).lower()
+    if f.type == "number":
+        return repr(float(d))
+    if isinstance(d, str):
+        return rs(d) + ".to_string()"
+    return str(d)
+
+
+def owned(m):
+    return bool(m.crud and m.crud.mod("owned"))
+
+
+def ordered(app):
+    done, busy, out = set(), set(), []
+
+    def go(m):
+        if m.name in done:
+            return
+        if m.name in busy:
+            raise VppError(f"{m.name} is part of a circle of links", m.loc)
+        busy.add(m.name)
+        for f in m.fields:
+            if f.type in app.models:
+                go(app.models[f.type])
+        done.add(m.name)
+        out.append(m)
+    for m in app.models.values():
+        if m.crud or m is app.user:
+            go(m)
+    return out
+
+
+def schema_lines(app):
+    """(sql, loc) for every line of the schema."""
+    L = []
+    start = app.pg.loc if app.pg else app.start
+    if app.user:
+        models = [app.user] + [m for m in ordered(app) if m is not app.user]
+    else:
+        models = ordered(app)
+    for m in models:
+        L.append((f'CREATE TABLE IF NOT EXISTS "{m.table}" (', m.loc))
+        L.append(("    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,", m.loc))
+        for f in m.fields:
+            if f.type == "password":
+                L.append(("    password_hash TEXT NOT NULL,", f.loc))
+                continue
+            if f.type in app.models:
+                r = app.models[f.type]
+                t = f'BIGINT{"" if f.optional else " NOT NULL"} REFERENCES "{r.table}"(id)' + (
+                    " ON DELETE SET NULL" if f.optional else "")
+            else:
+                t = SQL[f.type] + ("" if f.optional else " NOT NULL")
+                d = default_of(f)
+                if d is not None:
+                    t += " DEFAULT " + (str(d).upper() if isinstance(d, bool) else q(d) if isinstance(d, str) else str(d))
+                if f.type == "choice":
+                    t += f' CHECK ("{f.name}" IN ({", ".join(q(o) for o in f.options)}))'
+                if m is app.user and f.name == "email":
+                    t += " UNIQUE"
+            L.append((f'    "{f.name}" {t},', f.loc))
+        if owned(m):
+            L.append((f'    owner_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE,',
+                      m.crud.mod("owned").loc))
+        L.append(("    created_at TIMESTAMPTZ NOT NULL DEFAULT now()", m.loc))
+        L.append((");", m.loc))
+        if owned(m):
+            L.append((f'CREATE INDEX IF NOT EXISTS "{m.table}_owner" ON "{m.table}" (owner_id);', m.crud.mod("owned").loc))
+        for f in m.fields:
+            if f.type in app.models:
+                L.append((f'CREATE INDEX IF NOT EXISTS "{m.table}_{f.name}" ON "{m.table}" ("{f.name}");', f.loc))
+    if app.login:
+        l = app.login.loc
+        L += [("CREATE TABLE IF NOT EXISTS sessions (", l), ("    token_hash TEXT PRIMARY KEY,", l),
+              (f'    user_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE,', l),
+              ("    expires_at TIMESTAMPTZ NOT NULL", l), (");", l),
+              ("CREATE TABLE IF NOT EXISTS login_attempts (key TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());", l),
+              ("CREATE INDEX IF NOT EXISTS login_attempts_key ON login_attempts (key);", l)]
+    if app.jobs:
+        L.append(("CREATE TABLE IF NOT EXISTS job_runs (name TEXT PRIMARY KEY, last_run TIMESTAMPTZ NOT NULL);",
+                  app.jobs[0].loc))
+    if not L:
+        L.append(("SELECT 1;", start))
+    return L
+
+
+def schema_sql(app):
+    return "\n".join(t for t, _ in schema_lines(app))
+
+
+def generate(app):
+    out, start = app.out, app.loc("backend")
+    L = lambda s: s.loc
+    ver = [app.pg.loc, start]
+    out.runtime("backend/Cargo.toml", "backend/Cargo.toml", ver + ([app.mq.loc] if app.mq else []),
+                "the libraries the server needs", FEATURES='"rabbitmq"' if app.mq else "")
+    out.runtime("backend/Cargo.lock", "backend/Cargo.lock", ver, "exact versions of the libraries")
+    out.runtime("backend/src/support.rs", "backend/src/support.rs", [start], "support code for every server")
+    f = out.file("backend/src/schema.sql")
+    f.w("-- Runs at every start. Creates what is missing and changes nothing that exists.", start)
+    f.w("SELECT pg_advisory_xact_lock(7221001);", start, "keeps two copies from creating tables at once")
+    for t, loc in schema_lines(app):
+        f.w(t, loc)
+    out.decide(app.pg.loc, "Tables are created when missing. Changing a field later does not change an existing table.")
+    if app.login:
+        lim, ses = app.login.mod("limit"), app.login.mod("session")
+        rate = lim.args[0] if lim else None
+        days = A.seconds(ses.args[0]) if ses else 7 * 86400
+        out.runtime("backend/src/auth.rs", "backend/src/auth.rs", [L(app.login)], "accounts and sessions",
+                    USER=app.user.name, TABLE=f'\\"{app.user.table}\\"', SESSION=str(days),
+                    LIMIT=str(int(rate.value) if rate else 5), WINDOW=str(A.SECONDS[rate.unit] if rate else 60))
+    if app.mq:
+        out.runtime("backend/src/mq.rs", "backend/src/mq.rs", [app.mq.loc], "RabbitMQ connection")
+    if app.jobs:
+        out.runtime("backend/src/jobs.rs", "backend/src/jobs.rs", [L(j) for j in app.jobs], "timed jobs")
+    models(app)
+    api(app)
+    ai(app)
+    main_rs(app)
+
+
+def models(app):
+    f = app.out.file("backend/src/model.rs")
+    start = app.loc("backend")
+    ms = [m for m in app.models.values() if m.crud or m is app.user]
+    if not ms:
+        f.w("//! No data in this script.", start)
+        return
+    f.w("//! Data types, one for each `data` in the script.\n#![allow(unused_imports)]", start)
+    f.w("use chrono::{DateTime, NaiveDate, Utc};\nuse serde::{Deserialize, Serialize};\nuse sqlx::FromRow;\n", start)
+    f.w("use crate::{support::{looks_like_email, looks_like_url, AppError}, App};", start)
+    for m in ms:
+        f.w(f"\n// @vpp {m.loc} data {m.name}\n#[derive(Debug, Clone, Serialize, FromRow)]\npub struct {m.name} {{\n    pub id: i64,", m.loc)
+        for x in m.fields:
+            if x.type != "password":
+                t = rust_type(x)
+                f.w(f"    pub {ident(x.name)}: {f'Option<{t}>' if x.optional else t},", x.loc)
+        f.w("    pub created_at: DateTime<Utc>,\n}", m.loc)
+        cols = columns(m)
+        if m is app.user:
+            f.w(f"\nimpl {m.name} {{", m.loc)
+            sql = f'SELECT {cols} FROM "{m.table}" WHERE id = $1'
+            f.w(f"    pub async fn find(app: &App, id: i64) -> Result<Self, AppError> {{\n"
+                f"        Ok(sqlx::query_as({rs(sql)}).bind(id).fetch_one(&app.db).await?)\n    }}\n}}", app.login.loc)
+        inp = f"{m.name}SignUp" if m is app.user else f"{m.name}Input"
+        loc = app.login.loc if m is app.user else m.crud.loc
+        f.w(f"\n#[derive(Debug, Deserialize)]\n#[allow(dead_code)]\npub struct {inp} {{", loc)
+        for x in m.fields:
+            t = "String" if x.type == "password" else rust_type(x)
+            opt = x.optional or default_of(x) is not None
+            f.w(f"    pub {ident(x.name)}: {f'Option<{t}>' if opt else t},", x.loc)
+        f.w(f"}}\n\nimpl {inp} {{\n    #[allow(dead_code)]\n    pub fn check(&self) -> Result<(), AppError> {{", loc)
+        for x in m.fields:
+            if x.type not in TEXTY:
+                continue
+            opt = x.optional or default_of(x) is not None
+            name, lab, ln = ident(x.name), A.label(x.name), []
+            if x.type == "choice":
+                ln.append(f"if ![{', '.join(rs(o) for o in x.options)}].contains(&v.as_str()) {{ "
+                          f"return Err(AppError::bad({rs(f'{lab}: pick one of the choices')})); }}")
+            else:
+                if not opt:
+                    ln.append(f"if v.trim().is_empty() {{ return Err(AppError::bad({rs(f'{lab} is required')})); }}")
+                ln.append(f"if v.chars().count() > {LIMITS[x.type]} {{ return Err(AppError::bad({rs(f'{lab} is too long')})); }}")
+                if x.type == "email":
+                    ln.append(f"if !looks_like_email(v.trim()) {{ return Err(AppError::bad({rs(f'{lab} is not an email address')})); }}")
+                if x.type == "url":
+                    ln.append(f"if !looks_like_url(v) {{ return Err(AppError::bad({rs(f'{lab} must start with https:// or http://')})); }}")
+            f.w((f"        if let Some(v) = &self.{name} {{" if opt else f"        {{\n            let v = &self.{name};"), x.loc)
+            for l in ln:
+                f.w("            " + l, x.loc)
+            f.w("        }", x.loc)
+        f.w("        Ok(())\n    }", loc)
+        if m is app.user:
+            fs = m.fields
+            names = ", ".join("password_hash" if x.type == "password" else f'"{x.name}"' for x in fs)
+            sql = f'INSERT INTO "{m.table}" ({names}) VALUES ({", ".join(f"${i}" for i in range(1, len(fs) + 1))}) RETURNING {cols}'
+            f.w(f"\n    #[allow(dead_code)]\n    pub async fn insert(self, app: &App, password_hash: String) -> Result<{m.name}, AppError> {{\n"
+                f"        Ok(sqlx::query_as({rs(sql)})", loc)
+            for x in fs:
+                f.w("            ." + ("bind(password_hash)" if x.type == "password" else f"bind({value(x, 'self')})"), x.loc)
+            f.w("            .fetch_one(&app.db).await?)\n    }", loc)
+        f.w("}", loc)
+
+
+def columns(m):
+    return ", ".join(["id"] + [f'"{x.name}"' for x in m.fields if x.type != "password"] + ["created_at"])
+
+
+def value(x, src):
+    d = default_of(x)
+    v = f"{src}.{ident(x.name)}"
+    return f"{v}.unwrap_or({rust_literal(x, d)})" if d is not None and not x.optional else v
+
+
+def access(app, m):
+    c = m.crud
+    pub = c.mod("public")
+    if owned(m) and pub and pub.args:
+        raise VppError(".owned() and .public(write) cannot be used together", pub.loc)
+    return (not app.login or bool(pub)), (not app.login or bool(pub and pub.args))
+
+
+def filters(app, m):
+    return [x for x in m.fields if x.type in ("choice", "bool") or x.type in app.models]
+
+
+def actions(m):
+    only = m.crud.mod("only")
+    return [a.text for a in only.args] if only else ["list", "create", "update", "delete"]
+
+
+def charts(app, m):
+    """Fields that a chart on the web groups by."""
+    return sorted({s.kwargs["by"].text for s in A.walk(app.block("web-ui"))
+                   if s.head == "chart" and s.args[0].text == m.name and "by" in s.kwargs})
+
+
+def api(app):
+    f = app.out.file("backend/src/api.rs")
+    start = app.loc("backend")
+    f.w("//! API routes for rows and for `route` lines.\n#![allow(unused_imports, unused_variables)]", start)
+    f.w("use axum::{extract::{Path, Query, State}, http::StatusCode, Json};\nuse chrono::{DateTime, NaiveDate, Utc};\n"
+        "use serde::{Deserialize, Serialize};\nuse serde_json::Value;\n", start)
+    if app.login:
+        f.w("use crate::auth::Session;", app.login.loc)
+    f.w("use crate::{ai, model::*, support::*, App};", start)
+    for m in app.models.values():
+        if m.crud:
+            crud(app, f, m)
+    for s in app.routes:
+        route(app, f, s)
+
+
+def crud(app, f, m):
+    c, T, t = m.crud, m.name, m.table
+    read_open, write_open = access(app, m)
+    own_read, own = owned(m) and not read_open, owned(m)
+    acts, cols, fs = actions(m), columns(m), m.fields
+    f.w(f"\n// @vpp {c.loc} crud({T})", c.loc)
+    if "list" in acts:
+        flt = filters(app, m)
+        search = [a.text for a in c.mod("search").args] if c.mod("search") else []
+        size = c.mod("page").args[0] if c.mod("page") else 20
+        f.w(f"#[derive(Deserialize)]\npub struct {T}Query {{\n    page: Option<i64>,\n    size: Option<i64>,\n    q: Option<String>,", c.loc)
+        for x in flt:
+            f.w(f"    {ident(x.name)}: Option<{rust_type(x)}>,", x.loc)
+        f.w("}\n", c.loc)
+        where, binds = [], []
+        if own_read:
+            binds.append(("session.user_id", c.mod("owned").loc))
+            where.append(f"owner_id = ${len(binds)}")
+        if search:
+            binds.append(("&search", c.mod("search").loc))
+            n = len(binds)
+            where.append(f"(${n}::text IS NULL OR " + " OR ".join(f'"{x}" ILIKE ${n}' for x in search) + ")")
+        for x in flt:
+            binds.append((f"&query.{ident(x.name)}", x.loc))
+            n, ty = len(binds), "bigint" if x.type in app.models else SQL[x.type].lower()
+            where.append(f'(${n}::{ty} IS NULL OR "{x.name}" = ${n})')
+        w = (" WHERE " + " AND ".join(where)) if where else ""
+        if c.mod("sort"):
+            name, desc = app.sort_column(m, c.mod("sort"))
+        else:
+            name, desc = "created_at", True
+        sf = next((x for x in fs if x.name == name), None)
+        key = f'"{name}"'
+        if sf and sf.type == "choice":
+            key = f"array_position(ARRAY[{', '.join(q(o) for o in sf.options)}], {key})"
+        order = f"{key} {'DESC' if desc else 'ASC'} NULLS LAST, id {'DESC' if desc else 'ASC'}"
+        sess = "session: Session, " if not read_open else ""
+        f.w(f"pub async fn list_{t}(State(app): State<App>, {sess}Query(query): Query<{T}Query>) -> Result<Json<Page<{T}>>, AppError> {{\n"
+            f"    let (page, size) = (query.page.unwrap_or(1).clamp(1, 1_000_000), query.size.unwrap_or({size}).clamp(1, 100));", c.loc)
+        if search:
+            f.w('    let search = query.q.as_deref().filter(|q| !q.trim().is_empty()).map(like);', c.mod("search").loc)
+        k = len(binds)
+        list_sql = f'SELECT {cols} FROM "{t}"{w} ORDER BY {order} LIMIT ${k + 1} OFFSET ${k + 2}'
+        count_sql = f'SELECT COUNT(*) FROM "{t}"{w}'
+        f.w(f"    let items = sqlx::query_as({rs(list_sql)})", c.loc)
+        for b, loc in binds:
+            f.w(f"        .bind({b})", loc)
+        f.w(f"        .bind(size).bind((page - 1) * size).fetch_all(&app.db).await?;\n"
+            f"    let (total,): (i64,) = sqlx::query_as({rs(count_sql)})", c.loc)
+        for b, loc in binds:
+            f.w(f"        .bind({b})", loc)
+        f.w("        .fetch_one(&app.db).await?;\n    Ok(Json(Page { items, total, page, size }))\n}\n", c.loc)
+    for by in charts(app, m):
+        x = m.field(by, c.loc, "chart")
+        if x.type not in ("choice", "bool"):
+            continue
+        sess = "session: Session, " if not read_open else ""
+        w = " WHERE owner_id = $1" if own_read else ""
+        sql = f'SELECT "{by}"::text, COUNT(*) FROM "{t}"{w} GROUP BY 1'
+        f.w(f"#[derive(Serialize)]\npub struct {T}By{by.title().replace('_', '')} {{\n    value: Option<String>,\n    count: i64,\n}}\n\n"
+            f"pub async fn count_{t}_by_{by}(State(app): State<App>, {sess[:-2]}) -> Result<Json<Vec<{T}By{by.title().replace('_', '')}>>, AppError> {{\n"
+            f"    let rows: Vec<(Option<String>, i64)> = sqlx::query_as({rs(sql)}){'.bind(session.user_id)' if own_read else ''}.fetch_all(&app.db).await?;\n"
+            f"    Ok(Json(rows.into_iter().map(|(value, count)| {T}By{by.title().replace('_', '')} {{ value, count }}).collect()))\n}}\n", c.loc)
+    sess = "session: Session, " if not write_open else ""
+
+    def links(loc):
+        for x in fs:
+            r = app.models.get(x.type)
+            if not r or not owned(r) or (r.crud.mod("public")):
+                continue
+            if write_open:
+                raise VppError(f"{T}.{x.name} links to rows that belong to users, but anyone can change {t}", x.loc)
+            sql = f'SELECT EXISTS(SELECT 1 FROM "{r.table}" WHERE id = $1 AND owner_id = $2)'
+            v = f"input.{ident(x.name)}"
+            f.w(f"    if let Some(id) = {v if x.optional else f'Some({v})'} {{\n"
+                f"        let (mine,): (bool,) = sqlx::query_as({rs(sql)}).bind(id).bind(session.user_id).fetch_one(&app.db).await?;\n"
+                f"        if !mine {{ return Err(AppError::bad({rs(f'{A.label(x.name)}: that row does not exist')})); }}\n    }}", x.loc)
+
+    def tell(event, var):
+        for s, ev, mm in app.publishes:
+            if ev == event and mm is m:
+                f.w(f"    if let Err(e) = app.mq.publish({rs(s.args[0])}, &{var}).await {{\n"
+                    f'        tracing::error!("the row was saved, but the message was not sent: {{e}}");\n    }}', s.loc)
+                app.out.decide(s.loc, "If RabbitMQ is down, the row is still saved and the lost message is logged.")
+
+    if "create" in acts:
+        names = [f'"{x.name}"' for x in fs] + (["owner_id"] if own else [])
+        sql = f'INSERT INTO "{t}" ({", ".join(names)}) VALUES ({", ".join(f"${i}" for i in range(1, len(names) + 1))}) RETURNING {cols}'
+        f.w(f"pub async fn create_{A.snake(T)}(State(app): State<App>, {sess}Body(input): Body<{T}Input>) -> Result<(StatusCode, Json<{T}>), AppError> {{\n    input.check()?;", c.loc)
+        links(c.loc)
+        f.w(f"    let row: {T} = sqlx::query_as({rs(sql)})", c.loc)
+        for x in fs:
+            f.w(f"        .bind({value(x, 'input')})", x.loc)
+        if own:
+            f.w("        .bind(session.user_id)", c.mod("owned").loc)
+        f.w("        .fetch_one(&app.db).await?;", c.loc)
+        tell("create", "row")
+        f.w("    Ok((StatusCode::CREATED, Json(row)))\n}\n", c.loc)
+    if "update" in acts:
+        k = len(fs)
+        sets = ", ".join(f'"{x.name}" = ${i}' for i, x in enumerate(fs, 1))
+        sql = f'UPDATE "{t}" SET {sets} WHERE id = ${k + 1}{f" AND owner_id = ${k + 2}" if own else ""} RETURNING {cols}'
+        f.w(f"pub async fn update_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>, Body(input): Body<{T}Input>) -> Result<Json<{T}>, AppError> {{\n    input.check()?;", c.loc)
+        links(c.loc)
+        f.w(f"    let row: {T} = sqlx::query_as({rs(sql)})", c.loc)
+        for x in fs:
+            f.w(f"        .bind({value(x, 'input')})", x.loc)
+        f.w("        .bind(id)", c.loc)
+        if own:
+            f.w("        .bind(session.user_id)", c.mod("owned").loc)
+        f.w("        .fetch_one(&app.db).await?;", c.loc)
+        tell("update", "row")
+        f.w("    Ok(Json(row))\n}\n", c.loc)
+    if "delete" in acts:
+        sql = f'DELETE FROM "{t}" WHERE id = $1{" AND owner_id = $2" if own else ""} RETURNING {cols}'
+        f.w(f"pub async fn delete_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>) -> Result<StatusCode, AppError> {{\n"
+            f"    let row: {T} = sqlx::query_as({rs(sql)}).bind(id){'.bind(session.user_id)' if own else ''}.fetch_one(&app.db).await?;", c.loc)
+        tell("delete", "row")
+        f.w("    Ok(StatusCode::NO_CONTENT)\n}\n", c.loc)
+
+
+def verb(s):
+    m = s.mod("method")
+    return m.args[0].text if m else ("post" if s.mod("takes") else "get")
+
+
+def route(app, f, s):
+    fn = app.code[id(s)][1]
+    keys = ", ".join(rs(k) for k in s.mod("returns").kwargs)
+    sess = "session: Session, " if app.login and not s.mod("public") else ""
+    user = "Some(session.user_id)" if sess else "None"
+    f.w(f"\n// @vpp {s.loc} route({s.args[0]})", s.loc)
+    if app.login:
+        app.out.decide(s.loc, "Only signed-in users can call this route. Open it with .public()." if sess
+                       else "Anyone can call this route, because of .public().")
+    if not s.mod("takes"):
+        f.w(f"pub async fn {fn}(State(app): State<App>, {sess[:-2]}) -> Result<Json<Value>, AppError> {{\n"
+            f"    promised(ai::{fn}(&app, Value::Null, {user}).await?, &[{keys}])\n}}", s.loc)
+        return
+    st = "".join(p.title() for p in fn.split("_")) + "Input"
+    f.w(f"#[derive(Deserialize, Serialize)]\npub struct {st} {{", s.loc)
+    takes = s.mod("takes").kwargs
+    for k, v in takes.items():
+        f.w(f"    {ident(k)}: {RUST.get(v.text, 'String')},", s.mod("takes").loc)
+    ext = f"Query(input): Query<{st}>" if verb(s) == "get" else f"Body(input): Body<{st}>"
+    f.w(f"}}\n\npub async fn {fn}(State(app): State<App>, {sess}{ext}) -> Result<Json<Value>, AppError> {{", s.loc)
+    for k, v in takes.items():
+        if v.text in LIMITS:
+            f.w(f"    if input.{ident(k)}.trim().is_empty() || input.{ident(k)}.chars().count() > {LIMITS[v.text]} {{\n"
+                f"        return Err(AppError::bad({rs(f'{A.label(k)} is empty or too long')}));\n    }}", s.mod("takes").loc)
+        if v.text == "email":
+            f.w(f"    if !looks_like_email(&input.{ident(k)}) {{ return Err(AppError::bad({rs(f'{A.label(k)} is not an email address')})); }}", s.mod("takes").loc)
+    f.w(f"    promised(ai::{fn}(&app, serde_json::to_value(input)?, {user}).await?, &[{keys}])\n}}", s.loc)
+
+
+def ai(app):
+    f = app.out.file("backend/src/ai.rs")
+    f.w("//! Code written by the AI for `.does()` lines. The lockfile keeps it the same.\n"
+        "#![allow(unused_variables, unused_imports, unused_mut, clippy::all)]\n"
+        "use serde_json::{json, Value};\nuse sqlx::Row;\n\nuse crate::{support::AppError, App};", app.loc("backend"))
+    for s in app.routes + app.consumes + app.jobs:
+        if id(s) not in app.code:
+            continue
+        rid, fn = app.code[id(s)]
+        v = app.values[rid]
+        loc = s.mod("does").loc
+        f.w(f"\n// @vpp {loc} .does({rs(s.mod('does').args[0])})\n"
+            f"pub async fn {fn}(app: &App, input: Value, user_id: Option<i64>) -> Result<Value, AppError> {{", loc)
+        for ln in v["code"].strip("\n").split("\n"):
+            f.w(("    " + ln) if ln.strip() else "", loc, "written by the AI")
+        f.w("}", loc)
+        if v["notes"]:
+            app.out.decide(loc, f"The AI's note: {v['notes']}")
+
+
+def main_rs(app):
+    f, start = app.out.file("backend/src/main.rs"), app.loc("backend")
+    web = "web-ui" in app.prog.targets
+    f.w(f"//! {app.prog.name}, generated by V++ from {app.prog.path.name}. Change the script, not this file.", app.start)
+    f.w("use std::net::SocketAddr;\n\nuse axum::{http::{header, HeaderValue}, routing::{get, post}, Router};\n"
+        "use sqlx::{postgres::PgPoolOptions, PgPool};\nuse tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};\n\nmod ai;\nmod api;", start)
+    if app.login:
+        f.w("mod auth;", app.login.loc)
+    if app.jobs:
+        f.w("mod jobs;", app.jobs[0].loc)
+    f.w("mod model;", start)
+    if app.mq:
+        f.w("mod mq;", app.mq.loc)
+    f.w("mod support;\n\nuse support::env;\n\n#[derive(Clone)]\npub struct App {\n    pub db: PgPool,", start)
+    if app.mq:
+        f.w("    pub mq: mq::Mq,", app.mq.loc)
+    f.w("}\n\n#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n"
+        '    tracing_subscriber::fmt().with_env_filter(env("RUST_LOG", "info")).init();\n'
+        '    let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;', start)
+    pool = app.pg.mod("pool") if app.pg.head == "postgres" else None
+    f.w(f"    let db = PgPoolOptions::new().max_connections({pool.args[0] if pool else 10}).connect(&url).await?;\n"
+        '    sqlx::raw_sql(include_str!("schema.sql")).execute(&db).await?;', app.pg.loc)
+    f.w("    let app = App {\n        db,", start)
+    if app.mq:
+        f.w('        mq: mq::Mq::new(&env("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/%2f")),', app.mq.loc)
+    f.w("    };", start)
+    for s in app.consumes:
+        if s.mod("log"):
+            f.w(f'    app.mq.consume({rs(s.args[0])}, |message| async move {{\n        tracing::info!(queue = {rs(s.args[0])}, "{{message}}");\n        Ok(())\n    }});', s.loc)
+        else:
+            f.w(f"    let state = app.clone();\n    app.mq.consume({rs(s.args[0])}, move |message| {{\n        let app = state.clone();\n"
+                f"        async move {{ ai::{app.code[id(s)][1]}(&app, message, None).await.map(|_| ()) }}\n    }});", s.loc)
+        app.out.decide(s.loc, f"Messages that fail go to the queue {s.args[0]}.dead instead of being tried forever.")
+    for s in app.jobs:
+        fn = app.code[id(s)][1]
+        f.w(f'    jobs::every(app.clone(), "{fn}", {A.seconds(s.args[0])}, |app| async move {{\n'
+            f"        ai::{fn}(&app, serde_json::Value::Null, None).await.map(|_| ())\n    }});", s.loc)
+    f.w("\n    let router = Router::new()\n        .route(\"/health\", get(|| async { \"ok\" }))\n"
+        '        .route("/ready", get(|axum::extract::State(app): axum::extract::State<App>| async move {\n'
+        "            sqlx::query(\"SELECT 1\").execute(&app.db).await.map(|_| \"ok\").map_err(support::AppError::from)\n        }))", start)
+    if app.login:
+        l = app.login.loc
+        f.w('        .route("/api/auth/login", post(auth::sign_in))\n        .route("/api/auth/logout", post(auth::sign_out))\n'
+            '        .route("/api/auth/me", get(auth::me))', l)
+        if not app.login.mod("closed"):
+            f.w('        .route("/api/auth/register", post(auth::sign_up))', l)
+    for m in app.models.values():
+        if not m.crud:
+            continue
+        acts, sn, loc = actions(m), A.snake(m.name), m.crud.loc
+        r1 = [x for x, a in ((f"get(api::list_{m.table})", "list"), (f"post(api::create_{sn})", "create")) if a in acts]
+        r2 = [x for x, a in ((f"put(api::update_{sn})", "update"), (f"delete(api::delete_{sn})", "delete")) if a in acts]
+        if r1:
+            f.w(f'        .route("{m.api}", {".".join(r1)})', loc)
+        if r2:
+            f.w(f'        .route("{m.api}/{{id}}", axum::routing::{".".join(r2)})', loc)
+        for by in charts(app, m):
+            if m.field(by, loc, "chart").type in ("choice", "bool"):
+                f.w(f'        .route("{m.api}/by/{by}", get(api::count_{m.table}_by_{by}))', loc)
+    for s in app.routes:
+        f.w(f'        .route("{s.args[0]}", {verb(s)}(api::{app.code[id(s)][1]}))', s.loc)
+    f.w('        .route("/api/{*rest}", axum::routing::any(|| async { support::AppError::NotFound }))', start)
+    if web:
+        wl = app.loc("web-ui")
+        f.w('        .fallback_service({\n            let dir = env("WEB_DIR", "../web/dist");\n'
+            '            tower_http::services::ServeDir::new(&dir).fallback(tower_http::services::ServeFile::new(format!("{dir}/index.html")))\n        })', wl)
+    cors = app.one(app.block("backend"), "cors")
+    if cors:
+        f.w("        .layer(tower_http::cors::CorsLayer::new()\n"
+            f"            .allow_origin([{', '.join(f'HeaderValue::from_static({rs(o)})' for o in cors.args)}])\n"
+            "            .allow_methods([axum::http::Method::GET, axum::http::Method::POST, axum::http::Method::PUT, axum::http::Method::DELETE])\n"
+            "            .allow_headers([header::CONTENT_TYPE]))", cors.loc)
+        app.out.decide(cors.loc, "Other sites can call the API, but the sign-in cookie is not sent along.")
+    f.w("        .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static(\"nosniff\")))\n"
+        "        .layer(SetResponseHeaderLayer::if_not_present(header::X_FRAME_OPTIONS, HeaderValue::from_static(\"DENY\")))\n"
+        "        .layer(TraceLayer::new_for_http())\n        .with_state(app);\n", start)
+    f.w(f'    let addr: SocketAddr = format!("0.0.0.0:{{}}", env("PORT", "{app.port}")).parse()?;', app.port_s.loc if app.port_s else start)
+    if not app.port_s:
+        app.out.decide(start, "The server listens on port 8080. Change it with port().")
+    f.w('    let listener = tokio::net::TcpListener::bind(addr).await?;\n    tracing::info!("open http://localhost:{}", addr.port());\n'
+        "    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())\n"
+        "        .with_graceful_shutdown(stop()).await?;\n    Ok(())\n}\n\n"
+        "async fn stop() {\n    #[cfg(unix)]\n    {\n        use tokio::signal::unix::{signal, SignalKind};\n"
+        '        let mut term = signal(SignalKind::terminate()).expect("signal handler");\n'
+        "        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }\n    }\n"
+        "    #[cfg(not(unix))]\n    let _ = tokio::signal::ctrl_c().await;\n}", start)

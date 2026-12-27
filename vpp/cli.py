@@ -1,0 +1,218 @@
+"""The vpp command."""
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+from . import __version__, compiler, keywords, resolve
+from .parser import VppError
+
+STARTER = '''app("My app")
+
+data User: email, password
+data Note:
+    title: text
+    body: long?
+
+with backend:
+    login(User).limit(5 per minute)
+    crud(Note).owned()
+
+with web-ui:
+    UI.palette("sunset")
+    UI.style("apple")
+    page("Welcome", "/"):
+        hero("Keep your notes", "Simple and private."):
+            button(login)
+        form(register)
+    page("Sign in", "/login").hidden():
+        form(login)
+    page("Notes", "/notes").private():
+        card("New note"):
+            form(Note)
+        cards(Note).edit().delete()
+'''
+
+
+def folder_for(a):
+    return Path(a.out) if a.out else Path(a.file).resolve().parent / "build" / Path(a.file).stem
+
+
+def say_open(app):
+    for r in app.pending:
+        print(f"  {r.loc}  {r.kind} {r.word!r}")
+
+
+def cmd_new(a):
+    p = Path(a.file)
+    if p.exists():
+        raise VppError(f"{p} already exists")
+    p.write_text(STARTER, encoding="utf-8", newline="\n")
+    print(f"Wrote {p}. Next: vpp build {p}")
+
+
+def cmd_check(a):
+    app = compiler.load(a.file, a.model, pending_ok=True)
+    if app.pending:
+        print(f"{a.file} is well formed. {len(app.pending)} open word(s) still need the AI:")
+        say_open(app)
+        return
+    compiler.generate(app)
+    print(f"{a.file} is fine.")
+
+
+def cmd_ask(a):
+    app = compiler.load(a.file, a.model, pending_ok=True)
+    app.lock.save()
+    print(json.dumps([r.as_dict() for r in app.pending], indent=2, ensure_ascii=False))
+
+
+def cmd_answer(a):
+    app = compiler.load(a.file, a.model, pending_ok=True)
+    raw = sys.stdin.read() if a.answers == "-" else Path(a.answers).read_text(encoding="utf-8")
+    try:
+        answers = json.loads(raw)
+    except ValueError as e:
+        raise VppError(f"the answers are not valid JSON: {e}")
+    if not isinstance(answers, dict):
+        raise VppError("the answers must be one JSON object: {\"id\": {...}}")
+    open_ = {r.id: r for r in app.pending}
+    bad = [f"{k}: nobody asked this" for k in answers if k not in open_]
+    for k, r in open_.items():
+        if k in answers:
+            bad += [f"{k} ({r.word!r}): {p}" for p in resolve.check(r, answers[k])]
+    if bad:
+        raise VppError("the answers were rejected, and nothing was saved\n  " + "\n  ".join(bad))
+    for k, v in answers.items():
+        app.lock.put(open_[k], v, a.by)
+    app.lock.save()
+    left = len(open_) - len(answers)
+    print(f"Locked {len(answers)} answer(s). {left} still open." if left else f"Locked {len(answers)} answer(s). Ready to build.")
+
+
+def compiled(a):
+    app = compiler.load(a.file, a.model)
+    out = compiler.generate(app)
+    compiler.write(out, folder_for(a))
+    app.lock.save()
+    return app
+
+
+def cmd_compile(a):
+    app = compiled(a)
+    print(f"{len(app.out.files)} files in {folder_for(a)}\nfingerprint {compiler.digest(app.out)}")
+
+
+def cmd_build(a):
+    app = compiled(a)
+    for what, where in compiler.build(app, folder_for(a)):
+        print(f"{what}: {where}")
+    print(f"fingerprint {compiler.digest(app.out)}")
+
+
+def cmd_verify(a):
+    prints = set()
+    for _ in range(a.times):
+        app = compiler.load(a.file, a.model)
+        prints.add(compiler.digest(compiler.generate(app)))
+    if len(prints) > 1:
+        raise VppError(f"{a.times} compiles gave {len(prints)} different programs")
+    app.lock.save()
+    print(f"{a.times} compiles, 1 program\nfingerprint {prints.pop()}")
+
+
+def cmd_explain(a):
+    app = compiler.load(a.file, a.model)
+    compiler.generate(app)
+    print("What the compiler decided for you:\n")
+    for loc, text in sorted(app.out.decisions, key=lambda d: (d[0].file, d[0].line)):
+        print(f"  {str(loc):<18} {text}")
+    words = [(r, app.lock.words[r.id]) for r in app.requests]
+    if words:
+        print(f"\nOpen words, kept in {app.lock.path.name}:\n")
+        for r, e in words:
+            v = "code" if "code" in e["value"] else ", ".join(f"{k} {x}" for k, x in e["value"].items() if k != "colors")
+            print(f"  {str(r.loc):<18} {r.kind} {r.word!r} by {e['by']}: {v}")
+
+
+def cmd_trace(a):
+    m = re.fullmatch(r"(.+):(\d+)", a.where.replace("\\", "/"))
+    if not m:
+        raise VppError("write a place such as app.vpp:12 or backend/src/api.rs:40")
+    app = compiler.load(a.file, a.model)
+    out = compiler.generate(app)
+    path, line = m[1], int(m[2])
+    if path in out.files:
+        if not 1 <= line <= len(out.files[path].lines):
+            raise VppError(f"{path} has {len(out.files[path].lines)} lines")
+        text, locs, why = out.files[path].lines[line - 1]
+        print(f"{path}:{line}  {text.strip()}")
+        print("exists because of " + ", ".join(map(str, locs)) + (f" ({why})" if why else ""))
+        for loc in locs:
+            print(f"  {loc}  {script_line(a.file, loc)}")
+        return
+    want, n = f"{Path(path).name}:{line}", 0
+    for p, ranges in out.source_map().items():
+        for r in ranges:
+            if want in r["source"]:
+                n += 1
+                print(f"  {p}:{r['start']}" + (f"-{r['end']}" if r["end"] > r["start"] else "") + (f"  {r['why']}" if r["why"] else ""))
+    if not n:
+        raise VppError(f"no generated code comes from {want}")
+
+
+def script_line(main, loc):
+    for p in Path(main).resolve().parent.rglob("*.vpp"):
+        if p.name == Path(loc.file).name:
+            return p.read_text(encoding="utf-8").splitlines()[loc.line - 1].strip()
+    return ""
+
+
+def cmd_keywords(a):
+    at = None
+    for (t, _), k in keywords.KEYWORDS.items():
+        if t != at:
+            print(f"\nwith {t}:")
+            at = t
+        print(f"  {k.name:<13} {k.summary}\n  {'':<13} {k.example}")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="vpp", description="The V++ compiler.")
+    p.add_argument("--version", action="version", version=f"V++ {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def cmd(name, fn, text, file=True, out=False):
+        c = sub.add_parser(name, help=text, description=text)
+        if file:
+            c.add_argument("file", help="the .vpp script")
+            c.add_argument("--model", default=os.environ.get("VPP_MODEL", resolve.DEFAULT_MODEL), help="the AI model for open words")
+        if out:
+            c.add_argument("--out", help="folder for the result (default: build/<name>)")
+        c.set_defaults(fn=fn)
+        return c
+    cmd("new", cmd_new, "write a small starter script")
+    cmd("check", cmd_check, "look for mistakes without building")
+    cmd("build", cmd_build, "compile and build everything", out=True)
+    cmd("compile", cmd_compile, "write the generated code only", out=True)
+    cmd("verify", cmd_verify, "compile many times and compare").add_argument("-n", "--times", type=int, default=20)
+    cmd("explain", cmd_explain, "list every decision made for you")
+    cmd("trace", cmd_trace, "go from generated code to the script line, or back").add_argument("where")
+    cmd("ask", cmd_ask, "print the questions the AI still has to answer, for an agent")
+    c = cmd("answer", cmd_answer, "check and lock an agent's answers")
+    c.add_argument("answers", help="a JSON file, or - to read standard input")
+    c.add_argument("--by", default="agent", help="who answered, for the lockfile")
+    cmd("keywords", cmd_keywords, "list the language", file=False)
+    a = p.parse_args(argv)
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8")
+    try:
+        a.fn(a)
+    except VppError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)
+    except BrokenPipeError:
+        sys.exit(0)

@@ -1,0 +1,243 @@
+"""Open words: ask the AI once, check the answer, lock it."""
+import hashlib
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from . import colors, library
+from .parser import VppError
+
+DEFAULT_MODEL = "claude-opus-5-6"
+RETRIES = 3
+
+
+class Request:
+    """One question for the AI. Its id changes whenever the question changes."""
+
+    def __init__(self, kind, word, loc, prompt, schema, context=""):
+        self.kind, self.word, self.loc, self.prompt, self.schema = kind, word, loc, prompt, schema
+        h = hashlib.sha256(json.dumps([kind, word, context]).encode()).hexdigest()[:12]
+        self.id = f"{kind}:{h}"
+
+    def as_dict(self):
+        return {"id": self.id, "kind": self.kind, "word": self.word, "line": str(self.loc),
+                "prompt": self.prompt, "schema": self.schema}
+
+
+def _schema(fields):
+    return {"type": "object", "additionalProperties": False, "required": list(fields),
+            "properties": {k: {"type": "integer" if isinstance(v[0], int) else "string", "enum": v}
+                           for k, v in fields.items()}}
+
+
+STYLE_PROMPT = """You are part of the compiler of V++, a programming language. Turn a style name into exact values.
+Style name: {word}
+Style controls shape and type only. Colors come from the palette, so ignore color.
+Choose the most literal, typical reading of the name: what most designers would pick, not a creative one.
+Decide each field alone, in the order of the schema. If two values fit equally, take the one listed first.
+"fill" is how buttons are filled. "radius" 999 is a full pill. "pixel" is an 8-bit game font."""
+
+PALETTE_PROMPT = """You are part of the compiler of V++, a programming language. Turn a palette name into a recipe.
+Palette name: {word}
+Hues are OKLCH degrees: 30 red-orange, 60 orange, 90 yellow, 135 green, 195 cyan, 255 blue, 300 purple, 345 pink.
+Choose the most literal, typical reading of the name: what most designers would pick, not a creative one.
+Decide each field alone, in the order of the schema. primary_hue is the color people name first when they hear the
+name, accent_hue the one they name second. mode is dark only if the name implies night, darkness or a screen glow.
+background_hue is the hue that tints the background; if background is neutral, repeat primary_hue.
+vividness "none" is only for names that mean grayscale. If two values fit equally, take the one listed first."""
+
+
+def style_request(word, loc):
+    return Request("style", word, loc, STYLE_PROMPT.format(word=json.dumps(word)), _schema(library.STYLE_FIELDS))
+
+
+def palette_request(word, loc):
+    return Request("palette", word, loc, PALETTE_PROMPT.format(word=json.dumps(word)), _schema(library.PALETTE_FIELDS))
+
+
+CODE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["code", "notes"],
+               "properties": {"code": {"type": "string"}, "notes": {"type": "string"}}}
+
+RUST_PROMPT = """You are part of the compiler of V++, a programming language. Write the body of one Rust function.
+
+The V++ line: {line}
+What it must do: {word}
+
+    pub async fn {fn}(app: &App, input: serde_json::Value, user_id: Option<i64>) -> Result<serde_json::Value, AppError> {{
+        // your code goes here
+    }}
+
+{io}
+Available:
+- app.db is an sqlx::PgPool (PostgreSQL). Use sqlx::query("...").bind(x).fetch_one(&app.db).await? and
+  sqlx::query_as::<_, (i64, String)>(...). COUNT(*) is i64. SUM of a double precision column is Option<f64>.
+- chrono::Utc, serde_json::json!, tracing::info!
+- Bad input: return Err(AppError::bad("message for the user"))
+{publish}
+Tables:
+{tables}
+
+Rules:
+- Return only the statements inside the function body, ending in Ok(serde_json::json!(...)).
+- Pass every value with .bind(). Never build SQL from strings.
+- Tables with an owner_id column belong to users. {scope}
+- No unsafe, no files, no processes, no environment variables, no unwrap or expect on input.
+- Write what the line asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences."""
+
+WIDGET_PROMPT = """You are part of the compiler of V++, a programming language. Write one React component in TypeScript.
+
+The V++ line: {line}
+What it must be: {word}
+
+Rules:
+- A complete .tsx module with: export default function Widget() {{ ... }}
+- Import only from "react". No network calls, no eval, no dangerouslySetInnerHTML, no document.cookie.
+- It must pass strict TypeScript.
+- Style with inline styles that use only these variables for color: var(--background) var(--surface) var(--raised)
+  var(--border) var(--text) var(--muted) var(--primary) var(--on-primary) var(--accent) var(--danger) var(--success).
+  Use var(--radius) for corners. Buttons use className="btn", and text inputs className="input".
+- Label every control for screen readers. It must work at 320px wide.
+- Write what the line asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences."""
+
+BANNED_RUST = r"\bunsafe\b|std::(process|fs|env|net)|include(_str|_bytes)?!|env!|\bextern\b|tokio::(fs|process|net)|#!?\["
+BANNED_TSX = r"dangerouslySetInnerHTML|\beval\b|\bFunction\(|\bfetch\(|XMLHttpRequest|WebSocket|document\.cookie|localStorage|import\("
+
+
+def check(req, value):
+    """Return a list of problems with the AI's answer."""
+    s = req.schema
+    if not isinstance(value, dict):
+        return ["the answer must be a JSON object"]
+    bad = [f"missing {k}" for k in s["required"] if k not in value]
+    bad += [f"unknown field {k}" for k in value if k not in s["properties"]]
+    for k, p in s["properties"].items():
+        if k in value:
+            want = int if p["type"] == "integer" else str
+            if type(value[k]) is not want:
+                bad.append(f"{k} must be {p['type']}")
+            elif "enum" in p and value[k] not in p["enum"]:
+                bad.append(f"{k} must be one of {p['enum']}")
+    if bad:
+        return bad
+    if req.kind == "rust":
+        m = re.search(BANNED_RUST, value["code"])
+        if m:
+            bad.append(f"the code may not use {m[0]!r}")
+        if value["code"].count("{") != value["code"].count("}"):
+            bad.append("the braces in the code do not match")
+    if req.kind == "widget":
+        m = re.search(BANNED_TSX, value["code"])
+        if m:
+            bad.append(f"the code may not use {m[0]!r}")
+        if "export default function Widget(" not in value["code"]:
+            bad.append("the code must contain 'export default function Widget()'")
+        others = [x for x in re.findall(r"""(?:from|import)\s+["']([^"']+)["']""", value["code"]) if x != "react"]
+        if others:
+            bad.append(f"the code may only import from react, not {others}")
+    return bad
+
+
+def ask_claude(req, model, problems=None):
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise VppError(
+            f"{req.word!r} needs the AI, and no API key is set", req.loc,
+            "set ANTHROPIC_API_KEY, or let an agent answer with 'vpp ask' and 'vpp answer'")
+    prompt = req.prompt
+    if problems:
+        prompt += "\n\nYour last answer was rejected:\n- " + "\n- ".join(problems)
+    body = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
+            "output_config": {"format": {"type": "json_schema", "schema": req.schema}}}
+    base = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+    r = urllib.request.Request(base + "/v1/messages", json.dumps(body).encode(), {
+        "content-type": "application/json", "x-api-key": key, "anthropic-version": "2026-10-21"})
+    try:
+        with urllib.request.urlopen(r, timeout=600) as f:
+            res = json.load(f)
+    except urllib.error.HTTPError as e:
+        raise VppError(f"the Claude API answered {e.code}: {e.read().decode(errors='replace')[:400]}", req.loc)
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise VppError(f"could not reach the Claude API: {getattr(e, 'reason', e)}", req.loc)
+    if res.get("stop_reason") != "end_turn":
+        raise VppError(f"the AI stopped early ({res.get('stop_reason')})", req.loc)
+    texts = [b["text"] for b in res["content"] if b.get("type") == "text"]
+    try:
+        return json.loads(texts[-1])
+    except (IndexError, ValueError):
+        return None
+
+
+def tidy(value):
+    """Fixed key order, so a fresh answer and one read back from the lockfile give the same bytes."""
+    return json.loads(json.dumps(value, sort_keys=True))
+
+
+class Lock:
+    """The lockfile. Everything the AI ever decided for this script."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.words = {}
+        if path.exists():
+            try:
+                self.words = json.loads(path.read_text(encoding="utf-8"))["words"]
+            except (ValueError, KeyError):
+                raise VppError(f"{path.name} is damaged", hint="restore it from git, or delete it to start over")
+        self.used = set()
+
+    def get(self, req):
+        e = self.words.get(req.id)
+        if not e:
+            return None
+        self.used.add(req.id)
+        problems = check(req, {k: v for k, v in e["value"].items() if k != "colors"})
+        if problems:
+            raise VppError(f"{self.path.name}: the entry for {req.word!r} is not valid: {'; '.join(problems)}", req.loc)
+        return tidy(e["value"])
+
+    def put(self, req, value, by):
+        if req.kind == "palette":
+            value = {**value, "colors": colors.derive(value)}
+        value = tidy(value)
+        self.words[req.id] = {"kind": req.kind, "word": req.word, "by": by, "value": value}
+        self.used.add(req.id)
+        return value
+
+    def save(self):
+        """Only words the script still uses are kept, in a fixed order."""
+        kept = {k: self.words[k] for k in sorted(self.used)}
+        text = json.dumps({"vpp-lock": 1, "words": kept}, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        self.path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def resolve(reqs, lock, model, pending_ok=False):
+    """Fill in every request. Returns (values, still pending)."""
+    values, pending = {}, []
+    for r in reqs:
+        if r.id in values:
+            continue
+        v = lock.get(r)
+        if v is None:
+            lib = {"style": library.STYLES, "palette": library.PALETTES}.get(r.kind, {})
+            if r.word in lib:
+                v = lock.put(r, lib[r.word], "V++ library")
+            elif pending_ok:
+                if r.id not in [p.id for p in pending]:
+                    pending.append(r)
+                continue
+            else:
+                problems = None
+                for _ in range(RETRIES):
+                    ans = ask_claude(r, model, problems)
+                    problems = check(r, ans)
+                    if not problems:
+                        break
+                else:
+                    raise VppError(f"the AI's answers for {r.word!r} failed the checks: {'; '.join(problems)}", r.loc)
+                v = lock.put(r, ans, model)
+                lock.save()
+        values[r.id] = v
+    return values, pending
