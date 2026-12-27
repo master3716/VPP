@@ -244,6 +244,12 @@ class Agree(Base):
         self.assertIn("'bubblegum'", text)
         self.assertIn("values agree, not", text)
 
+    def test_windows_line_endings(self):
+        for n in ("tasks.vpp", "tasks.vpp.lock"):
+            text = (ROOT / "examples" / n).read_bytes().replace(b"\r\n", b"\n")
+            (self.dir / n).write_bytes(text.replace(b"\n", b"\r\n"))
+        self.assertTrue(self.done(*self.runs(2, script=self.dir / "tasks.vpp"))[0])
+
     def test_included_files_come_along(self):
         self.assertIn("reference.vpp", self.runs(2, script=ROOT / "docs" / "docs.vpp")[1]["inputs"])
 

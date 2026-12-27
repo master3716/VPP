@@ -33,6 +33,11 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def sha_text(path):
+    """Windows and Unix line endings count as the same text."""
+    return sha(path.read_bytes().replace(b"\r\n", b"\n"))
+
+
 def sources(src):
     """The script and every file it includes, as paths relative to the script."""
     from .parser import logical_lines
@@ -66,11 +71,11 @@ def prepare(src, folder, agents, fresh, model):
     files, plan = sources(src), {"script": src.name, "fresh": fresh, "agents": []}
     plan["inputs"] = {}
     for n in files:
-        plan["inputs"][n] = sha((src.parent / n).read_bytes())
+        plan["inputs"][n] = sha_text(src.parent / n)
     lock = compiler.lock_path(src)
     if not fresh:
         app.lock.save() if not lock.exists() else None
-        plan["inputs"][lock.name] = sha(lock.read_bytes())
+        plan["inputs"][lock.name] = sha_text(lock)
     for i in range(agents):
         rel = FOLDERS[i % len(FOLDERS)].format(i + 1)
         d = folder / rel
@@ -158,7 +163,7 @@ def compare(folder, build=False, run=None):
     for a in plan["agents"]:
         d, problem = folder / a["folder"], None
         for n, want in plan["inputs"].items():
-            if not (d / n).exists() or sha((d / n).read_bytes()) != want:
+            if not (d / n).exists() or sha_text(d / n) != want:
                 problem = f"changed {n}, so its result does not count"
         out = d / "out"
         if not problem and not (out / compiler.MAP).exists():

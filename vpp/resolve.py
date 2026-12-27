@@ -210,7 +210,8 @@ class Lock:
         """Only words the script still uses are kept, in a fixed order."""
         kept = {k: self.words[k] for k in sorted(self.used)}
         text = json.dumps({"vpp-lock": 1, "words": kept}, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-        self.path.write_text(text, encoding="utf-8", newline="\n")
+        if not self.path.exists() or self.path.read_text(encoding="utf-8") != text:
+            self.path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def resolve(reqs, lock, model, pending_ok=False):
