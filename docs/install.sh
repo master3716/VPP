@@ -35,10 +35,12 @@ main() {
   tmp=$(mktemp -d)
   trap 'rm -rf "${tmp:?}"' EXIT
   echo "Downloading V++ for $system $chip..."
-  get "$from/$name" "$tmp/$name" || stop "could not download $from/$name"
-  get "$from/SHA256SUMS" "$tmp/SHA256SUMS" || stop "could not download $from/SHA256SUMS"
+  if ! get "$from/$name" "$tmp/$name" || ! get "$from/$name.sha256" "$tmp/sum"; then
+    stop "could not download $from/$name
+If your internet works, this version may still be building. Look at $repo/releases and try again in a few minutes"
+  fi
 
-  want=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/SHA256SUMS")
+  want=$(cat "$tmp/sum")
   if command -v sha256sum >/dev/null 2>&1; then have=$(sha256sum "$tmp/$name"); else have=$(shasum -a 256 "$tmp/$name"); fi
   if [ -z "$want" ] || [ "$want" != "${have%% *}" ]; then stop "the download is damaged. Please try again"; fi
 

@@ -21,9 +21,13 @@
   New-Item -ItemType Directory $tmp | Out-Null
   try {
     Write-Host "Downloading V++ for Windows..."
-    Invoke-WebRequest -UseBasicParsing "$from/$name" -OutFile "$tmp\$name"
-    Invoke-WebRequest -UseBasicParsing "$from/SHA256SUMS" -OutFile "$tmp\SHA256SUMS"
-    $want = Get-Content "$tmp\SHA256SUMS" | Where-Object { ($_ -split "\s+")[1] -eq $name } | ForEach-Object { ($_ -split "\s+")[0] }
+    try {
+      Invoke-WebRequest -UseBasicParsing "$from/$name" -OutFile "$tmp\$name"
+      Invoke-WebRequest -UseBasicParsing "$from/$name.sha256" -OutFile "$tmp\sum"
+    } catch {
+      throw "could not download $from/$name. If your internet works, this version may still be building. Look at $repo/releases and try again in a few minutes"
+    }
+    $want = (Get-Content "$tmp\sum" -Raw).Trim()
     $have = (Get-FileHash "$tmp\$name" -Algorithm SHA256).Hash
     if (-not $want -or $want -ne $have) { throw "the download is damaged. Please try again" }
     Expand-Archive "$tmp\$name" "$tmp\new"
