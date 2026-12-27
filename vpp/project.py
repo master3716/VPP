@@ -206,15 +206,16 @@ def init(folder, kind):
         raise VppError(f"{root / taken[0]} already exists", hint="start in an empty folder, or give a new one: vpp init my-app")
     files["README.md"] = README.replace("{title}", title).replace("{files}", "\n".join(f"- `{n}`: {ABOUT[n]}" for n in files))
     files[".gitignore"] = IGNORE
-    print(f"Vee made {title}:\n")
+    said = [f"Vee made {title}:\n"]
     for n, t in files.items():
         p = root / n
         if p.exists():
-            print(f"  {n:<18} was here already, so it was left alone")
+            said.append(f"  {n:<18} was here already, so it was left alone")
             continue
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(t, encoding="utf-8", newline="\n")
-        print(f"  {n:<18} {ABOUT.get(n, '')}".rstrip())
+        said.append(f"  {n:<18} {ABOUT.get(n, '')}".rstrip())
+    print("\n".join(said))
     print("\nNext:\n")
     if folder and root.resolve() != Path.cwd():
         print(f"  cd {root}" if " " not in str(root) else f'  cd "{root}"')
