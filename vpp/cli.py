@@ -235,7 +235,7 @@ def cmd_keywords(a):
 VEE = r"""
       .--^--.
    .-( \   / )-.     V++ {version}
-  (  | (o o) |  )    Say what you want. Get real Rust and React.
+  (  | (o o) |  )    Say what you want. Get code built for speed.
    '-|  .v.  |-'
       \ '-' /        New here?  vpp new hello.vpp
        '---'         All commands:  vpp --help

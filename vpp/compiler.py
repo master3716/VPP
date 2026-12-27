@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import backend, deploy, helm, resolve, tui, web
 from .app import App
-from .parser import Loc, VppError, parse_file
+from .parser import VppError, parse_file
 
 MAP = ".vpp-map.json"
 

@@ -1,6 +1,6 @@
 """Every fixed word in the language. The checker and the docs both read this table."""
 import difflib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .parser import Name, Quantity, VppError
 

@@ -8,7 +8,7 @@ with web-ui:
     UI.layout(docs)
 
     page("Introduction", "/").group("Start"):
-        hero("Say what you want. Get real Rust and React.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app.").picture("images/vee.svg", "Vee, the purple V++ monkey, waving hello"):
+        hero("Say what you want. Get code built for speed.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app.").picture("images/vee.svg", "Vee, the purple V++ monkey, waving hello"):
             button("Build your first app").to("/start")
             button("See the examples").to("/examples").style("quiet outline")
         code("""
@@ -21,7 +21,7 @@ with web-ui:
                 UI.palette("sunset")
                 page("Sign in", "/"):
                     form(login).style("apple")
-        """).lang(vpp).title("A login app: Rust server, PostgreSQL and React")
+        """).lang(vpp).title("A login app, with its server, database and pages")
         section("Find your way"):
             grid(2):
                 card("Tutorial").to("/tutorial"):
@@ -35,13 +35,16 @@ with web-ui:
         section("What one script can make"):
             grid(2):
                 card("Web apps").to("/backend"):
-                    text("A Rust server and a React frontend, with accounts, PostgreSQL, RabbitMQ and timed jobs.")
+                    text("A compiled server and a web frontend, with accounts, PostgreSQL, RabbitMQ and timed jobs.")
                 card("Websites").to("/web-ui"):
                     text("Plain files for any web host. This website is one.")
                 card("Helm charts").to("/helm"):
                     text("Services, scheduled jobs, databases and queues for Kubernetes.")
                 card("Terminal apps").to("/tui"):
                     text("Tables, forms, charts and live command output.")
+        section("Which language does it generate?"):
+            text("V++ is not tied to one. What comes out should be whatever runs best for the job, whether that is C, C++, Rust or something else.")
+            text("In version 0.1 the compiler makes that choice in advance: Rust for servers and terminal apps, and React for pages. Letting the agent choose for each program is planned.")
         section("Four promises"):
             list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script. [How it works](/same)", "**Code that agents do not agree on does not ship.** There is no way to switch this off. [The gate](/gate)", "**You can see every decision.** `vpp explain` lists what the compiler decided for you. [Find out why](/why)", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
         note("V++ is an early prototype. Read [what does not work yet](/limits) before you use it for something real.").kind(warning)
@@ -195,8 +198,8 @@ with web-ui:
                 line("Newest or largest first", "`-created`, `-price`")
         section("Targets"):
             static-table("Block", "You get", "Words"):
-                line("`with backend:`", "A Rust server", "[Backend](/backend)")
-                line("`with web-ui:`", "A React app or a website", "[Web](/web-ui)")
+                line("`with backend:`", "A compiled server", "[Backend](/backend)")
+                line("`with web-ui:`", "A web app or a website", "[Web](/web-ui)")
                 line("`with helm:`", "A Helm chart", "[Helm](/helm)")
                 line("`with tui:`", "A terminal app", "[Terminal](/tui)")
         section("Plain words"):
@@ -532,7 +535,7 @@ with web-ui:
 
     page("What does not work yet", "/limits").group("How it works"):
         hero("What does not work yet", "This is version 0.1. These are the gaps to know about.").picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
-        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
+        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Choosing the language.** The compiler always generates Rust and React. The agent cannot pick another language yet.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
 
     page("Meet Vee", "/vee").group("More"):
         hero("Meet Vee", "Vee is the V++ mascot. She is a vervet, a small and clever monkey whose name starts with V. Look at her brow and you will find a V there too.").picture("images/vee.svg", "Vee waving, with two plus signs above her hand")

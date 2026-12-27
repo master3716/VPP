@@ -107,7 +107,8 @@ def choose(title, options):
                 raise VppError("nothing was chosen")
             text, at, chosen = step(options, text, at, key)
             if chosen is not None:
-                sys.stdout.write(f"\x1b[{drawn}A\x1b[J{title} {purple}{" ".join(chosen.split())}{off}\n")
+                shown = " ".join(chosen.split())
+                sys.stdout.write(f"\x1b[{drawn}A\x1b[J{title} {purple}{shown}{off}\n")
                 return chosen
     finally:
         keys.close()

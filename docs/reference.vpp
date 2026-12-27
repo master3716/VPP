@@ -2,7 +2,7 @@
 
 with web-ui:
     page("Backend", "/backend").group("Reference"):
-        hero("Backend words", "Words under `with backend:`. They become a Rust server.")
+        hero("Backend words", "Words under `with backend:`. They become a compiled server.")
         static-table("Group", "Words"):
             line("Services", "[postgres](/backend#postgres) [rabbitmq](/backend#rabbitmq) [port](/backend#port) [cors](/backend#cors)")
             line("Accounts and data", "[login](/backend#login) [crud](/backend#crud)")
@@ -113,7 +113,7 @@ with web-ui:
                 code("consume(\"tasks.created\").log()").lang(vpp)
                 code("app.mq.consume(\"tasks.created\", |message| async move {\n    tracing::info!(queue = \"tasks.created\", \"{message}\");\n    Ok(())\n});").lang(rust).title("backend/src/main.rs")
     page("Web", "/web-ui").group("Reference"):
-        hero("Web words", "Words under `with web-ui:`. They become a React app. Elements go inside a page.")
+        hero("Web words", "Words under `with web-ui:`. They become a web app. Elements go inside a page.")
         static-table("Group", "Words"):
             line("Pages and layout", "[page](/web-ui#page) [hero](/web-ui#hero) [section](/web-ui#section) [card](/web-ui#card) [row](/web-ui#row) [column](/web-ui#column) [grid](/web-ui#grid) [tabs](/web-ui#tabs) [tab](/web-ui#tab) [details](/web-ui#details) [show](/web-ui#show)")
             line("Text and pictures", "[heading](/web-ui#heading) [subheading](/web-ui#subheading) [text](/web-ui#text) [list](/web-ui#list) [steps](/web-ui#steps) [code](/web-ui#code) [note](/web-ui#note) [quote](/web-ui#quote) [badge](/web-ui#badge) [image](/web-ui#image) [link](/web-ui#link) [divider](/web-ui#divider) [static-table](/web-ui#static-table) [line](/web-ui#line)")

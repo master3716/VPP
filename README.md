@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="brand/banner.png" alt="V++. Say what you want. Get real Rust and React. With Vee, the purple monkey." width="820">
+<img src="brand/banner.png" alt="V++. Say what you want. Get code built for speed. With Vee, the purple monkey." width="820">
 
 # V++
 
@@ -37,16 +37,16 @@ with web-ui:
         button("Finish everything").calls("/api/finish-all").style("90s arcade")
 ```
 
-You write `Task` once. The database, the Rust server and the React pages all follow it. Words the language doesn't know, like `"northern lights"` or `"90s arcade"`, are worked out by the AI.
+You write `Task` once. The database, the server and the pages all follow it. Words the language doesn't know, like `"northern lights"` or `"90s arcade"`, are worked out by the AI.
 
 ## What it can build
 
 | | You write | You get |
 | --- | --- | --- |
-| **Web apps** | `with backend:` and `with web-ui:` | A Rust server (axum), a React + TypeScript frontend, PostgreSQL, RabbitMQ, accounts, a Dockerfile and a compose file |
+| **Web apps** | `with backend:` and `with web-ui:` | A compiled server, a web frontend, PostgreSQL, RabbitMQ, accounts, a Dockerfile and a compose file |
 | **Websites** | `with web-ui:` | Plain files for any web host |
 | **Kubernetes** | `with helm:` | A Helm chart with services, scheduled jobs, autoscaling, ingress, databases and queues |
-| **Terminal apps** | `with tui:` | One fast Rust program with tables, forms, charts and live command output |
+| **Terminal apps** | `with tui:` | One fast native program with tables, forms, charts and live command output |
 
 <table>
 <tr>
@@ -67,7 +67,7 @@ flowchart LR
     C -- no --> D[Claude Opus 5.6]
     D --> L[(app.vpp.lock)]
     L --> E
-    E --> F[Rust, React, Helm]
+    E --> F[Fast generated code]
     F --> G[Real compilers check it]
 ```
 
@@ -199,6 +199,12 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 [![The V++ docs website](docs/images/docs.png)](docs/index.html)
 
 The docs have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/docs.vpp), and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it, download [docs/index.html](docs/index.html) and open it in a browser.
+
+## Which language does it generate?
+
+V++ is not tied to one. You say what you want, and what comes out should be whatever runs best for the job, whether that is C, C++, Rust or something else. You never have to read it.
+
+In version 0.1 the compiler makes that choice in advance: Rust for servers and terminal apps, and React for pages. Letting the agent choose for each program is planned.
 
 ## Status
 

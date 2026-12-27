@@ -13,10 +13,10 @@ from vpp.library import PALETTES, STYLES  # noqa: E402
 
 EXAMPLES = ["login.vpp", "tasks.vpp", "shop.vpp", "todo-tui.vpp"]
 PAGES = {
-    "backend": ("Backend", "/backend", "Words under `with backend:`. They become a Rust server.", [
+    "backend": ("Backend", "/backend", "Words under `with backend:`. They become a compiled server.", [
         ("Services", ["postgres", "rabbitmq", "port", "cors"]), ("Accounts and data", ["login", "crud"]),
         ("Your own logic", ["route", "every"]), ("Messages", ["publish", "consume"])]),
-    "web-ui": ("Web", "/web-ui", "Words under `with web-ui:`. They become a React app. Elements go inside a page.", [
+    "web-ui": ("Web", "/web-ui", "Words under `with web-ui:`. They become a web app. Elements go inside a page.", [
         ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
         ("Text and pictures", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "image",
                                "link", "divider", "static-table", "line"]),
