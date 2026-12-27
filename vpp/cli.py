@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agree, compiler, keywords, resolve
+from . import __version__, agree, compiler, keywords, resolve, review, run
 from .parser import VppError
 
 STARTER = '''app("My app")
@@ -50,7 +50,7 @@ def cmd_new(a):
     if p.exists():
         raise VppError(f"{p} already exists")
     p.write_text(STARTER, encoding="utf-8", newline="\n")
-    print(f"Wrote {p}. Next: vpp build {p}")
+    print(f"Wrote {p}. Next: vpp run {p}")
 
 
 def cmd_check(a):
@@ -102,14 +102,49 @@ def compiled(a):
 
 def cmd_compile(a):
     app = compiled(a)
-    print(f"{len(app.out.files)} files in {folder_for(a)}\nfingerprint {compiler.digest(app.out)}")
+    print(f"{len(app.out.files)} files in {folder_for(a)}, to read and try. Only 'vpp build' can make them ready to ship.\nfingerprint {compiler.digest(app.out)}")
+
+
+def cmd_run(a):
+    sys.exit(run.run(cmd_build(a), folder_for(a), a.only, a.port))
 
 
 def cmd_build(a):
-    app = compiled(a)
+    app, passed = review.gate(a.file, a.model, a.agent_command, a.agents)
+    compiler.write(app.out, folder_for(a))
+    app.lock.save()
     for what, where in compiler.build(app, folder_for(a)):
         print(f"{what}: {where}")
-    print(f"fingerprint {compiler.digest(app.out)}")
+    review.write_pass(folder_for(a), passed)
+    print(f"fingerprint {passed['fingerprint']}")
+    return app
+
+
+def cmd_gate(a):
+    review.gate(a.file, a.model, a.agent_command, a.agents)
+    print("This program may ship.")
+
+
+def cmd_review(a):
+    app = compiler.load(a.file, a.model)
+    if a.prepare:
+        folders = review.prepare(app, a.prepare)
+        if not folders:
+            print("Nothing to review. All AI-written code is approved.")
+            return
+        print("Start one agent in each folder, and tell it to follow TASK.md:\n")
+        for d in folders:
+            print(f"  {d}")
+        print(f"\nThen run: vpp review {a.file} --check {a.prepare}")
+        return
+    app.lock.save()
+    if a.check:
+        messages = review.check(app, a.check)
+    else:
+        messages = review.review(app, a.model, a.agent_command)
+    if messages:
+        raise review.Refused(messages)
+    print(f"All {len(review.written(app))} piece(s) of AI-written code are approved.")
 
 
 def cmd_verify(a):
@@ -139,6 +174,8 @@ def cmd_explain(a):
         print(f"\nOpen words, kept in {app.lock.path.name}:\n")
         for r, e in words:
             v = "code" if "code" in e["value"] else ", ".join(f"{k} {x}" for k, x in e["value"].items() if k != "colors")
+            seal = e.get("review", {}).get("seal") == review.seal(r, e["value"]) if "code" in e["value"] else None
+            v += "" if seal is None else ", approved by 3 agents" if seal else ", NOT approved yet"
             print(f"  {str(r.loc):<18} {r.kind} {r.word!r} by {e['by']}: {v}")
 
 
@@ -200,7 +237,18 @@ def main(argv=None):
         return c
     cmd("new", cmd_new, "write a small starter script")
     cmd("check", cmd_check, "look for mistakes without building")
-    cmd("build", cmd_build, "compile and build everything", out=True)
+    c = cmd("build", cmd_build, "check that agents agree, then build everything", out=True)
+    u = cmd("run", cmd_run, "build the script, then run it", out=True)
+    u.add_argument("--port", type=int, help="port for the web app (default: 8080, or what the script says)")
+    u.add_argument("--only", choices=["web", "tui"], help="which part to run, when a script makes both")
+    g = cmd("gate", cmd_gate, "only check if the script may ship")
+    v = cmd("review", cmd_review, "have agents review the code the AI wrote")
+    for x in (c, u, g):
+        x.add_argument("-n", "--agents", type=int, default=review.AGENTS, help=f"how many agents compile it (at least {review.AGENTS})")
+    for x in (c, u, g, v):
+        x.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the Claude API)")
+    v.add_argument("--prepare", metavar="FOLDER", help="only make the folders, to start your own reviewers in")
+    v.add_argument("--check", metavar="FOLDER", help="count the votes of reviewers you started")
     cmd("compile", cmd_compile, "write the generated code only", out=True)
     cmd("verify", cmd_verify, "compile many times and compare").add_argument("-n", "--times", type=int, default=20)
     c = cmd("agree", cmd_agree, "have many agents compile the script, and check that they all get the same program")
@@ -224,6 +272,9 @@ def main(argv=None):
             s.reconfigure(encoding="utf-8")
     try:
         a.fn(a)
+    except review.Refused as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
     except VppError as e:
         print(f"error: {e}", file=sys.stderr)
         sys.exit(1)

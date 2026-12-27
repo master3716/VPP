@@ -41,8 +41,8 @@ with web-ui:
                     text("Services, scheduled jobs, databases and queues for Kubernetes.")
                 card("Terminal apps").to("/tui"):
                     text("Tables, forms, charts and live command output.")
-        section("Three promises"):
-            list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script. [How it works](/same)", "**You can see every decision.** `vpp explain` lists what the compiler decided for you. [Find out why](/why)", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
+        section("Four promises"):
+            list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script. [How it works](/same)", "**Code that agents do not agree on does not ship.** There is no way to switch this off. [The gate](/gate)", "**You can see every decision.** `vpp explain` lists what the compiler decided for you. [Find out why](/why)", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
         note("V++ is an early prototype. Read [what does not work yet](/limits) before you use it for something real.").kind(warning)
 
     page("Install and run", "/start").group("Start"):
@@ -58,24 +58,26 @@ with web-ui:
         section("Make an app"):
             code("""
                 vpp new notes.vpp
-                vpp build notes.vpp
+                vpp run notes.vpp
             """).lang(shell)
-            text("The first command writes a small script you can change. The second one builds it. The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
+            text("The first command writes a small script you can change. The second one checks it, builds it and starts it. The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
+            text("Then open `http://localhost:8080`. Press Ctrl+C to stop.")
         section("Run it"):
+            text("`vpp run` works for web apps, websites and terminal apps. A web app needs PostgreSQL, and sometimes RabbitMQ:")
             tabs:
                 tab("With Docker"):
-                    text("This starts the app and a database.")
+                    text("Start Docker, and `vpp run` starts the database and queue for you. Your data is kept when you stop.")
+                    code("vpp run notes.vpp").lang(shell)
+                tab("Your own database"):
+                    text("Give the address of a PostgreSQL database that you already run.")
+                    code("DATABASE_URL=postgres://user:password@localhost/notes vpp run notes.vpp").lang(shell)
+                tab("Everything in Docker"):
+                    text("This also runs the app itself in a container, the way it would run on a server.")
                     code("""
+                        vpp build notes.vpp
                         cd build/notes
                         docker compose up --build
                     """).lang(shell)
-                tab("Without Docker"):
-                    text("Start PostgreSQL yourself, then give the app its address.")
-                    code("""
-                        cd build/notes/backend
-                        DATABASE_URL=postgres://user:password@localhost/notes ./target/release/server
-                    """).lang(shell)
-            text("Then open `http://localhost:8080`.")
         section("Do I need an API key?"):
             text("Only for words the language does not know. The starter script uses built-in names, so it builds without one.")
             static-table("You want to", "Do this"):
@@ -119,7 +121,7 @@ with web-ui:
                         card("New task"):
                             form(Task)
             """).lang(vpp)
-            text("Build it now with `vpp build tasks.vpp` and [run it](/start#run-it). You have a working app.")
+            text("Start it with `vpp run tasks.vpp`. You have a working app.")
         section("4. Give it a look"):
             text("Two rules change the whole app. Add them at the top of `with web-ui:`.")
             code("""
@@ -137,7 +139,7 @@ with web-ui:
                     page("Progress", "/progress").private():
                         stat("Late", "/api/progress", late)
             """).lang(vpp)
-            note("Read code from `.does()` before you rely on it. `vpp explain` shows the choices the AI made.").kind(warning)
+            text("Three agents must approve code from the AI before the app builds. If your sentence can mean two things, the build stops and tells you. [How the gate works](/gate)")
         section("6. Ship it"):
             text("One more block makes a Helm chart for Kubernetes, with the app and its database.")
             code("""
@@ -146,8 +148,9 @@ with web-ui:
                     service(app, "ghcr.io/me/tasks:0.1.0").ingress("tasks.example.com", tls: yes)
                     postgres().storage(20gb)
             """).lang(vpp)
-            text("Build and push the image with the generated `Dockerfile`, then install the chart:")
+            text("Build the app, push the image with the generated `Dockerfile`, then install the chart:")
             code("""
+                vpp build tasks.vpp
                 docker build -t ghcr.io/me/tasks:0.1.0 build/tasks
                 docker push ghcr.io/me/tasks:0.1.0
                 build/tasks/helm/install.sh
@@ -206,9 +209,10 @@ with web-ui:
         section("Daily commands"):
             code("""
                 vpp check app.vpp      # look for mistakes
-                vpp build app.vpp      # build everything
+                vpp run app.vpp        # build it and start it
+                vpp build app.vpp      # make it ready to ship
+                vpp review app.vpp     # have agents review the AI's code
                 vpp explain app.vpp    # what did it decide for me?
-                vpp agree app.vpp      # do all agents get the same program?
             """).lang(shell)
 
     page("Examples", "/examples").group("Guides"):
@@ -312,9 +316,16 @@ with web-ui:
                 line("npm is not installed", "Install [Node.js](https://nodejs.org), then open a new terminal.")
                 line("the generated Rust did not compile", "The message names your script line. If it has `.does()`, delete its entry in the lockfile and build again.")
                 line("already holds other files", "Choose an empty folder with `--out`.")
+        section("When the gate says no"):
+            static-table("Error", "What it means", "What to do"):
+                line("V001", "Code from the AI has not been reviewed", "Run `vpp review`, with an API key or [your own agents](/gate#choose-the-reviewers)")
+                line("V002", "Agents found a mistake in the code", "Build again. The bad code is already thrown away")
+                line("V003", "Your sentence can mean more than one thing", "Reword it. The message shows both readings")
+                line("V004", "Agents got different programs", "This is a bug in V++ or your setup. Please report it")
         section("While it runs"):
             static-table("What you see", "What to do"):
-                line("set DATABASE_URL", "Give the server the address of your PostgreSQL database.")
+                line("Docker is not running", "Start Docker, or set `DATABASE_URL` to your own PostgreSQL database.")
+                line("set DATABASE_URL", "You started the server yourself. Use `vpp run`, or give it the address of your database.")
                 line("Something went wrong", "The server hides details from visitors. Look at its log.")
                 line("A new field does nothing", "Tables that exist are not changed yet. Change the table yourself, or start with an empty database.")
                 line("Sign-in does not last on a plain HTTP address", "Use HTTPS, or set `INSECURE_COOKIES=1` on a private network.")
@@ -322,7 +333,7 @@ with web-ui:
     page("How it stays the same", "/same").group("How it works"):
         hero("How it stays the same", "An AI model can answer the same question in two ways. V++ asks each question once.")
         section("What happens when you compile"):
-            steps("**Read.** A normal parser reads the script. No AI is involved.", "**Resolve.** The AI is asked about each word the language does not know, such as a palette name or a `.does()` line.", "**Lock.** Its answers are checked and saved next to the script, in `app.vpp.lock`.", "**Generate.** The compiler writes the program from the script and the lockfile.", "**Check.** Rust and TypeScript compile it. Mistakes point to the line in your script.")
+            steps("**Read.** A normal parser reads the script. No AI is involved.", "**Resolve.** The AI is asked about each word the language does not know, such as a palette name or a `.does()` line.", "**Lock.** Its answers are checked and saved next to the script, in `app.vpp.lock`.", "**Generate.** The compiler writes the program from the script and the lockfile.", "**Agree.** Agents must approve the AI's code and get the same program, or the build stops. [The gate](/gate)", "**Check.** Rust and TypeScript compile it. Mistakes point to the line in your script.")
         section("Fixed words and open words"):
             static-table("", "Fixed words", "Open words"):
                 line("Examples", "`button`, `crud`, `.limit()`", "`.style(\"90s arcade\")`, `.does(\"...\")`")
@@ -336,12 +347,55 @@ with web-ui:
             text("Several agents compile your script on their own, and their results are compared file by file. [More about testing](/agree)")
             text("Two computers have the same program when `vpp compile` prints the same fingerprint. The fingerprint covers every generated source file.")
 
+    page("The gate", "/gate").group("How it works"):
+        hero("The gate", "Rust does not let unsafe memory through. V++ does not let through code that agents disagree about.")
+        section("What has to pass"):
+            text("`vpp build` and `vpp run` make both of these checks every time. No option skips them.")
+            static-table("Check", "Who does it", "How often"):
+                line("Every piece of code the AI wrote is correct, and its sentence is clear", "3 agents, who must all agree", "Once, until the sentence or the code changes")
+                line("The script gives the same program every time", "4 separate compiles, compared byte for byte", "Every build")
+            text("Scripts without `.does()` or `widget()` have no AI-written code, so only the second check runs. It takes seconds and needs no API key.")
+        section("When it says no"):
+            code("""
+                error[V003]: this sentence can mean more than one thing
+                  --> trial.vpp:15
+                   |
+                15 | every(1 day).does("delete old tasks")
+                   |
+                   = agent 1: "Old" could mean created more than some number of days ago, or past the due date...
+                   = help: reword the line so that it can only mean one thing
+
+                error: not shipped because of 1 error above. Nothing was built.
+            """)
+            text("`delete tasks that are done and were made more than 30 days ago` passes. [All error codes](/problems#when-the-gate-says-no)")
+        section("Choose the reviewers"):
+            tabs:
+                tab("Claude API"):
+                    text("Each reviewer is its own conversation. With a key set, `vpp build` asks for reviews by itself. If they find a mistake, it gets new code and has that reviewed too.")
+                    code("""
+                        export ANTHROPIC_API_KEY=...
+                        vpp build app.vpp
+                    """).lang(shell)
+                tab("Subagents"):
+                    text("Open the V++ folder in a coding agent that can start subagents, such as Claude Code, and say this. No API key is needed.")
+                    code("Follow agents/review.md for app.vpp")
+                tab("By hand"):
+                    code("""
+                        vpp review app.vpp --prepare votes    # makes a folder for each reviewer
+                        vpp review app.vpp --check votes      # counts the votes
+                    """).lang(shell)
+        section("How approval is kept"):
+            text("An approval is a seal in the lockfile. It covers one sentence and one exact piece of code. Change either, and the seal no longer counts.")
+            text("A build that passes gets a file called `vpp-passed.json`. The `Dockerfile` and the Helm install script refuse to work without it, so code from `vpp compile` cannot be shipped by accident.")
+        section("What it cannot promise"):
+            note("Reviewers read the code. They do not run it, and all of them can miss the same bug. The gate also trusts the lockfile, so review changes to it as you would any code.").kind(warning)
+
     page("Agents as the compiler", "/agents").group("How it works"):
         hero("Agents as the compiler", "A coding agent can answer the compiler's questions, so no API key is needed.")
         section("How"):
             steps("The agent runs `vpp ask app.vpp`, which prints the open questions as JSON.", "It writes its answers to a file, as one object that maps each `id` to its answer.", "It runs `vpp answer app.vpp answers.json`. Bad answers are refused with a reason, and nothing is saved until all of them pass.")
         section("Agree on one lockfile"):
-            text("Let one agent answer and commit the lockfile. Every agent after that compiles the same program. [Check that they do](/agree)")
+            text("Let one agent answer. Have three others [approve the code](/gate), then commit the lockfile. Every agent after that compiles the same program.")
 
     page("Test with many agents", "/agree").group("How it works"):
         hero("Test with many agents", "Does everyone get the same program from your script? `vpp agree` finds out.")
@@ -420,8 +474,11 @@ with web-ui:
         static-table("Command", "What it does"):
             line("`vpp new`", "Writes a small starter script.")
             line("`vpp check`", "Looks for mistakes without building.")
-            line("`vpp build`", "Compiles the script and builds everything.")
-            line("`vpp compile`", "Writes the generated code only.")
+            line("`vpp run`", "Builds the script and starts it, with the database and queue it needs.")
+            line("`vpp build`", "Checks that agents agree, then builds everything.")
+            line("`vpp gate`", "Only checks if the script may ship.")
+            line("`vpp review`", "Has agents review the code the AI wrote.")
+            line("`vpp compile`", "Writes the generated code only, to read. It cannot be shipped.")
             line("`vpp verify`", "Compiles many times and compares the results.")
             line("`vpp agree`", "Has many agents compile the script and compares their programs.")
             line("`vpp explain`", "Lists every decision made for you.")
@@ -433,6 +490,6 @@ with web-ui:
 
     page("What does not work yet", "/limits").group("How it works"):
         hero("What does not work yet", "This is version 0.1. These are the gaps to know about.")
-        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Code from `.does()` and `widget()` is compiled and checked for risky calls, but nobody has tested that it does the right thing. Read it before you rely on it.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
+        list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
 
 include("reference.vpp")

@@ -354,6 +354,10 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
 set -eu
 release="${{1:-{self.name}}}"
 namespace="${{2:-default}}"
+if [ ! -f "$(dirname "$0")/../vpp-passed.json" ]; then
+  echo "error: this chart has not passed. Run 'vpp build' first." >&2
+  exit 1
+fi
 if [ "$#" -gt 2 ]; then shift 2; else set --; fi
 exec helm upgrade --install "$release" "$(dirname "$0")" --namespace "$namespace" --create-namespace "$@"''', s)
         n = self.file("templates/NOTES.txt")

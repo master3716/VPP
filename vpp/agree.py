@@ -247,6 +247,18 @@ def report(r, show=print):
     return True
 
 
+def locked(src, agents, model):
+    """The test that every build must pass: separate compiles with one lockfile."""
+    with tempfile.TemporaryDirectory(prefix="vpp-agree-") as t:
+        folder = Path(t) / "run"
+        plan = prepare(src, folder, agents, False, model)
+        with ThreadPoolExecutor(min(agents, 8)) as pool:
+            errors = list(pool.map(lambda x: work(folder, plan, x, None, model), plan["agents"]))
+        r = compare(folder)
+        r["bad"] += [f"{a['folder']}: {e}" for a, e in zip(plan["agents"], errors) if e]
+        return r
+
+
 def main(a):
     if a.check:
         return report(compare(a.check, a.build, a.run))

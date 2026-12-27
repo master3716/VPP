@@ -202,6 +202,7 @@ class Lock:
         if req.kind == "palette":
             value = {**value, "colors": colors.derive(value)}
         value = tidy(value)
+        # A new answer starts without a seal: agents have to review it.
         self.words[req.id] = {"kind": req.kind, "word": req.word, "by": by, "value": value}
         self.used.add(req.id)
         return value
@@ -214,8 +215,9 @@ class Lock:
             self.path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def resolve(reqs, lock, model, pending_ok=False):
-    """Fill in every request. Returns (values, still pending)."""
+def resolve(reqs, lock, model, pending_ok=False, ask=None):
+    """Fill in every request. Returns (values, still pending). ask replaces the Claude API."""
+    ask = ask or ask_claude
     values, pending = {}, []
     for r in reqs:
         if r.id in values:
@@ -232,7 +234,7 @@ def resolve(reqs, lock, model, pending_ok=False):
             else:
                 problems = None
                 for _ in range(RETRIES):
-                    ans = ask_claude(r, model, problems)
+                    ans = ask(r, model, problems)
                     problems = check(r, ans)
                     if not problems:
                         break

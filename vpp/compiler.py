@@ -17,11 +17,11 @@ def lock_path(src):
     return Path(str(src) + ".lock")
 
 
-def load(src, model=resolve.DEFAULT_MODEL, pending_ok=False):
+def load(src, model=resolve.DEFAULT_MODEL, pending_ok=False, ask=None):
     src = Path(src)
     app = App(parse_file(src))
     lock = resolve.Lock(lock_path(src))
-    app.values, app.pending = resolve.resolve(app.requests, lock, model, pending_ok)
+    app.values, app.pending = resolve.resolve(app.requests, lock, model, pending_ok, ask)
     app.lock = lock
     return app
 
@@ -54,6 +54,7 @@ def digest(out):
 
 def write(out, folder):
     folder = Path(folder)
+    (folder / "vpp-passed.json").unlink(missing_ok=True)  # new code has to pass again
     m = folder / MAP
     if m.exists():
         for old in json.loads(m.read_text(encoding="utf-8")):

@@ -11,7 +11,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from vpp import agree, colors, compiler, keywords, library, resolve
+from vpp import agree, colors, compiler, keywords, library, resolve, review
 from vpp.cli import STARTER
 from vpp.parser import VppError
 
@@ -24,6 +24,16 @@ FAKE_AGENT = """import json, random, sys
 q = sys.stdin.read()
 s = json.loads(q[q.index("schema:") + 7:])
 print("Sure!", json.dumps({k: random.choice(v["enum"]) for k, v in s["properties"].items()}))
+"""
+
+FAKE_TEAM = """import json, pathlib, sys
+q = sys.stdin.read()
+if "You are a reviewer" in q:
+    print(json.dumps({"reason": "x", "verdict": "wrong" if "BAD" in q else "pass"}))
+else:
+    seen = pathlib.Path(__file__).with_name("seen")
+    print(json.dumps({"code": "/* GOOD */ Ok(json!(null))" if seen.exists() else "/* BAD */ Ok(json!(null))", "notes": ""}))
+    seen.touch()
 """
 
 
@@ -252,6 +262,86 @@ class Agree(Base):
 
     def test_included_files_come_along(self):
         self.assertIn("reference.vpp", self.runs(2, script=ROOT / "docs" / "docs.vpp")[1]["inputs"])
+
+
+class Gate(Base):
+    TEXT = ("data User: email, password\ndata Task:\n    title: text\n    done: bool\nwith backend:\n    login(User)\n"
+            '    crud(Task).owned()\n    route("/api/open").returns(open: int).does("count my tasks that are not done")\n')
+
+    def setUp(self):
+        super().setUp()
+        self.key = os.environ.pop("ANTHROPIC_API_KEY", None)
+        self.addCleanup(lambda: self.key and os.environ.update(ANTHROPIC_API_KEY=self.key))
+
+    def written(self, code='Ok(json!({ "open": 1 }))'):
+        p = self.script(self.TEXT)
+        app = compiler.load(p, pending_ok=True)
+        for r in app.pending:
+            app.lock.put(r, {"code": code, "notes": ""}, "test")
+        app.lock.save()
+        return p
+
+    def vote(self, p, *verdicts):
+        app = compiler.load(p)
+        (r, v), = review.written(app)
+        return review.judge(app, {review.seal(r, v): [{"reason": "because", "verdict": x} for x in verdicts]})
+
+    def refused(self, p, code):
+        with self.assertRaises(review.Refused) as e:
+            review.gate(p, "m", show=lambda *_: None)
+        self.assertIn(f"error[{code}]", str(e.exception))
+        self.assertIn("app.vpp:8", str(e.exception))
+
+    def test_no_review_no_build(self):
+        self.refused(self.written(), "V001")
+
+    def test_all_three_must_agree(self):
+        p = self.written()
+        self.assertIn("V001", self.vote(p, "pass", "pass")[0])
+        self.assertIn("V003", self.vote(p, "pass", "pass", "unclear")[0])
+        self.refused(p, "V001")
+        self.assertEqual(self.vote(p, "pass", "pass", "pass"), [])
+        app, passed = review.gate(p, "m", show=lambda *_: None)
+        self.assertEqual((passed["agents"], passed["reviewed"]), (4, 1))
+
+    def test_wrong_code_is_thrown_away(self):
+        p = self.written()
+        self.assertIn("V002", self.vote(p, "pass", "wrong", "pass")[0])
+        self.assertEqual(len(compiler.load(p, pending_ok=True).pending), 1)
+
+    def test_changing_the_code_voids_the_seal(self):
+        p = self.written()
+        self.vote(p, "pass", "pass", "pass")
+        lock = compiler.lock_path(p)
+        lock.write_text(lock.read_text(encoding="utf-8").replace('\\"open\\": 1', '\\"open\\": 2'), encoding="utf-8")
+        self.refused(p, "V001")
+
+    def test_bad_code_is_rejected_written_again_and_approved(self):
+        fake = self.script(FAKE_TEAM, "team.py")
+        p, said = self.script(self.TEXT), []
+        app, passed = review.gate(p, "m", f'"{sys.executable}" "{fake}"', show=said.append)
+        self.assertEqual(passed["reviewed"], 1)
+        self.assertIn("GOOD", review.written(app)[0][1]["code"])
+        self.assertTrue(any("found a mistake" in x for x in said))
+        self.assertEqual(review.gate(p, "m", show=said.append)[1], passed)  # approved once, so nobody is asked again
+
+    def test_fewer_agents_are_refused(self):
+        with self.assertRaises(VppError):
+            review.gate(self.written(), "m", agents=2)
+
+    def test_compiling_takes_the_pass_away(self):
+        p, out = self.written(), self.dir / "out"
+        app = compiler.load(p)
+        compiler.write(compiler.generate(app), out)
+        review.write_pass(out, {})
+        compiler.write(app.out, out)
+        self.assertFalse((out / review.PASSED).exists())
+        self.assertIn(f"COPY {review.PASSED}", app.out.files["Dockerfile"].text())
+
+    def test_everything_in_the_repository_may_ship(self):
+        for s in SCRIPTS:
+            with self.subTest(s.name):
+                review.gate(s, "m", show=lambda *_: None)
 
 
 class Claude(Base):
