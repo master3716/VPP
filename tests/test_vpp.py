@@ -1,14 +1,17 @@
 """Run with: python -m unittest discover tests"""
 import json
 import os
+import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from vpp import colors, compiler, keywords, library, resolve
+from vpp import agree, colors, compiler, keywords, library, resolve
 from vpp.cli import STARTER
 from vpp.parser import VppError
 
@@ -16,6 +19,12 @@ ROOT = Path(__file__).parent.parent
 SCRIPTS = sorted((ROOT / "examples").glob("*.vpp")) + [ROOT / "docs" / "docs.vpp"]
 DATA = "data User: email, password\ndata Task:\n    title: text\n    done: bool\n    status: a | b = a\n"
 WEB = 'with web-ui:\n    page("Home", "/"):\n'
+
+FAKE_AGENT = """import json, random, sys
+q = sys.stdin.read()
+s = json.loads(q[q.index("schema:") + 7:])
+print("Sure!", json.dumps({k: random.choice(v["enum"]) for k, v in s["properties"].items()}))
+"""
 
 
 class Base(unittest.TestCase):
@@ -144,6 +153,99 @@ class Words(Base):
         self.assertEqual(resolve.check(w, {"code": ok, "notes": ""}), [])
         self.assertTrue(resolve.check(w, {"code": ok + '\nfetch("x")', "notes": ""}))
         self.assertTrue(resolve.check(w, {"code": 'import x from "lodash";\n' + ok, "notes": ""}))
+
+
+class Docs(Base):
+    def blocks(self):
+        from vpp.app import walk
+        from vpp.parser import parse_file
+        for p in parse_file(ROOT / "docs" / "docs.vpp").targets["web-ui"][1]:
+            if p.head == "page":
+                for s in walk(p.block):
+                    if s.head == "code" and s.mod("lang") and s.mod("lang").args[0].text == "vpp":
+                        yield p.args[1], s.loc, s.args[0]
+
+    def test_tutorial_is_a_working_app(self):
+        parts = [c if c.startswith(("app", "with")) else "with web-ui:\n    " + c.replace("\n", "\n    ")
+                 for page, _, c in self.blocks() if page == "/tutorial"]
+        app = compiler.load(self.script("\n\n".join(parts)), pending_ok=True)
+        self.assertEqual([r.kind for r in app.pending], ["rust"])
+        app.values[app.pending[0].id] = {"code": "Ok(json!({}))", "notes": ""}
+        self.assertIn("helm/templates/app.yaml", compiler.generate(app).files)
+
+    def test_code_in_the_guides_is_valid(self):
+        extra = {n: f"data {n}:\n    title: text\n    notes: long?\n    done: bool\n    due: date?\n    priority: low | high = low\n"
+                    "    status: todo | doing | done = todo\n" for n in ("Task", "Post", "Order")}
+        extra["User"] = "data User: email, password\n"
+        n = 0
+        for page, loc, code in self.blocks():
+            if page in ("/tutorial", "/backend", "/web-ui", "/helm", "/tui", "/shared"):
+                continue
+            with self.subTest(str(loc)):
+                n += 1
+                code = code.replace('include("more.vpp")', "")
+                if code.startswith("table"):
+                    code = 'page("a", "/"):\n    ' + code
+                if not code.startswith(("with", "data", "app")):
+                    target = "web-ui" if code.startswith(("UI", "page")) else "backend"
+                    code = f"with {target}:\n    " + code.replace("\n", "\n    ")
+                    code += '\n    page("a", "/"):\n        text("a")' if "\n    UI" in code else ""
+                text = "".join(d for name, d in extra.items() if f"data {name}" not in code) + code
+                need = ["login(User)"] if "login(" not in text and ("with backend" in text or "Task)" in text) else []
+                need += [f"crud({o})" for o in extra if o != "User" and f"crud({o})" not in text and re.search(rf"(table|board|create,) ?\(?{o}", text)]
+                if need:
+                    text += "\nwith backend:\n    " + "\n    ".join(need)
+                app = compiler.load(self.script(text), pending_ok=True)
+                for r in app.pending:
+                    app.values[r.id] = {"code": "Ok(json!(null))", "notes": ""}
+                if not [r for r in app.pending if r.kind != "rust"]:
+                    compiler.generate(app)
+        self.assertGreater(n, 12)
+
+    def test_reference_is_up_to_date(self):
+        now = (ROOT / "docs" / "reference.vpp").read_bytes()
+        subprocess.run([sys.executable, str(ROOT / "docs" / "make_reference.py")], check=True)
+        self.assertEqual(now.replace(b"\r", b""), (ROOT / "docs" / "reference.vpp").read_bytes())
+
+
+class Agree(Base):
+    def runs(self, agents=3, fresh=False, script=ROOT / "examples" / "tasks.vpp"):
+        return self.dir / "run", agree.prepare(script, self.dir / "run", agents, fresh, "m")
+
+    def done(self, folder, plan, command=None):
+        self.assertEqual([agree.work(folder, plan, a, command, "m") for a in plan["agents"]], [None] * len(plan["agents"]))
+        lines = []
+        return agree.report(agree.compare(folder), lines.append), "\n".join(lines)
+
+    def test_same_lockfile_same_program(self):
+        ok, text = self.done(*self.runs())
+        self.assertTrue(ok)
+        self.assertIn("byte for byte", text)
+
+    def test_catches_cheating_and_mistakes(self):
+        folder, plan = self.runs(4)
+        for a in plan["agents"]:
+            agree.work(folder, plan, a, None, "m")
+        d = [folder / a["folder"] for a in plan["agents"]]
+        (d[0] / "tasks.vpp").write_text("# changed")
+        (d[1] / "out" / "backend" / "src" / "api.rs").write_text("// mine")
+        shutil.rmtree(d[2] / "out")
+        r = agree.compare(folder)
+        self.assertFalse(agree.report(r, lambda *_: None))
+        self.assertEqual([bool(p) for *_, p in r["rows"]], [True, True, True, False])
+
+    def test_fresh_agents_may_differ_and_it_says_where(self):
+        fake = self.script(FAKE_AGENT, "fake agent.py")
+        script = self.script(WEB + '        text("a").style("bubblegum")\n')
+        with self.assertRaises(VppError):
+            agree.prepare(script, self.dir / "no", 2, False, "m")
+        ok, text = self.done(*self.runs(4, True, script), f'"{sys.executable}" "{fake}"')
+        self.assertTrue(ok)
+        self.assertIn("'bubblegum'", text)
+        self.assertIn("values agree, not", text)
+
+    def test_included_files_come_along(self):
+        self.assertIn("reference.vpp", self.runs(2, script=ROOT / "docs" / "docs.vpp")[1]["inputs"])
 
 
 class Claude(Base):

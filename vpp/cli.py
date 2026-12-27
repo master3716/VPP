@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, compiler, keywords, resolve
+from . import __version__, agree, compiler, keywords, resolve
 from .parser import VppError
 
 STARTER = '''app("My app")
@@ -123,6 +123,11 @@ def cmd_verify(a):
     print(f"{a.times} compiles, 1 program\nfingerprint {prints.pop()}")
 
 
+def cmd_agree(a):
+    if not agree.main(a):
+        sys.exit(1)
+
+
 def cmd_explain(a):
     app = compiler.load(a.file, a.model)
     compiler.generate(app)
@@ -198,6 +203,14 @@ def main(argv=None):
     cmd("build", cmd_build, "compile and build everything", out=True)
     cmd("compile", cmd_compile, "write the generated code only", out=True)
     cmd("verify", cmd_verify, "compile many times and compare").add_argument("-n", "--times", type=int, default=20)
+    c = cmd("agree", cmd_agree, "have many agents compile the script, and check that they all get the same program")
+    c.add_argument("-n", "--agents", type=int, default=4, help="how many agents (default: 4)")
+    c.add_argument("--fresh", action="store_true", help="agents answer open words themselves, without the lockfile")
+    c.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the Claude API)")
+    c.add_argument("--build", action="store_true", help="also run the real compilers, and compare the finished web pages")
+    c.add_argument("--run", metavar="COMMAND", help="a test to run in every result's folder")
+    c.add_argument("--prepare", metavar="FOLDER", help="only make the folders, to start your own agents in")
+    c.add_argument("--check", metavar="FOLDER", help="compare the results of agents you started")
     cmd("explain", cmd_explain, "list every decision made for you")
     cmd("trace", cmd_trace, "go from generated code to the script line, or back").add_argument("where")
     cmd("ask", cmd_ask, "print the questions the AI still has to answer, for an agent")

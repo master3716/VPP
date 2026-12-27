@@ -120,7 +120,7 @@ Still to design: following a problem in a running app back to the script.
 
 ## 9. Milestones
 
-**Step 1: test the guarantee. Done.** Four agents compiled five scripts with shared lockfiles. Every generated file was byte-identical, and so was the finished docs page. This ran on one Linux machine, so Windows and Mac still need a test.
+**Step 1: test the guarantee. Done.** Anyone can repeat this on their own script with `vpp agree`. Four agents compiled five scripts with shared lockfiles. Every generated file was byte-identical, and so was the finished docs page. `.github/workflows/same.yml` repeats the test on Linux, Windows and Mac.
 
 **Step 2: a full login app. Done.** `examples/login.vpp` compiles into a working Rust backend and React frontend.
 

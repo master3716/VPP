@@ -1,46 +1,153 @@
-"""Writes reference.vpp from the compiler's own keyword table, so the docs cannot fall behind."""
+"""Writes reference.vpp from the compiler's own keyword table, so the docs cannot fall behind.
+
+"What it becomes" is real compiler output, taken from the scripts in examples/."""
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
-from vpp.keywords import KEYWORDS, MODS, TYPES, UI_RULES  # noqa: E402
+from vpp import compiler  # noqa: E402
+from vpp.app import walk  # noqa: E402
+from vpp.keywords import KEYWORDS, MODS, TYPES, UI_RULES, WANT  # noqa: E402
 from vpp.library import PALETTES, STYLES  # noqa: E402
 
-INTRO = {
-    "backend": ("Backend words", "/backend", "Everything under `with backend:` becomes a Rust server."),
-    "web-ui": ("Web words", "/web-ui", "Everything under `with web-ui:` becomes a React app. Elements go inside a page."),
-    "helm": ("Helm words", "/helm", "Everything under `with helm:` becomes a Helm chart for Kubernetes."),
-    "tui": ("Terminal words", "/tui", "Everything under `with tui:` becomes a terminal app. Elements go inside a screen."),
+EXAMPLES = ["login.vpp", "tasks.vpp", "shop.vpp", "todo-tui.vpp"]
+PAGES = {
+    "backend": ("Backend", "/backend", "Words under `with backend:`. They become a Rust server.", [
+        ("Services", ["postgres", "rabbitmq", "port", "cors"]), ("Accounts and data", ["login", "crud"]),
+        ("Your own logic", ["route", "every"]), ("Messages", ["publish", "consume"])]),
+    "web-ui": ("Web", "/web-ui", "Words under `with web-ui:`. They become a React app. Elements go inside a page.", [
+        ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
+        ("Text and pictures", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "image",
+                               "link", "divider", "static-table", "line"]),
+        ("Actions and data", ["button", "form", "table", "cards", "board", "stat", "chart", "widget"])]),
+    "helm": ("Helm", "/helm", "Words under `with helm:`. They become a Helm chart for Kubernetes.", [
+        ("Chart", ["chart", "service", "cronjob", "postgres", "rabbitmq"])]),
+    "tui": ("Terminal", "/tui", "Words under `with tui:`. They become a terminal app. Elements go inside a screen.", [
+        ("Screens", ["screen", "row", "column", "heading", "text", "table", "stat", "gauge", "chart", "command"])]),
 }
+# Elements that can be shown for real on a page without a backend.
+LIVE = {
+    "card": ['card("New task"):', '    text("A card holds anything.")'],
+    "row": ["row:", '    badge("One")', '    badge("Two")', '    badge("Three")'],
+    "column": ["column:", '    badge("One")', '    badge("Two")'],
+    "grid": ["grid(3):", '    card("One"):', '        text("First")', '    card("Two"):', '        text("Second")', '    card("Three"):', '        text("Third")'],
+    "tabs": ["tabs:", '    tab("Board"):', '        text("The first tab.")', '    tab("Table"):', '        text("The second tab.")'],
+    "details": ['details("More options"):', '    text("Now you see it.")'],
+    "subheading": ['subheading("Done")'],
+    "text": ['text("Bold is **bold**, code is `code`, and this is [a link](/start).")'],
+    "list": ['list("Fast", "Simple")'], "steps": ['steps("Install it", "Run it")'],
+    "code": ['code("vpp build app.vpp").lang(shell)'], "note": ['note("Save your work").kind(warning)'],
+    "quote": ['quote("Simple things should be simple.").by("Alan Kay")'], "badge": ['badge("New")'],
+    "link": ['link("Build your first app").to("/start")'], "divider": ["divider()"],
+    "static-table": ['static-table("Plan", "Price"):', '    line("Basic", "Free")', '    line("Team", "5 a month")'],
+    "button": ['button("Start").to("/start")', 'button("Start").to("/start").style("friendly")', 'button("Start").to("/start").style("brutalist")'],
+}
+ARGS = {"class": "Ingress class. Default nginx.", "tls": "yes to use HTTPS.", "cpu": "For example 250m, or 70% in autoscale.",
+        "memory": "For example 256Mi.", "by": "The field with the choices.", "dark": "A palette for dark mode."}
+LANG = {".rs": "rust", ".tsx": "tsx", ".ts": "tsx", ".sql": "sql", ".yaml": "yaml", ".toml": "text"}
 
 
 def q(s):
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def wants(t):
+    t = t.rstrip("?")
+    return {"data": "the name of your data", "any": "text in quotes, or a name", **WANT}.get(t) or " or ".join(f"`{x}`" for x in t.split("|"))
+
+
+def becomes():
+    """(target, word) -> (script line, path, language, code), from the examples."""
+    found = {}
+    for name in EXAMPLES:
+        src = HERE.parent / "examples" / name
+        app = compiler.load(src)
+        out, lines = compiler.generate(app), src.read_text(encoding="utf-8").splitlines()
+        for target, (_, block) in app.prog.targets.items():
+            for s in walk(block):
+                key = (target, s.head)
+                if key in found or key not in KEYWORDS:
+                    continue
+                best = []
+                for path, f in out.files.items():
+                    if path in ("Dockerfile", "compose.yaml") or Path(path).suffix not in LANG:
+                        continue
+                    run = []
+                    for text, locs, why in f.lines + [("", [], "")]:
+                        if s.loc in locs and why in ("", "written by the AI"):
+                            run.append(text)
+                        else:
+                            if len("".join(run)) > len("".join(best[1] if best else [])):
+                                best = (path, run)
+                            run = []
+                if best:
+                    path, code = best
+                    code = [c for c in code if "@vpp" not in c]
+                    while code and not code[0].strip():
+                        code.pop(0)
+                    cut = min((len(c) - len(c.lstrip()) for c in code if c.strip()), default=0)
+                    more = len(code) - 18
+                    code = [c[cut:] for c in code[:18]]
+                    if more > 0:
+                        code.append(f"… {more} more lines")
+                    line = lines[s.loc.line - 1].strip()
+                    found[key] = (line, path, LANG[Path(path).suffix], "\n".join(code).rstrip(), name)
+    return found
 
 
 out = ["# Written by make_reference.py. Do not edit.", "", "with web-ui:"]
-for target, (title, path, intro) in INTRO.items():
-    ks = [k for (t, _), k in KEYWORDS.items() if t == target]
-    out += [f'    page({q(title)}, {q(path)}).group("Reference"):', f"        hero({q(title)}, {q(intro)})"]
-    for k in ks:
-        out += [f"        section({q(k.name)}):", f"            text({q(k.summary)})", f"            code({q(k.example)})"]
-        if k.mods:
+real = becomes()
+for target, (title, path, intro, groups) in PAGES.items():
+    names = [n for _, g in groups for n in g]
+    assert sorted(names) == sorted(n for t, n in KEYWORDS if t == target), f"{target}: a word is missing from the groups"
+    out += [f'    page({q(title)}, {q(path)}).group("Reference"):', f"        hero({q(title + ' words')}, {q(intro)})"]
+    out.append(f"        static-table({q('Group')}, {q('Words')}):")
+    for g, ns in groups:
+        out.append(f"            line({q(g)}, {q(' '.join(f'[{n}]({path}#{n})' for n in ns))})")
+    for g, ns in groups:
+        for n in ns:
+            k = KEYWORDS[target, n]
+            out += [f"        section({q(n)}):", f"            text({q(k.summary)})"]
+            live = LIVE.get(n) if target == "web-ui" else None
+            out.append(f"            code({q(chr(10).join(live) if live else k.example)}).lang(vpp)")
+            if live:
+                box = ["row:"] + ["    " + x for x in live] if n == "button" else live
+                out += ['            card("Result"):'] + ["                " + x for x in box]
+            rows = []
+            for p in k.sig.split():
+                a, t = p.split(":", 1)
+                rows.append((a.strip("*"), wants(t) + (", one or more" if a[0] == "*" else "") + (" (optional)" if t.endswith("?") else "")))
+            rows += [(f"{x}:", ARGS[x]) for x in k.kwargs.split()]
+            if rows:
+                out.append('            static-table("Value", "What to write"):')
+                out += [f"                line({q(f'`{a}`')}, {q(w[:1].upper() + w[1:])})" for a, w in rows]
             own = [m for m in k.mods if m not in ("style", "align")]
             if own:
                 out.append('            static-table("Add", "What it does"):')
-                out += [f"                line({q('`.' + m + '()`')}, {q(MODS[m].summary)})" for m in own]
-out += ['    page("Shared words", "/shared").group("Reference"):',
+                for m in own:
+                    s = MODS[m]
+                    extra = "".join(f" `{x}:` {ARGS[x]}" for x in s.kwargs.split() if x in ARGS and s.kwargs != "*")
+                    out.append(f"                line({q('`.' + m + '()`')}, {q(s.summary + extra)})")
+            if (target, n) in real and n not in ("line", "tab"):
+                line, where, lang, code, ex = real[target, n]
+                out += ['            details("What it becomes"):', f"                text({q(f'This line from `examples/{ex}`:')})",
+                        f"                code({q(line)}).lang(vpp)", f"                code({q(code)}).lang({lang}).title({q(where)})"]
+out += ['    page("Shared", "/shared").group("Reference"):',
         '        hero("Shared words", "Words that work in more than one place.")',
-        '        section("Rules for the whole app"):', '            static-table("Rule", "What it does"):']
-out += [f"                line({q(f'`UI.{n}()`')}, {q(m.summary)})" for n, m in UI_RULES.items()]
-out += ['        section("Looks for one element"):', '            static-table("Add", "What it does"):']
-out += [f"                line({q(f'`.{n}()`')}, {q(MODS[n].summary)})" for n in ("style", "align")]
-out += ['        section("Field types"):', '            static-table("Type", "What it holds"):']
+        '        section("Top level"):', '            static-table("Word", "What it does"):',
+        '                line("`app(\\"My app\\")`", "Names the app.")', '                line("`data Task:`", "Describes something the app stores.")',
+        '                line("`with backend:`", "Starts a block for one target.")', '                line("`include(\\"more.vpp\\")`", "Adds another file.")',
+        '        section("Field types"):', '            code("data Task:\\n    title: text\\n    status: todo | doing | done = todo\\n    due: date?").lang(vpp)',
+        '            static-table("Type", "What it holds"):']
 out += [f"                line({q(f'`{n}`')}, {q(t)})" for n, t in TYPES.items()]
-out += ['        section("Built-in names"):',
-        '            text("These need no AI and mean the same thing in every script.")',
-        '            static-table("Kind", "Names"):',
-        f"                line(\"Styles\", {q(', '.join(f'`{s}`' for s in STYLES))})",
-        f"                line(\"Palettes\", {q(', '.join(f'`{s}`' for s in PALETTES))})"]
+out += ['                line("`a | b | c`", "One of these choices.")', '                line("`Project`", "A link to a row of other data.")',
+        '        section("Rules for the whole app"):', '            code("UI.palette(\\"ocean\\", dark: \\"midnight\\")\\nUI.style(\\"apple\\")").lang(vpp)',
+        '            static-table("Rule", "What it does"):']
+out += [f"                line({q(f'`UI.{n}()`')}, {q(m.summary)})" for n, m in UI_RULES.items()]
+out += ['        section("Looks for one element"):', '            text("Most web elements take these.")', '            static-table("Add", "What it does"):']
+out += [f"                line({q(f'`.{n}()`')}, {q(MODS[n].summary)})" for n in ("style", "align")]
+out += ['        section("Built-in styles"):', '            text("These need no AI and mean the same thing in every script. Each button below wears its own.")', "            row:"]
+out += [f'                button({q(s)}).to("/shared#built-in-styles").style({q(s)})' for s in STYLES]
+out += ['        section("Built-in palettes"):', f"            text({q(', '.join(f'`{s}`' for s in PALETTES))})"]
 (HERE / "reference.vpp").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")

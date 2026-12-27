@@ -50,11 +50,11 @@ MODS = {
     "private": Mod("", "Only signed-in users can open the page."),
     "group": Mod("title:str", "Puts the page under this title in the menu."),
     "hidden": Mod("", "Leaves the page out of the menu."),
-    "lang": Mod("name:name", "Name of the code's language, shown as a label."),
+    "lang": Mod("name:vpp|shell|rust|tsx|yaml|json|sql|text", "Colors the code. Default text."),
     "title": Mod("text:str", "A title above the element."),
     "kind": Mod("kind:info|success|warning", "What sort of note it is. Default info."),
     "by": Mod("who:str", "Who said it."),
-    "to": Mod("path:str", "Where it leads: a page path or a full address."),
+    "to": Mod("path:str", "Where it leads: a page path, a section such as /about#team, or a full address."),
     "calls": Mod("path:str", "Runs a backend route when clicked."),
     "columns": Mod("*fields:name", "Which fields to show, in order. Default all."),
     "edit": Mod("", "Lets people change rows."),
@@ -106,7 +106,8 @@ _K = [
             'hero("Get it done", "A task list for small teams"):', STYLED, "optional"),
     Keyword("web-ui", "section", "title:str?", "A part of the page with an optional title.", 'section("Open tasks"):',
             STYLED, "required"),
-    Keyword("web-ui", "card", "title:str?", "A box.", 'card("New task"):', STYLED, "required"),
+    Keyword("web-ui", "card", "title:str?", "A box. With .to() the whole box is a link.", 'card("New task"):', ("to",) + STYLED,
+            "required"),
     Keyword("web-ui", "row", "", "Side by side. Wraps on small screens.", "row:", STYLED, "required"),
     Keyword("web-ui", "column", "", "One under the other.", "column:", STYLED, "required"),
     Keyword("web-ui", "grid", "columns:int", "Equal columns. Becomes one column on phones.", "grid(3):", STYLED,
@@ -123,7 +124,7 @@ _K = [
             'text("Add a task and get going.")', STYLED),
     Keyword("web-ui", "list", "*items:str", "A bulleted list.", 'list("Fast", "Simple")', STYLED),
     Keyword("web-ui", "steps", "*items:str", "A numbered list.", 'steps("Install it", "Run it")', STYLED),
-    Keyword("web-ui", "code", "code:str", "A block of code with a copy button.", 'code("vpp build app.vpp").lang(sh)',
+    Keyword("web-ui", "code", "code:str", "A block of code with a copy button.", 'code("vpp build app.vpp").lang(shell)',
             ("lang", "title") + STYLED),
     Keyword("web-ui", "note", "text:str", "A highlighted note.", 'note("Save your work").kind(warning)',
             ("kind",) + STYLED),
@@ -184,9 +185,9 @@ _K = [
 KEYWORDS = {(k.target, k.name): k for k in _K}
 
 UI_RULES = {
-    "palette": Mod("word:str", "Colors for the whole app, by name."),
+    "palette": Mod("word:str", "Colors for the whole app, by name. Add dark: for a second palette and a light/dark switch.", "dark"),
     "style": Mod("word:str", "A look for the whole app, by name."),
-    "layout": Mod("where:top|side", "Where the menu goes. Default top."),
+    "layout": Mod("where:top|side|docs", "Where the menu goes. Default top. docs adds search, a page outline and next links."),
     "direction": Mod("way:ltr|rtl", "Reading direction. Use rtl for Hebrew or Arabic."),
 }
 TYPES = {

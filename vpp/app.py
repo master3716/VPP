@@ -89,6 +89,10 @@ class App:
             for s in prog.ui + [s for s in self.block(t) if s.head == "UI"]:
                 for m in s.mods:
                     rules[m.name] = (m.args[0], m.loc)
+                    if "dark" in m.kwargs:
+                        if not isinstance(m.kwargs["dark"], str):
+                            raise VppError("UI.palette: put the dark palette in quotes", m.loc)
+                        rules["dark"] = (m.kwargs["dark"], m.loc)
             self.ui[t] = rules
         self.ask_words()
 
@@ -289,6 +293,9 @@ class App:
                 self.ui[t][rule] = (self.request(make(word, loc)), loc)
                 if word == "plain":
                     self.out.decide(loc, f"Uses the built-in 'plain' {rule}. Change it with UI.{rule}().")
+            if t == "web-ui" and "dark" in self.ui[t]:
+                word, loc = self.ui[t]["dark"]
+                self.ui[t]["dark"] = (self.request(resolve.palette_request(word, loc)), loc)
         self.styles = {}
         for s in walk(self.block("web-ui")):
             m = s.mod("style")

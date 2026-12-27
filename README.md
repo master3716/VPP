@@ -69,21 +69,39 @@ flowchart LR
     F --> G[Real compilers check it]
 ```
 
-We tested this with separate AI agents working in separate folders:
+### Test it on your own app
+
+`vpp agree` has several agents compile your script, each in its own folder with its own time zone and language. Then it compares every file they made.
+
+```console
+$ vpp agree app.vpp
+4 agents, the same lockfile
+
+  agent-1                    24 files  36fab92d68b22960
+  agent 2 with spaces        24 files  36fab92d68b22960
+  Agent_3_UPPER              24 files  36fab92d68b22960
+  agent-4/deeper/folder      24 files  36fab92d68b22960
+
+PASSED: all 4 agents made the same program, byte for byte.
+```
+
+Add `--fresh` to see how AI agents answer *without* your lockfile. It lists each open word and where they split, which shows you what your script leaves unclear.
+
+| Agents | How |
+| --- | --- |
+| Separate processes, free and fast | `vpp agree app.vpp` |
+| The Claude API | `vpp agree app.vpp --fresh` |
+| Real subagents in a coding agent such as Claude Code | Say "Follow [agents/agree.md](agents/agree.md) for app.vpp" |
+| Any command line agent | `vpp agree app.vpp --fresh --with "my-agent --print"` |
+
+What we saw with real AI subagents on a new app:
 
 | Test | Result |
 | --- | --- |
-| 4 agents compiled 5 scripts with the same lockfiles, in different time zones, locales and orders | **Every generated file was byte-identical** |
-| 3 agents compiled the big example with no lockfile, each answering for itself | Same palette, 8 of 9 style values the same, code worded differently. All three passed the same 29-step behavior test |
+| 4 agents with the same lockfile | **Byte-identical programs** |
+| 4 agents with no lockfile | 3 different programs. They split on 3 of 15 look and color values, and on whether "today" means the database's date or UTC |
 
-So keep the lockfile in git. It is what makes the guarantee hold. These tests ran on one Linux machine.
-
-Check it on your own script:
-
-```console
-$ vpp verify examples/tasks.vpp
-20 compiles, 1 program
-```
+So keep the lockfile in git. It is what makes the guarantee hold.
 
 ## No mystery code
 
@@ -138,7 +156,11 @@ The starter app needs no API key, because it only uses built-in words. To use yo
 | [todo-tui.vpp](examples/todo-tui.vpp) | The terminal app above |
 | [docs.vpp](docs/docs.vpp) | The V++ documentation website, written in V++ |
 
-To read the docs, download [docs/index.html](docs/index.html) and open it in a browser. `vpp keywords` lists the language in your terminal.
+## Docs
+
+[![The V++ docs website](docs/images/docs.png)](docs/index.html)
+
+The docs have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/docs.vpp), and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it, download [docs/index.html](docs/index.html) and open it in a browser.
 
 ## Status
 

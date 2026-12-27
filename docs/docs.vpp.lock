@@ -1,6 +1,32 @@
 {
   "vpp-lock": 1,
   "words": {
+    "palette:2a0e026005de": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 180,
+        "background": "neutral",
+        "background_hue": 255,
+        "colors": {
+          "accent": "#007a6b",
+          "background": "#f9f9f9",
+          "border": "#dbdbdb",
+          "danger": "#c13c36",
+          "muted": "#5d5d5d",
+          "on_primary": "#ffffff",
+          "primary": "#2a6cba",
+          "raised": "#f0f0f0",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#1f1f1f"
+        },
+        "mode": "light",
+        "primary_hue": 255,
+        "vividness": "balanced"
+      },
+      "word": "plain"
+    },
     "palette:e2adc683f1df": {
       "by": "V++ library",
       "kind": "palette",
@@ -26,6 +52,86 @@
         "vividness": "balanced"
       },
       "word": "midnight"
+    },
+    "style:283972f9ccb3": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "compact",
+        "fill": "solid",
+        "font": "system",
+        "radius": 4,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 500
+      },
+      "word": "dense"
+    },
+    "style:4656a7eb44f4": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "roomy",
+        "fill": "outline",
+        "font": "serif",
+        "radius": 4,
+        "shadow": "soft",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "paper"
+    },
+    "style:6c9bed791885": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 3,
+        "case": "upper",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "mono",
+        "radius": 0,
+        "shadow": "hard",
+        "tracking": "normal",
+        "weight": 800
+      },
+      "word": "brutalist"
+    },
+    "style:8a31f47a2c1d": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "lower",
+        "density": "compact",
+        "fill": "outline",
+        "font": "mono",
+        "radius": 0,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 500
+      },
+      "word": "terminal"
+    },
+    "style:bac7e77f2185": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "system",
+        "radius": 8,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "plain"
     },
     "style:bf821d5fbde7": {
       "by": "claude-opus-5-6",
@@ -58,6 +164,38 @@
         "weight": 600
       },
       "word": "apple"
+    },
+    "style:f0154a935a8c": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "geometric",
+        "radius": 999,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "pill"
+    },
+    "style:f72dddc8ccee": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "roomy",
+        "fill": "solid",
+        "font": "rounded",
+        "radius": 16,
+        "shadow": "lifted",
+        "tracking": "normal",
+        "weight": 700
+      },
+      "word": "friendly"
     }
   }
 }

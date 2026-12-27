@@ -1,5 +1,5 @@
 // Fixed components that ship with the V++ compiler.
-import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
 // ---- types ----
@@ -29,6 +29,7 @@ export interface PageInfo {
   guest?: boolean;
   view: () => ReactNode;
 }
+export interface Entry { path: string; id: string; title: string; text: string }
 type Look = { look?: string; line?: string };
 
 // ---- talking to the server ----
@@ -76,14 +77,20 @@ function useApi<T>(path: string | null, watch: string, live = false) {
 
 // ---- pages ----
 interface Site {
-  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; side: boolean;
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: boolean;
 }
 type User = { id: number; email: string } | null | undefined;
 const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void } | null>(null);
 const useApp = () => useContext(Ctx)!;
 // Static sites keep the page in the part after #, as plain words, so any host can serve them.
-const toHash = (path: string) => "#" + path.slice(1).replaceAll("/", "--");
-const fromHash = (hash: string) => "/" + hash.replace(/^#\/?/, "").replaceAll("--", "/");
+const toHash = (to: string) => {
+  const [path, part] = to.split("#");
+  return "#" + path.slice(1).replaceAll("/", "--") + (part ? "---" + part : "");
+};
+const fromHash = (hash: string) => {
+  const [path, part] = hash.replace(/^#\/?/, "").split(/---(.*)/s);
+  return "/" + path.replaceAll("--", "/") + (part ? "#" + part : "");
+};
 const isOutside = (to: string) => /^[a-z]+:/i.test(to);
 
 function A({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
@@ -96,12 +103,13 @@ function A({ to, children, className, current }: { to: string; children: ReactNo
 }
 
 export function Site(site: Site) {
-  const read = useCallback(() => (site.hash ? fromHash(window.location.hash) : window.location.pathname), [site.hash]);
-  const [path, setPath] = useState(read);
+  const read = useCallback(() => (site.hash ? fromHash(window.location.hash) : window.location.pathname + window.location.hash), [site.hash]);
+  const [place, setPlace] = useState(read);
+  const [path, part] = place.split("#");
   const [user, setUser] = useState<User>(site.auth ? undefined : null);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
-    const f = () => { setPath(read()); setMenu(false); };
+    const f = () => { setPlace(read()); setMenu(false); };
     window.addEventListener("popstate", f);
     window.addEventListener("hashchange", f);
     if (site.auth) api<User>("/api/auth/me").then(setUser, () => setUser(null));
@@ -110,8 +118,11 @@ export function Site(site: Site) {
   const go = (to: string) => {
     if (site.hash) window.location.hash = toHash(to);
     else window.history.pushState(null, "", to);
-    setPath(to); setMenu(false); window.scrollTo(0, 0);
+    setPlace(to); setMenu(false);
+    const target = to.split("#")[1];
+    if (target) document.getElementById(target)?.scrollIntoView(); else window.scrollTo(0, 0);
   };
+  useEffect(() => { if (part) document.getElementById(part)?.scrollIntoView(); }, [path, part, user]);
   const page = site.pages.find((p) => p.path === path);
   useEffect(() => { document.title = page && page.path !== "/" ? `${page.title} · ${site.name}` : site.name; }, [page, site.name]);
   const shown = site.pages.filter((p) => !p.hidden && (!p.isPrivate || user) && !(p.guest && user));
@@ -122,12 +133,16 @@ export function Site(site: Site) {
   else if (page.isPrivate && user === undefined) body = <Empty>Loading…</Empty>;
   else if (page.isPrivate && !user) body = <div className="narrow"><p className="muted">Sign in to see this page.</p><AuthForm mode="login" /></div>;
   else body = <View key={path} />;
+  const docs = site.layout === "docs";
+  const at = shown.findIndex((p) => p.path === path);
+  const outline = docs ? (site.index ?? []).filter((e) => e.path === path && e.id) : [];
   return (
     <Ctx.Provider value={{ site, path, go, user, setUser }}>
-      <div className={site.side ? "site side" : "site"}>
+      <div className={site.layout === "top" ? "site" : `site side ${site.layout}`}>
         <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
         <header className="menu">
           <A to={site.pages[0].path} className="brand">{site.name}</A>
+          {(docs || site.themes) && <div className="menu-tools">{docs && <Search index={site.index ?? []} />}{site.themes && <ThemeSwitch />}</div>}
           {(shown.length > 1 || site.auth) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
           <nav className={menu ? "open" : ""} aria-label="Pages">
             {shown.length > 1 && groups.map((g) => (
@@ -139,20 +154,124 @@ export function Site(site: Site) {
             {user && <SignOut quiet />}
           </nav>
         </header>
-        <main id="main" tabIndex={-1}>{body}</main>
+        <main id="main" tabIndex={-1}>
+          {docs && page?.group && <p className="crumb">{page.group}</p>}
+          {docs && outline.length > 1 && <details className="outline-small"><summary>On this page</summary><Outline entries={outline} /></details>}
+          {body}
+          {docs && at >= 0 && <nav className="turn" aria-label="Next and previous page">
+            {at > 0 && <A to={shown[at - 1].path} className="card"><span className="muted">Previous</span>{shown[at - 1].title}</A>}
+            {at < shown.length - 1 && <A to={shown[at + 1].path} className="card next"><span className="muted">Next</span>{shown[at + 1].title}</A>}
+          </nav>}
+        </main>
+        {docs && <aside className="outline">{outline.length > 1 && <><p className="group-title">On this page</p><Outline entries={outline} spy key={path} /></>}</aside>}
       </div>
     </Ctx.Provider>
   );
 }
 
+// ---- docs layout ----
+function Outline({ entries, spy }: { entries: Entry[]; spy?: boolean }) {
+  const [now, set] = useState(entries[0]?.id);
+  const ids = entries.map((e) => e.id).join(" ");
+  useEffect(() => {
+    if (!spy) return;
+    const f = () => {
+      const all = ids.split(" ");
+      const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      set(end && window.scrollY > 0 ? all[all.length - 1] : all.filter((i) => (document.getElementById(i)?.getBoundingClientRect().top ?? 1e9) < 140).pop() ?? all[0]);
+    };
+    f();
+    window.addEventListener("scroll", f, { passive: true });
+    return () => window.removeEventListener("scroll", f);
+  }, [ids, spy]);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const side = list.current?.closest(".outline"), item = list.current?.querySelector<HTMLElement>("[aria-current]");
+    if (side && item) side.scrollTop = item.offsetTop - side.clientHeight / 2;
+  }, [now]);
+  return <ul ref={list}>{entries.map((e) => <li key={e.id}><A to={`${e.path}#${e.id}`} current={spy && e.id === now}>{e.title}</A></li>)}</ul>;
+}
+
+function find(index: Entry[], text: string) {
+  const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return index.filter((e) => !e.id).slice(0, 8);
+  const score = (e: Entry) => {
+    const title = e.title.toLowerCase(), all = `${title} ${e.text.toLowerCase()}`;
+    if (!terms.every((t) => all.includes(t))) return 0;
+    return terms.reduce((n, t) => n + (title === t ? 100 : title.startsWith(t) ? 40 : title.includes(t) ? 20 : 1), 0);
+  };
+  return index.map((e) => ({ e, n: score(e) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 12).map((x) => x.e);
+}
+
+function Search({ index }: { index: Entry[] }) {
+  const { go, site } = useApp();
+  const box = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState("");
+  const [at, setAt] = useState(0);
+  const id = useId();
+  const open = () => { setText(""); setAt(0); box.current?.showModal(); };
+  useEffect(() => {
+    const f = (e: globalThis.KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.matches("input, textarea, select");
+      if ((e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing)) { e.preventDefault(); if (!box.current?.open) open(); }
+    };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, []);
+  const hits = useMemo(() => find(index, text), [index, text]);
+  const pick = (e?: Entry) => { if (!e) return; box.current?.close(); go(e.path + (e.id ? `#${e.id}` : "")); };
+  const near = (e: Entry) => {
+    const term = text.toLowerCase().split(/\s+/).find((t) => t && e.text.toLowerCase().includes(t));
+    const from = term ? Math.max(0, e.text.toLowerCase().indexOf(term) - 30) : 0;
+    return (from ? "…" : "") + e.text.slice(from, from + 110);
+  };
+  return <>
+    <button className="search-open" onClick={open} aria-keyshortcuts="/ Control+K"><span>Search</span><kbd>/</kbd></button>
+    <dialog ref={box} className="search" aria-label="Search" onClick={(e) => { if (e.target === box.current) box.current.close(); }}>
+      <div className="search-top"><input autoFocus className="input" type="text" placeholder="Search the docs" aria-label="Search the docs" role="combobox" aria-expanded aria-controls={id}
+        aria-activedescendant={hits[at] ? `${id}${at}` : undefined} value={text} onChange={(e) => { setText(e.target.value); setAt(0); }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); setAt(Math.min(at + 1, hits.length - 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setAt(Math.max(at - 1, 0)); }
+          if (e.key === "Enter") { e.preventDefault(); pick(hits[at]); }
+        }} /><button className="btn quiet" onClick={() => box.current?.close()}>Close</button></div>
+      <ul id={id} role="listbox" aria-label="Results">{hits.map((e, i) => {
+        const page = site.pages.find((p) => p.path === e.path);
+        return <li key={e.path + e.id} id={`${id}${i}`} role="option" aria-selected={i === at} ref={i === at ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+          onClick={() => pick(e)} onMouseMove={() => setAt(i)}><strong>{e.title}</strong><span className="muted">{[page?.group, e.id && page?.title].filter(Boolean).join(" › ")}</span><span className="near">{near(e)}</span></li>;
+      })}</ul>
+      {!hits.length && <p className="empty" role="status">Nothing found for “{text}”.</p>}
+    </dialog>
+  </>;
+}
+
+function ThemeSwitch() {
+  const root = document.documentElement;
+  const isDark = () => (root.dataset.theme ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+  const [dark, set] = useState(() => {
+    try { const t = window.localStorage.getItem("theme"); if (t && !root.dataset.theme) root.dataset.theme = t; } catch { /* storage can be off */ }
+    return isDark();
+  });
+  const flip = () => {
+    root.dataset.theme = isDark() ? "light" : "dark";
+    set(isDark());
+    try { window.localStorage.setItem("theme", root.dataset.theme); } catch { /* storage can be off */ }
+  };
+  return <button className="search-open" onClick={flip} aria-label={dark ? "Use light colors" : "Use dark colors"}>{dark ? "Light" : "Dark"}</button>;
+}
+
 // ---- layout ----
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 type Box = Look & { children?: ReactNode };
-export const Section = ({ title, look, line, children }: Box & { title?: string }) => (
-  <section className={cx("stack section", look)} data-vpp={line}>{title && <h2>{title}</h2>}{children}</section>
+function Anchor({ id }: { id?: string }) {
+  const { path } = useApp();
+  return id ? <A to={`${path}#${id}`} className="anchor"><span aria-hidden>#</span><span className="hide">Link to this section</span></A> : null;
+}
+export const Section = ({ title, id, look, line, children }: Box & { title?: string; id?: string }) => (
+  <section className={cx("stack section", look)} id={id} data-vpp={line}>{title && <h2>{title}<Anchor id={id} /></h2>}{children}</section>
 );
-export const Card = ({ title, look, line, children }: Box & { title?: string }) => (
-  <div className={cx("stack card", look)} data-vpp={line}>{title && <h3>{title}</h3>}{children}</div>
+export const Card = ({ title, to, look, line, children }: Box & { title?: string; to?: string }) => (
+  <div className={cx("stack card", to && "card-link", look)} data-vpp={line}>{title && <h3>{to ? <A to={to}>{title}</A> : title}</h3>}{children}</div>
 );
 export const RowBox = ({ look, line, children }: Box) => <div className={cx("row", look)} data-vpp={line}>{children}</div>;
 export const Column = ({ look, line, children }: Box) => <div className={cx("stack", look)} data-vpp={line}>{children}</div>;
@@ -195,20 +314,52 @@ function Rich({ text }: { text: string }) {
     return m ? <A key={i} to={m[2]}>{m[1]}</A> : p;
   })}</>;
 }
-export const Heading = ({ text, small, look, line }: Look & { text: string; small?: boolean }) =>
-  small ? <h3 className={look} data-vpp={line}>{text}</h3> : <h2 className={look} data-vpp={line}>{text}</h2>;
+export const Heading = ({ text, small, id, look, line }: Look & { text: string; small?: boolean; id?: string }) =>
+  small ? <h3 className={look} data-vpp={line}>{text}</h3> : <h2 className={look} id={id} data-vpp={line}>{text}<Anchor id={id} /></h2>;
 export const Text = ({ text, look, line }: Look & { text: string }) => <p className={look} data-vpp={line}><Rich text={text} /></p>;
 export const List = ({ items, steps, look, line }: Look & { items: string[]; steps?: boolean }) => {
   const li = items.map((t, i) => <li key={i}><Rich text={t} /></li>);
   return steps ? <ol className={look} data-vpp={line}>{li}</ol> : <ul className={look} data-vpp={line}>{li}</ul>;
 };
-export function Code({ code, title, look, line }: Look & { code: string; title?: string }) {
+// Highlighting: the first pattern that matches wins. c comment, s text, k keyword, f name, n number.
+const word = (s: string) => new RegExp(`\\b(?:${s.replaceAll(" ", "|")})\\b`, "y");
+const TEXT = /"(?:\\.|[^"\\\n])*"/y, NUMBER = /\b\d[\d_.]*\b/y;
+const LANGS: Record<string, [string, RegExp][]> = {
+  vpp: [["c", /#.*/y], ["s", /"""[^]*?"""/y], ["s", TEXT], ["k", word("with data app include UI backend web-ui helm tui")], ["f", /[\w-]+(?=\()/y], ["f", /\.[\w-]+/y], ["n", /\b\d+(?:\.\d+)?(?:[a-z]+|%)?/y]],
+  shell: [["c", /#.*/y], ["s", TEXT], ["k", /(?<=^|\n)\s*(?:\$ )?[\w./-]+/y], ["n", /(?<=\s)--?[\w-]+/y]],
+  rust: [["c", /\/\/.*/y], ["s", TEXT], ["k", word("use pub fn let mut async await move match if else for in loop while return struct enum impl trait mod static const Ok Err Some None Self self true false")], ["f", /\b[a-z_]\w*!?(?=\()/y], ["n", NUMBER]],
+  tsx: [["c", /\/\/.*|\/\*[^]*?\*\//y], ["s", TEXT], ["k", word("import export default from const let function return if else type interface new null true false")], ["f", /<\/?[A-Z]\w*/y], ["f", /\b\w+(?=\()/y], ["n", NUMBER]],
+  yaml: [["c", /#.*/y], ["s", TEXT], ["n", /\{\{[^]*?\}\}/y], ["k", /(?<=^|\n|- |\s)[\w./-]+(?=:(?:\s|$))/y]],
+  json: [["k", /"(?:\\.|[^"\\])*"(?=\s*:)/y], ["s", TEXT], ["n", /\b(?:true|false|null)\b|-?\b\d[\d.]*/y]],
+  sql: [["c", /--.*/y], ["s", /'[^']*'/y], ["k", word("CREATE TABLE INDEX IF NOT EXISTS SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE PRIMARY KEY REFERENCES DEFAULT NULL CHECK IN ON AND OR UNIQUE CASCADE GENERATED ALWAYS AS IDENTITY")], ["n", NUMBER]],
+};
+function paint(code: string, lang?: string): ReactNode {
+  const rules = lang ? LANGS[lang] : undefined;
+  if (!rules) return code;
+  const out: ReactNode[] = [];
+  let plain = "";
+  for (let i = 0; i < code.length;) {
+    let hit: [string, string] | undefined;
+    for (const [kind, re] of rules) {
+      re.lastIndex = i;
+      const m = re.exec(code);
+      if (m && m[0]) { hit = [kind, m[0]]; break; }
+    }
+    // A plain word is taken whole, so a rule cannot match in the middle of it.
+    const text = hit?.[1] ?? /[A-Za-z_]\w*|[^]/y.exec(code.slice(i))![0];
+    if (hit) { out.push(plain, <span key={i} className={`t-${hit[0]}`}>{text}</span>); plain = ""; } else plain += text;
+    i += text.length;
+  }
+  out.push(plain);
+  return out;
+}
+export function Code({ code, title, lang, look, line }: Look & { code: string; title?: string; lang?: string }) {
   const [done, set] = useState(false);
   const copy = () => navigator.clipboard?.writeText(code).then(() => { set(true); window.setTimeout(() => set(false), 1500); }, () => {});
   return (
     <figure className={cx("code", look)} data-vpp={line}>
-      <figcaption><span>{title}</span><button onClick={copy}>{done ? "Copied" : "Copy"}</button></figcaption>
-      <pre tabIndex={0}><code>{code}</code></pre>
+      <figcaption><span>{title || (lang && lang !== "text" ? { vpp: "V++", shell: "Shell", rust: "Rust", tsx: "TypeScript", yaml: "YAML", json: "JSON", sql: "SQL" }[lang] : "")}</span><button onClick={copy}>{done ? "Copied" : "Copy"}</button></figcaption>
+      <pre tabIndex={0}><code>{useMemo(() => paint(code, lang), [code, lang])}</code></pre>
     </figure>
   );
 }

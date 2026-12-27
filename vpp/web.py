@@ -55,12 +55,23 @@ class Web:
             if s.mod("private") and not app.login:
                 raise VppError(".private() needs login in the backend", s.loc)
             self.paths[p] = s
+        self.docs = "layout" in self.ui and self.ui["layout"][0].text == "docs"
         self.slugs = {w: f"s-{i}-{A.slug(w)}" for i, w in enumerate(sorted(app.styles))}
         self.check_fields()
 
     def check_fields(self):
         """Links, routes and columns must exist before any code is written."""
         self.forms = {}
+        self.outline, self.ids = {}, {}
+        for page in self.pages:
+            found, taken = [], {}
+            for s in A.walk(page.block):
+                if (s.head == "section" and s.args) or s.head == "heading":
+                    base = A.slug(s.args[0])
+                    taken[base] = taken.get(base, 0) + 1
+                    self.ids[id(s)] = base if taken[base] == 1 else f"{base}-{taken[base]}"
+                    found.append({"id": self.ids[id(s)], "title": s.args[0], "stmt": s})
+            self.outline[page.args[1]] = found
         for page in self.pages:
             for s in A.walk(page.block):
                 if s.head == "form" and isinstance(s.args[0], Name) and s.args[0].text in ("login", "register"):
@@ -70,8 +81,12 @@ class Web:
                 if s.mod("to"):
                     targets.append(s.mod("to").args[0])
                 for t in targets:
-                    if t.startswith("/") and t not in self.paths:
-                        raise VppError(f"there is no page at {t}", s.loc, A.keywords.suggest(t, self.paths))
+                    path, _, part = t.partition("#")
+                    if t.startswith("/") and path not in self.paths:
+                        raise VppError(f"there is no page at {path}", s.loc, A.keywords.suggest(path, self.paths))
+                    if t.startswith("/") and part and part not in [x["id"] for x in self.outline[path]]:
+                        raise VppError(f"the page {path} has no section {part!r}", s.loc,
+                                       A.keywords.suggest(part, [x["id"] for x in self.outline[path]]))
                     if not re.match(r"/|https?://|mailto:", t):
                         raise VppError(f"{t!r} is not an address", s.loc, "use /path or https://…")
 
@@ -96,6 +111,8 @@ class Web:
             f'  <script type="module" src="/src/main.tsx"></script>\n</body>\n</html>', start)
         self.theme()
         self.models()
+        if self.docs:
+            self.search()
         for i, s in enumerate(self.pages):
             self.page(i, s)
         for i, (s, rid) in enumerate(app.widgets, 1):
@@ -115,11 +132,19 @@ class Web:
             fonts.setdefault(app.values[rid]["font"], locs[0])
         for name in sorted(fonts):
             f.w(f'@import "{library.FONTS[name][1]}";', fonts[name], "fonts are bundled, so text looks the same everywhere")
-        p = app.values[pid]
-        f.w(f"\n/* @vpp {ploc} palette */\n:root {{\n  --mode: {p['mode']};", ploc)
-        for k, v in p["colors"].items():
-            f.w(f"  --{k.replace('_', '-')}: {v};", ploc)
-        f.w("  --field: color-mix(in srgb, var(--muted) 75%, var(--surface));\n}", ploc)
+        def paint(rule, value, extra=""):
+            f.w(f"{rule} {{\n  --mode: {value['mode']};", ploc)
+            for k, v in value["colors"].items():
+                f.w(f"  --{k.replace('_', '-')}: {v};", ploc)
+            f.w(extra + "}", ploc)
+        f.w(f"\n/* @vpp {ploc} palette */", ploc)
+        paint(":root", app.values[pid], "  --field: color-mix(in srgb, var(--muted) 75%, var(--surface));\n")
+        if "dark" in self.ui:
+            night = app.values[self.ui["dark"][0]]
+            f.w("@media (prefers-color-scheme: dark) {", ploc)
+            paint(':root:not([data-theme="light"])', night)
+            f.w("}", ploc)
+            paint(':root[data-theme="dark"]', night)
         f.w(f"\n/* @vpp {sloc} style */\n:root {{", sloc)
         for ln in shape(app.values[sid]):
             f.w("  " + ln, sloc)
@@ -255,7 +280,10 @@ class Web:
         if h == "page":
             raise VppError("a page cannot be inside another page", s.loc)
         if h in ("section", "card", "details"):
-            box({"section": "Section", "card": "Card", "details": "Details"}[h], t)
+            extra = f' id="{self.ids[id(s)]}"' if id(s) in self.ids else ""
+            if h == "card" and s.mod("to"):
+                extra += f" to={{{js(s.mod('to').args[0])}}}"
+            box({"section": "Section", "card": "Card", "details": "Details"}[h], (t + extra).strip())
         elif h in ("row", "column"):
             box({"row": "RowBox", "column": "Column"}[h])
         elif h == "grid":
@@ -283,14 +311,14 @@ class Web:
         elif h in ("tab", "line"):
             raise VppError(f"{h} only works inside {'tabs' if h == 'tab' else 'static-table'}", s.loc)
         elif h in ("heading", "subheading"):
-            one("Heading", x + (" small" if h == "subheading" else ""))
+            one("Heading", x + (" small" if h == "subheading" else f' id="{self.ids[id(s)]}"'))
         elif h in ("text", "badge"):
             one(h.title(), x)
         elif h in ("list", "steps"):
             one("List", f"items={{{js(s.args)}}}" + (" steps" if h == "steps" else ""))
         elif h == "code":
-            title = s.mod("title").args[0] if s.mod("title") else (s.mod("lang").args[0].text if s.mod("lang") else "")
-            one("Code", f"code={{{js(s.args[0])}}} title={{{js(title)}}}")
+            title = s.mod("title").args[0] if s.mod("title") else ""
+            one("Code", f"code={{{js(s.args[0])}}} title={{{js(title)}}}" + (f' lang="{s.mod("lang").args[0].text}"' if s.mod("lang") else ""))
         elif h == "note":
             one("Note", f'{x} kind="{s.mod("kind").args[0].text if s.mod("kind") else "info"}"')
         elif h == "quote":
@@ -420,6 +448,28 @@ class Web:
             raise VppError(f"form does not know {w.text!r}", s.loc, A.keywords.suggest(w.text, list(app.models) + ["login", "register"]))
         one("DataForm", self.model(w.text, s, "create")[1])
 
+    def search(self):
+        """What the search box looks through: one entry for each page and each section."""
+        f, loc = self.out.file("web/src/search.ts"), self.ui["layout"][1]
+        f.w('import type { Entry } from "./lib";\n\nexport const index: Entry[] = [', loc)
+        for page in self.pages:
+            if page.mod("hidden") or page.mod("private"):
+                continue
+            path = page.args[1]
+
+            def words(stmts):
+                out = []
+                for s in stmts:
+                    if id(s) in self.ids:
+                        continue  # has its own entry
+                    out += [a for a in s.args if isinstance(a, str)] + words(s.block)
+                return out
+            clean = lambda ws: re.sub(r"\s+", " ", re.sub(r"\*\*|`|\[([^\]]+)\]\([^)]*\)", lambda m: m[1] or "", " ".join(ws)))
+            f.w(f"  {{ path: {js(path)}, id: \"\", title: {js(page.args[0])}, text: {js(clean(words(page.block)))} }},", page.loc)
+            for x in self.outline[path]:
+                f.w(f"  {{ path: {js(path)}, id: {js(x['id'])}, title: {js(x['title'])}, text: {js(clean(words(x['stmt'].block)))} }},", x["stmt"].loc)
+        f.w("];", loc)
+
     def open_to_all(self, block):
         """Elements outside show blocks. A page whose own form signs people in leaves the menu once they are in."""
         for s in block:
@@ -433,6 +483,8 @@ class Web:
         f.w('import { createRoot } from "react-dom/client";\n\nimport { Site } from "./lib";', start)
         for i, s in enumerate(self.pages):
             f.w(f'import Page{i} from "./pages/Page{i}";', s.loc)
+        if self.docs:
+            f.w('import { index } from "./search";', self.ui["layout"][1])
         f.w('import "./theme.css";\nimport "./base.css";\n\nconst pages = [', start)
         for i, s in enumerate(self.pages):
             g = s.mod("group")
@@ -441,8 +493,9 @@ class Web:
                 + ("guest: true, " if any(c.head == "form" and str(c.args[0]) in ("login", "register") for c in self.open_to_all(s.block)) else "") + f"view: Page{i} }},", s.loc)
         side = self.ui.get("layout")
         f.w("];\n\ncreateRoot(document.getElementById(\"root\")!).render(", start)
-        f.w(f"  <Site name={{{js(app.prog.name)}}} pages={{pages}} hash={{{js(not self.has_backend)}}} auth={{{js(bool(app.login))}}} side={{{js(bool(side and side[0].text == 'side'))}}} />,",
-            side[1] if side else start)
+        props = [f"name={{{js(app.prog.name)}}}", "pages={pages}", f"hash={{{js(not self.has_backend)}}}", f"auth={{{js(bool(app.login))}}}",
+                 f'layout="{side[0].text if side else "top"}"'] + ["index={index}"] * self.docs + ["themes"] * ("dark" in self.ui)
+        f.w(f"  <Site {' '.join(props)} />,", side[1] if side else start)
         f.w(");", start)
         if not self.has_backend:
             app.out.decide(start, "There is no backend, so the site is plain files that any web host can serve.")

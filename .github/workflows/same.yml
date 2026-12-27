@@ -1,0 +1,43 @@
+# Checks V++'s main promise: the same script gives the same program on any computer.
+name: Same program everywhere
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run the tests
+        run: python -m unittest discover tests
+      - name: Many agents on this computer
+        run: for f in examples/*.vpp docs/docs.vpp; do python -m vpp agree "$f" || exit 1; done
+      - name: Write down the fingerprints
+        run: for f in examples/*.vpp docs/docs.vpp; do echo "$f $(python -m vpp verify "$f" -n 2 | tail -n 1 | tr -d '\r')"; done | tee fingerprints.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fingerprints-${{ matrix.os }}-${{ matrix.python }}
+          path: fingerprints.txt
+  compare:
+    needs: compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Every computer must agree
+        run: |
+          cat fingerprints-*/fingerprints.txt | tr -d '\r' | sort | uniq -c
+          test "$(for f in fingerprints-*/fingerprints.txt; do tr -d '\r' < "$f" | sha256sum; done | sort -u | wc -l)" = 1

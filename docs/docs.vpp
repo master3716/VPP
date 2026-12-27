@@ -2,12 +2,12 @@
 app("V++")
 
 with web-ui:
-    UI.palette("midnight")
+    UI.palette("plain", dark: "midnight")
     UI.style("apple")
-    UI.layout(side)
+    UI.layout(docs)
 
-    page("What is V++?", "/").group("Start"):
-        hero("Say what you want. Get real Rust and React.", "V++ is a small language that is simpler than Python. Its compiler writes the Rust, the React, the Helm chart or the terminal app for you."):
+    page("Introduction", "/").group("Start"):
+        hero("Say what you want. Get real Rust and React.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app."):
             button("Build your first app").to("/start")
             button("See the examples").to("/examples").style("quiet outline")
         code("""
@@ -20,80 +20,198 @@ with web-ui:
                 UI.palette("sunset")
                 page("Sign in", "/"):
                     form(login).style("apple")
-        """).title("A login app: Rust server, PostgreSQL and React")
+        """).lang(vpp).title("A login app: Rust server, PostgreSQL and React")
+        section("Find your way"):
+            grid(2):
+                card("Tutorial").to("/tutorial"):
+                    text("Build a task app in six steps, from an empty file to a Helm chart.")
+                card("Cheat sheet").to("/cheat-sheet"):
+                    text("The whole language on one page.")
+                card("Recipes").to("/recipes"):
+                    text("Short answers to \"how do I\" questions.")
+                card("Reference").to("/backend"):
+                    text("Every word, with examples and the code it becomes.")
         section("What one script can make"):
             grid(2):
-                card("Web apps"):
-                    text("A Rust server and a React frontend, with accounts, PostgreSQL, RabbitMQ and timed jobs. [Backend words](/backend)")
-                card("Websites"):
-                    text("Plain files for any web host. This website is one. [Web words](/web-ui)")
-                card("Helm charts"):
-                    text("Services, scheduled jobs, databases and queues for Kubernetes. [Helm words](/helm)")
-                card("Terminal apps"):
-                    text("Tables, forms, charts and live command output. [Terminal words](/tui)")
+                card("Web apps").to("/backend"):
+                    text("A Rust server and a React frontend, with accounts, PostgreSQL, RabbitMQ and timed jobs.")
+                card("Websites").to("/web-ui"):
+                    text("Plain files for any web host. This website is one.")
+                card("Helm charts").to("/helm"):
+                    text("Services, scheduled jobs, databases and queues for Kubernetes.")
+                card("Terminal apps").to("/tui"):
+                    text("Tables, forms, charts and live command output.")
         section("Three promises"):
-            list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script.", "**You can see every decision.** `vpp explain` lists what the compiler decided for you.", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
+            list("**The same script gives the same program.** Choices the AI makes are locked in a file next to your script. [How it works](/same)", "**You can see every decision.** `vpp explain` lists what the compiler decided for you. [Find out why](/why)", "**Every generated line has a reason.** `vpp trace` leads from any generated line to the script line behind it.")
         note("V++ is an early prototype. Read [what does not work yet](/limits) before you use it for something real.").kind(warning)
 
-    page("Your first app", "/start").group("Start"):
-        hero("Your first app", "From nothing to a running app with accounts and private notes.")
-        section("1. Install"):
-            text("You need Python 3.10 or newer, [Node.js](https://nodejs.org) 22 or newer, and [Rust](https://rustup.rs). Then, in the V++ folder:")
-            code("pip install .").lang(shell)
-        section("2. Write a script"):
-            text("This writes a small app you can change:")
-            code("vpp new notes.vpp").lang(shell)
-        section("3. Build it"):
-            code("vpp build notes.vpp").lang(shell)
-            text("The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
-        section("4. Run it"):
-            text("The easy way needs Docker. It starts the app and a database:")
+    page("Install and run", "/start").group("Start"):
+        hero("Install and run", "From nothing to a running app with accounts and private notes.")
+        section("Install"):
+            text("You need three things first:")
+            list("[Python](https://www.python.org) 3.10 or newer", "[Node.js](https://nodejs.org) 22 or newer, for web pages", "[Rust](https://rustup.rs), for servers and terminal apps")
             code("""
-                cd build/notes
-                docker compose up --build
+                git clone https://github.com/master3716/VPP
+                cd VPP
+                pip install .
             """).lang(shell)
-            text("Without Docker, start PostgreSQL yourself, then:")
+        section("Make an app"):
             code("""
-                cd build/notes/backend
-                DATABASE_URL=postgres://user:password@localhost/notes ./target/release/server
+                vpp new notes.vpp
+                vpp build notes.vpp
             """).lang(shell)
+            text("The first command writes a small script you can change. The second one builds it. The first build downloads and compiles libraries, so it takes a few minutes. Later builds are much faster.")
+        section("Run it"):
+            tabs:
+                tab("With Docker"):
+                    text("This starts the app and a database.")
+                    code("""
+                        cd build/notes
+                        docker compose up --build
+                    """).lang(shell)
+                tab("Without Docker"):
+                    text("Start PostgreSQL yourself, then give the app its address.")
+                    code("""
+                        cd build/notes/backend
+                        DATABASE_URL=postgres://user:password@localhost/notes ./target/release/server
+                    """).lang(shell)
             text("Then open `http://localhost:8080`.")
-        section("When does it need an API key?"):
-            text("Only for words the language does not know. The starter script uses built-in names, so it builds without one. For your own words, set `ANTHROPIC_API_KEY` before you build. The answers are saved, so each word is asked once.")
+        section("Do I need an API key?"):
+            text("Only for words the language does not know. The starter script uses built-in names, so it builds without one.")
+            static-table("You want to", "Do this"):
+                line("Use only built-in words", "Nothing")
+                line("Let the Claude API answer", "Set `ANTHROPIC_API_KEY` before you build")
+                line("Let a coding agent answer", "[Use vpp ask and vpp answer](/agents)")
 
-    page("The language", "/language").group("Start"):
-        hero("The language", "Four ideas cover almost all of it.")
-        section("Data"):
-            text("Say what your app stores. You write it once, and the database, server and pages all use it.")
+    page("Tutorial", "/tutorial").group("Start"):
+        hero("Build a task app", "Six steps, from an empty file to something you can deploy. Each step adds to the same file, `tasks.vpp`.")
+        section("1. Describe your data"):
+            text("Start with what the app stores. `|` lists choices, `=` sets the starting value and `?` means a field can be empty.")
             code("""
+                app("Tasks")
+
+                data User: email, password
+
                 data Task:
                     title: text
                     status: todo | doing | done = todo
                     due: date?
-                    project: Project?
-            """)
-            list("`|` lists the choices.", "`=` sets the starting value.", "`?` means the field can be empty.", "The name of other data makes a link to it.")
-            text("[All field types](/shared)")
-        section("Targets"):
-            text("A `with` block says what to build: `with backend:`, `with web-ui:`, `with helm:` or `with tui:`. One script can have several.")
-        section("Words and extras"):
-            text("Each line starts with a word. Add extras with dots, and put other lines inside by indenting them.")
+            """).lang(vpp)
+        section("2. Add a server"):
+            text("`login` gives you accounts. `crud` gives you an API to list, create, update and delete tasks. `.owned()` keeps each user's tasks private.")
             code("""
-                card("My tasks"):
-                    table(Task).columns(title, due).edit().delete()
-            """)
-        section("Plain words"):
-            text("Where the language ends, describe what you want. The AI writes that part, and it stays the same from then on.")
+                with backend:
+                    login(User)
+                    crud(Task).owned().sort(due)
+            """).lang(vpp)
+            text("You did not ask for a database, but the app needs one, so the compiler adds PostgreSQL and tells you.")
+        section("3. Add pages"):
+            text("Elements go inside a page. `.private()` shows the page only to people who are signed in.")
             code("""
-                route("/api/stats").returns(late: int).does("count my tasks that are past their due date")
-                widget("a tip calculator with a slider")
-                UI.palette("northern lights")
-            """)
-        section("Several files"):
-            text("`include` adds another file. This website keeps its reference pages in one.")
-            code("include(\"reference.vpp\")")
+                with web-ui:
+                    page("Welcome", "/"):
+                        hero("Get things done")
+                        form(register)
+                    page("Sign in", "/login"):
+                        form(login)
+                    page("Board", "/board").private():
+                        board(Task, by: status)
+                        card("New task"):
+                            form(Task)
+            """).lang(vpp)
+            text("Build it now with `vpp build tasks.vpp` and [run it](/start#run-it). You have a working app.")
+        section("4. Give it a look"):
+            text("Two rules change the whole app. Add them at the top of `with web-ui:`.")
+            code("""
+                UI.palette("ocean", dark: "midnight")
+                UI.style("friendly")
+            """).lang(vpp)
+            text("Both names are [built in](/shared#built-in-styles). You can also make up your own, such as `\"90s arcade\"`, and the AI works out what it means.")
+        section("5. Say what is missing"):
+            text("Where the words end, describe what you want. The AI writes the code once, and the lockfile keeps it.")
+            code("""
+                with backend:
+                    route("/api/progress").returns(late: int).does("count my tasks that are not done and past their due date")
 
-    page("Examples", "/examples").group("Start"):
+                with web-ui:
+                    page("Progress", "/progress").private():
+                        stat("Late", "/api/progress", late)
+            """).lang(vpp)
+            note("Read code from `.does()` before you rely on it. `vpp explain` shows the choices the AI made.").kind(warning)
+        section("6. Ship it"):
+            text("One more block makes a Helm chart for Kubernetes, with the app and its database.")
+            code("""
+                with helm:
+                    chart("tasks")
+                    service(app, "ghcr.io/me/tasks:0.1.0").ingress("tasks.example.com", tls: yes)
+                    postgres().storage(20gb)
+            """).lang(vpp)
+            text("Build and push the image with the generated `Dockerfile`, then install the chart:")
+            code("""
+                docker build -t ghcr.io/me/tasks:0.1.0 build/tasks
+                docker push ghcr.io/me/tasks:0.1.0
+                build/tasks/helm/install.sh
+            """).lang(shell)
+        section("Next"):
+            grid(2):
+                card("Recipes").to("/recipes"):
+                    text("Add search, queues, timed jobs and more.")
+                card("Prove it is the same").to("/agree"):
+                    text("Have several agents build your app and compare.")
+
+    page("Cheat sheet", "/cheat-sheet").group("Start"):
+        hero("Cheat sheet", "The whole language on one page.")
+        section("Shape of a script"):
+            code("""
+                app("My app")                      # the name
+                data Task: title, done: bool       # what it stores
+                include("more.vpp")                # another file
+
+                with backend:                      # what to build
+                    crud(Task).search(title)       # word(values).extra(values)
+                with web-ui:
+                    page("Home", "/"):             # a colon opens a block
+                        table(Task)                # indent with spaces
+            """).lang(vpp)
+        section("Fields"):
+            static-table("You write", "It means"):
+                line("`title`", "Text")
+                line("`count: int`", "A whole number")
+                line("`due: date?`", "A day that can be empty")
+                line("`size: small | big = small`", "One of these choices, starting at small")
+                line("`project: Project`", "A link to a row of other data")
+            text("[All field types](/shared#field-types)")
+        section("Values"):
+            static-table("Kind", "Examples"):
+                line("Text", "`\"in quotes\"`")
+                line("Long text", "Three quotes at each end")
+                line("Yes or no", "`yes`, `no`, `true`, `false`")
+                line("Time", "`30 seconds`, `7 days`, `1 week`")
+                line("Rate", "`5 per minute`")
+                line("Range", "`2 to 10`")
+                line("Size and percent", "`20gb`, `70%`")
+                line("Newest or largest first", "`-created`, `-price`")
+        section("Targets"):
+            static-table("Block", "You get", "Words"):
+                line("`with backend:`", "A Rust server", "[Backend](/backend)")
+                line("`with web-ui:`", "A React app or a website", "[Web](/web-ui)")
+                line("`with helm:`", "A Helm chart", "[Helm](/helm)")
+                line("`with tui:`", "A terminal app", "[Terminal](/tui)")
+        section("Plain words"):
+            static-table("Where", "Example"):
+                line("A look", "`.style(\"90s arcade\")`")
+                line("Colors", "`UI.palette(\"northern lights\")`")
+                line("Server code", "`.does(\"count my late tasks\")`")
+                line("A part of a page", "`widget(\"a tip calculator\")`")
+        section("Daily commands"):
+            code("""
+                vpp check app.vpp      # look for mistakes
+                vpp build app.vpp      # build everything
+                vpp explain app.vpp    # what did it decide for me?
+                vpp agree app.vpp      # do all agents get the same program?
+            """).lang(shell)
+
+    page("Examples", "/examples").group("Guides"):
         hero("Examples", "Each one is in the examples folder, and each one builds.")
         tabs:
             tab("Web app"):
@@ -114,7 +232,7 @@ with web-ui:
                         page("Board", "/board").private():
                             board(Task, by: status)
                             button("Finish everything").calls("/api/finish-all")
-                """)
+                """).lang(vpp)
             tab("Helm chart"):
                 text("From `examples/shop.vpp`.")
                 code("""
@@ -123,7 +241,7 @@ with web-ui:
                         service("api", "ghcr.io/example/shop-api:2.4.1").autoscale(2 to 10, cpu: 70%).needs(postgres).secret(STRIPE_KEY)
                         cronjob("tidy", "postgres:17").schedule("0 3 * * *").needs(postgres).run("psql $DATABASE_URL -c 'VACUUM ANALYZE'")
                         postgres().storage(50gb)
-                """)
+                """).lang(vpp)
             tab("Terminal app"):
                 text("From `examples/todo-tui.vpp`.")
                 code("""
@@ -134,7 +252,72 @@ with web-ui:
                                 stat("Open", Task).filter(done: false)
                                 gauge("Done", Task).filter(done: true)
                             table(Task).columns(done, title, priority).sort(-priority)
-                """)
+                """).lang(vpp)
+
+    page("Recipes", "/recipes").group("Guides"):
+        hero("Recipes", "Short answers to \"how do I\" questions.")
+        section("Let anyone read, but only owners write"):
+            code("crud(Post).owned().public()").lang(vpp)
+        section("Turn off registration"):
+            code("login(User).closed()").lang(vpp)
+        section("Search a table"):
+            text("Name the fields on the server, then turn on the search box on the page.")
+            code("""
+                with backend:
+                    crud(Task).search(title, notes)
+                with web-ui:
+                    page("Tasks", "/"):
+                        table(Task).search()
+            """).lang(vpp)
+        section("Show only some rows"):
+            code("table(Task).filter(status: doing)").lang(vpp)
+        section("Make a form for a route"):
+            text("`form` reads what the route takes and builds the fields.")
+            code("""
+                with backend:
+                    route("/api/price").takes(weight: number, country: text).returns(price: number).does("5 plus 2 for each kilo, and 10 more outside Israel")
+                with web-ui:
+                    page("Price", "/"):
+                        form("/api/price")
+            """).lang(vpp)
+        section("Send work to a queue"):
+            code("""
+                publish("orders.new").on(create, Order)
+                consume("orders.new").does("write a line to the log with the order's id and total")
+            """).lang(vpp)
+        section("Run something every night"):
+            text("Timed jobs run once, even when many copies of the app run.")
+            code("every(1 day).does(\"delete drafts older than 30 days\")").lang(vpp)
+        section("Write from right to left"):
+            code("UI.direction(rtl)").lang(vpp)
+        section("Put a website online"):
+            text("A script with only `with web-ui:` becomes plain files. Upload `build/<name>/web/dist` to any web host.")
+        section("Make a docs site like this one"):
+            text("One rule adds the search, the page outline and the next links. The [source of this site](https://github.com/master3716/VPP/blob/main/docs/docs.vpp) is a good start.")
+            code("UI.layout(docs)").lang(vpp)
+
+    page("Fix a problem", "/problems").group("Guides"):
+        hero("Fix a problem", "Messages you may see, and what to do.")
+        section("While you write"):
+            static-table("Message", "What to do"):
+                line("unknown keyword", "Check the spelling. The hint often has the right word.")
+                line("needs crud(Task) in the backend", "Pages show data that the server offers. Add `crud(Task)` under `with backend:`.")
+                line("use spaces, not tabs, to indent", "Set your editor to insert spaces.")
+                line("there is no page at /x", "A link points to a page that does not exist. Fix the path or add the page.")
+                line("would let people edit accounts", "Use `login(User)` for accounts, not `crud(User)`.")
+        section("While you build"):
+            static-table("Message", "What to do"):
+                line("needs the AI, and no API key is set", "Use a [built-in name](/shared#built-in-styles), set `ANTHROPIC_API_KEY`, or [let an agent answer](/agents).")
+                line("cargo is not installed", "Install [Rust](https://rustup.rs), then open a new terminal.")
+                line("npm is not installed", "Install [Node.js](https://nodejs.org), then open a new terminal.")
+                line("the generated Rust did not compile", "The message names your script line. If it has `.does()`, delete its entry in the lockfile and build again.")
+                line("already holds other files", "Choose an empty folder with `--out`.")
+        section("While it runs"):
+            static-table("What you see", "What to do"):
+                line("set DATABASE_URL", "Give the server the address of your PostgreSQL database.")
+                line("Something went wrong", "The server hides details from visitors. Look at its log.")
+                line("A new field does nothing", "Tables that exist are not changed yet. Change the table yourself, or start with an empty database.")
+                line("Sign-in does not last on a plain HTTP address", "Use HTTPS, or set `INSECURE_COOKIES=1` on a private network.")
 
     page("How it stays the same", "/same").group("How it works"):
         hero("How it stays the same", "An AI model can answer the same question in two ways. V++ asks each question once.")
@@ -149,16 +332,67 @@ with web-ui:
             note("Commit `app.vpp.lock` to git with your script. Without it, open words are asked again, and the answers can differ.").kind(warning)
             text("You can edit it. Change a color there and every later build uses yours. To ask again about one word, delete its entry.")
         section("Check it yourself"):
-            code("vpp verify app.vpp --times 20").lang(shell)
+            code("vpp agree app.vpp").lang(shell)
+            text("Several agents compile your script on their own, and their results are compared file by file. [More about testing](/agree)")
             text("Two computers have the same program when `vpp compile` prints the same fingerprint. The fingerprint covers every generated source file.")
 
     page("Agents as the compiler", "/agents").group("How it works"):
         hero("Agents as the compiler", "A coding agent can answer the compiler's questions, so no API key is needed.")
         section("How"):
             steps("The agent runs `vpp ask app.vpp`, which prints the open questions as JSON.", "It writes its answers to a file, as one object that maps each `id` to its answer.", "It runs `vpp answer app.vpp answers.json`. Bad answers are refused with a reason, and nothing is saved until all of them pass.")
-        section("Many agents, one result"):
-            text("Let one agent answer and commit the lockfile. Every other agent that compiles with that lockfile gets the same fingerprint.")
-            text("Agents that start without the lockfile answer for themselves. Their programs do the same job, but they are not the same program.")
+        section("Agree on one lockfile"):
+            text("Let one agent answer and commit the lockfile. Every agent after that compiles the same program. [Check that they do](/agree)")
+
+    page("Test with many agents", "/agree").group("How it works"):
+        hero("Test with many agents", "Does everyone get the same program from your script? `vpp agree` finds out.")
+        section("Test your app"):
+            code("vpp agree app.vpp").lang(shell)
+            code("""
+                4 agents, the same lockfile
+
+                  agent-1                    40 files  8918c76ac5cf8680
+                  agent 2 with spaces        40 files  8918c76ac5cf8680
+                  Agent_3_UPPER              40 files  8918c76ac5cf8680
+                  agent-4/deeper/folder      40 files  8918c76ac5cf8680
+
+                PASSED: all 4 agents made the same program, byte for byte.
+            """)
+            text("Each agent gets its own folder, time zone and language settings. Results that depend on any of these would differ, and the test would fail.")
+        section("Two kinds of test"):
+            static-table("Command", "What it asks", "It passes when"):
+                line("`vpp agree app.vpp`", "Does the lockfile keep my app the same?", "Every generated file is identical")
+                line("`vpp agree app.vpp --fresh`", "How would agents answer without my lockfile?", "Every agent makes a valid program")
+            text("The second kind lists every open word and shows where the agents agree. A word they split on is a good one to make clearer.")
+        section("Choose the agents"):
+            tabs:
+                tab("Quick"):
+                    text("Compiling with a lockfile needs no AI, so each agent is a separate process. This is free and takes seconds.")
+                    code("vpp agree app.vpp --agents 8").lang(shell)
+                tab("Claude API"):
+                    text("Each agent answers every open word in its own conversation.")
+                    code("""
+                        export ANTHROPIC_API_KEY=...
+                        vpp agree app.vpp --fresh
+                    """).lang(shell)
+                tab("Subagents"):
+                    text("Open the V++ folder in a coding agent that can start subagents, such as Claude Code, and say this. No API key is needed.")
+                    code("Follow agents/agree.md for app.vpp, with 4 agents")
+                tab("Any other agent"):
+                    text("Name a command that reads a question and prints an answer:")
+                    code("vpp agree app.vpp --fresh --with \"my-agent --print\"").lang(shell)
+                    text("Or start the agents yourself. Each folder has a TASK.md to follow.")
+                    code("""
+                        vpp agree app.vpp --prepare run
+                        vpp agree app.vpp --check run
+                    """).lang(shell)
+        section("Test more than the source"):
+            static-table("Add", "What it does"):
+                line("`--build`", "Runs the real compilers for each agent and compares the finished web pages too. Slow for Rust apps.")
+                line("`--run \"command\"`", "Runs your own test in each result's folder. All agents must pass with the same output.")
+        section("Why you can trust the result"):
+            list("The agents' own reports are ignored. The files are read and compared afterwards.", "An agent that changes your script does not count.", "The compiler runs once more on each agent's lockfile, so files an agent wrote by hand are caught.")
+        section("On every change"):
+            text("The command ends with an error when the test fails, so it works in any build system. V++ tests itself this way on Linux, Windows and Mac, in `.github/workflows/same.yml`.")
 
     page("Find out why", "/why").group("How it works"):
         hero("Find out why", "Generated code should never be a mystery.")
@@ -189,6 +423,7 @@ with web-ui:
             line("`vpp build`", "Compiles the script and builds everything.")
             line("`vpp compile`", "Writes the generated code only.")
             line("`vpp verify`", "Compiles many times and compares the results.")
+            line("`vpp agree`", "Has many agents compile the script and compares their programs.")
             line("`vpp explain`", "Lists every decision made for you.")
             line("`vpp trace`", "Goes from generated code to the script line, or back.")
             line("`vpp ask`", "Prints the open questions, for an agent.")
