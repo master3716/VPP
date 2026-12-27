@@ -10,6 +10,7 @@ from urllib.request import url2pathname
 
 from . import __version__, compiler, keywords, library, resolve, review
 from .app import App, walk
+from .icons import ICONS
 from .parser import Loc, Name, VppError, parse_file
 
 TOP = {
@@ -194,6 +195,8 @@ def complete(doc, line, col):
             out += [item(x, "value", sort="0") for x in (("login", "register") if sig.name == "form" else ("login", "logout"))]
         last = re.search(r"([\w]+)\([^()]*$", now)
         spec = keywords.MODS.get(last[1]).sig if last and last[1] in keywords.MODS else sig.sig if sig else ""
+        if spec.startswith("icon:icon") and "," not in now:
+            out = [item(x, "value", "icon", sort="0") for x in ICONS]
         for t in re.findall(r":([\w-]+(?:\|[\w-]+)+)", spec):
             out += [item(x, "value", sort="0") for x in t.split("|")]
         return out

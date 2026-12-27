@@ -2,6 +2,7 @@
 import difflib
 from dataclasses import dataclass
 
+from .icons import ICONS
 from .parser import Name, Quantity, VppError
 
 
@@ -145,6 +146,9 @@ _K = [
     Keyword("web-ui", "line", "*cells:str", "One line of a static-table.", 'line("Basic", "Free")'),
     Keyword("web-ui", "button", "what:any", "A button. button(login) and button(logout) know what to do.",
             'button("Start").to("/tasks")', ("to", "calls") + STYLED),
+    Keyword("web-ui", "icon-button", "icon:icon label:str",
+            "A button that is only an icon. The label shows when you point at it, and screen readers say it.",
+            'icon-button(settings, "Settings").to("/settings")', ("to", "calls") + STYLED),
     Keyword("web-ui", "form", "what:any",
             "A complete form: form(login), form(register), form(Task) or a form for a route.",
             'form(login).style("apple")', STYLED),
@@ -193,7 +197,7 @@ KEYWORDS = {(k.target, k.name): k for k in _K}
 UI_RULES = {
     "palette": Mod("word:str", "Colors for the whole app, by name. Add dark: or light: for a second palette and a switch.", "dark light"),
     "logo": Mod("file:str", "A picture beside the app's name, and the icon in the browser tab."),
-    "source": Mod("address:str", "Where the code lives. Adds a link to it in the menu."),
+    "source": Mod("address:str", "Where the code lives. Adds an icon to the menu that opens it."),
     "style": Mod("word:str", "A look for the whole app, by name."),
     "layout": Mod("where:top|side|docs", "Where the menu goes. Default top. docs adds search, a page outline and next links."),
     "direction": Mod("way:ltr|rtl", "Reading direction. Use rtl for Hebrew or Arabic."),
@@ -228,6 +232,8 @@ def _fits(v, t, prog):
         return isinstance(v, int) and not isinstance(v, bool) and v > 0
     if t == "name":
         return isinstance(v, Name)
+    if t == "icon":
+        return isinstance(v, Name) and v.text in ICONS
     if t == "data":
         return isinstance(v, Name) and v.text in prog.data
     if t in ("rate", "duration", "range", "size", "percent"):
@@ -235,7 +241,7 @@ def _fits(v, t, prog):
     return isinstance(v, Name) and v.text in t.split("|")
 
 
-WANT = {"str": "text in quotes", "int": "a whole number", "name": "a field name", "rate": "a rate such as 5 per minute",
+WANT = {"str": "text in quotes", "int": "a whole number", "name": "a field name", "icon": "the name of an icon, such as trash", "rate": "a rate such as 5 per minute",
         "duration": "a length of time such as 7 days", "range": "a range such as 2 to 10", "size": "a size such as 5gb"}
 
 
@@ -261,6 +267,8 @@ def check_args(what, sig, kwargs, call, loc, prog):
             if not _fits(v, t, prog):
                 if t == "data":
                     raise VppError(f"{what}: there is no data called {str(v)!r}", loc, suggest(v, prog.data))
+                if t == "icon" and isinstance(v, Name):
+                    raise VppError(f"there is no icon called {v.text!r}", loc, suggest(v.text, ICONS))
                 want = WANT.get(t, t.replace("|", " or "))
                 raise VppError(f"{what} needs {want}, not {str(v)!r}", loc,
                                None if t != "int" else "the number must be above zero")

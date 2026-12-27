@@ -93,6 +93,10 @@ class Lsp(unittest.TestCase):
     def test_mistakes_that_need_the_whole_script(self):
         self.assertIn("no page at /lost", self.e.show(TEXT.replace('.to("/list")', '.to("/lost")'))[0]["message"])
 
+    def test_icon_names(self):
+        self.e.show('with web-ui:\n    page("Home", "/"):\n        icon-button(tra')
+        self.assertIn("trash", self.e.names("icon-button(tra|"))
+
     def test_completion(self):
         self.e.show(TEXT)
         self.assertIn("crud", self.e.names("    crud|(Task)"))

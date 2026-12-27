@@ -118,10 +118,28 @@ class Pictures(Base):
             self.fails(WEB + f'        image("{name}", "A")\n', message)
 
 
+class Icons(Base):
+    def test_only_used_icons_are_shipped(self):
+        out = compiler.generate(compiler.load(self.script(WEB + '        icon-button(trash, "Delete").to("/")\n')))
+        icons = out.files["web/src/icons.tsx"].text()
+        self.assertIn('"trash": <svg', icons)
+        self.assertEqual(icons.count("<svg"), 1)
+        self.assertIn('text={"Delete"}', out.files["web/src/pages/Page0.tsx"].text())
+        out = compiler.generate(compiler.load(self.script(WEB + '        text("a")\n')))
+        self.assertNotIn("web/src/icons.tsx", out.files)
+
+    def test_mistakes(self):
+        for line, message in (('icon-button(trsh, "Delete").to("/")', "did you mean 'trash'"), ('icon-button("trash", "Delete").to("/")', "the name of an icon"),
+                              ('icon-button(trash).to("/")', "needs text in quotes"), ('icon-button(trash, "Delete")', "needs .to() or .calls()")):
+            self.fails(WEB + f"        {line}\n", message)
+
+
 class SourceLink(Base):
     def test_it_reaches_the_menu(self):
         out = compiler.generate(compiler.load(self.script('UI.source("https://github.com/you/app")\n' + WEB + '        text("a")\n')))
-        self.assertIn('source={"https://github.com/you/app"}', out.files["web/src/main.tsx"].text())
+        self.assertIn('source={{ to: "https://github.com/you/app", label: "GitHub", icon: icons["github"] }}', out.files["web/src/main.tsx"].text())
+        out = compiler.generate(compiler.load(self.script('UI.source("https://git.example.com/app")\n' + WEB + '        text("a")\n')))
+        self.assertIn('label: "Source code", icon: icons["code"]', out.files["web/src/main.tsx"].text())
 
     def test_only_web_addresses(self):
         for bad in ("github.com/you/app", "javascript:alert(1)", "https://a b"):

@@ -12,7 +12,7 @@ with web-ui:
         hero("Say what you want. Get code built for speed.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app.").picture("images/vee.svg", "Vee, the purple V++ monkey, waving hello"):
             button("Build your first app").to("/start")
             button("See the examples").to("/examples").style("quiet outline")
-            button("GitHub").to("https://github.com/master3716/VPP").style("quiet outline")
+            icon-button(github, "GitHub").to("https://github.com/master3716/VPP").style("quiet outline")
         code("""
             data User: email, password
 
@@ -322,6 +322,15 @@ with web-ui:
             code("every(1 day).does(\"delete drafts older than 30 days\")").lang(vpp)
         section("Write from right to left"):
             code("UI.direction(rtl)").lang(vpp)
+        section("Use an icon as a button"):
+            code("""
+                page("Home", "/"):
+                    icon-button(github, "My GitHub").to("https://github.com/you")
+            """).lang(vpp)
+            text("The words are for people who cannot see the icon. There is a [list of all icons](/shared#icons).")
+        section("Link to the code on GitHub"):
+            text("This puts the GitHub icon in the menu, as on this site.")
+            code("UI.source(\"https://github.com/you/app\")").lang(vpp)
         section("Put a website online"):
             text("A script with only `with web-ui:` becomes plain files. Upload `build/<name>/web/dist` to any web host.")
         section("Make a docs site like this one"):

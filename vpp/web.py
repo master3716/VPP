@@ -4,6 +4,7 @@ import re
 
 from . import app as A
 from . import backend, library
+from .icons import ICONS
 from .parser import Name, VppError
 
 SHADOW = {"none": "none", "soft": "0 1px 2px rgb(0 0 0 / .08), 0 4px 14px rgb(0 0 0 / .07)",
@@ -38,6 +39,7 @@ class Web:
     def __init__(self, app):
         self.app, self.out, self.start = app, app.out, app.loc("web-ui")
         self.ui = app.ui["web-ui"]
+        self.icons = {}
         self.has_backend = "backend" in app.prog.targets
         self.pages = [s for s in app.block("web-ui") if s.head != "UI"]
         for s in self.pages:
@@ -122,6 +124,8 @@ class Web:
             if app.values[rid]["notes"]:
                 out.decide(s.loc, f"The AI's note: {app.values[rid]['notes']}")
         self.main()
+        if self.icons:
+            self.icon_file()
 
     def theme(self):
         app, f = self.app, self.out.file("web/src/theme.css")
@@ -194,13 +198,15 @@ class Web:
         for c in s.block:
             self.element(c, 3, body)
         names = sorted(self.used)
-        libs = [n for n in names if not n.startswith(("model:", "widget:"))]
+        libs = [n for n in names if ":" not in n]
         ms = [n[6:] for n in names if n.startswith("model:")]
         f.w(f"// @vpp {s.loc} page({js(s.args[0])}, {js(s.args[1])})", s.loc)
         if libs:
             f.w(f'import {{ {", ".join(libs)} }} from "../lib";', s.loc)
         if ms:
             f.w(f'import {{ {", ".join(ms)} }} from "../models";', s.loc)
+        if "icon:" in names:
+            f.w('import { icons } from "../icons";', s.loc)
         for n in names:
             if n.startswith("widget:"):
                 f.w(f'import {n[7:]} from "../widgets/{n[7:]}";', s.loc)
@@ -347,6 +353,9 @@ class Web:
             out.append((f"{pad}]}} />", s.loc))
         elif h == "button":
             self.button(s, one, x)
+        elif h == "icon-button":
+            self.used.add("icon:")
+            self.press(s, one, f"icon={{{self.icon(s.args[0].text, s.loc)}}} text={{{js(s.args[1])}}}")
         elif h == "form":
             self.form(s, one)
         elif h in ("table", "cards"):
@@ -410,8 +419,27 @@ class Web:
             return one("SignInButton", f"to={{{js(self.forms['login'])}}}")
         if not isinstance(w, str):
             raise VppError("button needs text in quotes", s.loc)
+        self.press(s, one, x)
+
+    def icon(self, name, loc):
+        """The code for an icon. icons.tsx gets only the ones that the site uses."""
+        self.icons.setdefault(name, loc)
+        return f"icons[{js(name)}]"
+
+    def icon_file(self):
+        f, start = self.out.file("web/src/icons.tsx"), next(iter(self.icons.values()))
+        f.w("// Icons from Lucide (https://lucide.dev, ISC License, Copyright (c) Lucide Icons and Contributors)\n"
+            "// and Simple Icons (https://simpleicons.org, CC0). Only the ones this site uses.\n"
+            'const line = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;\n\n'
+            "export const icons = {", start)
+        for name in sorted(self.icons):
+            logo, shapes = ICONS[name]
+            f.w(f'  {js(name)}: <svg viewBox="0 0 24 24" aria-hidden="true" {"fill=" + js("currentColor") if logo else "{...line}"}>{shapes}</svg>,', self.icons[name])
+        f.w("};", start)
+
+    def press(self, s, one, x):
         if bool(s.mod("to")) == bool(s.mod("calls")):
-            raise VppError("button needs .to() or .calls()", s.loc)
+            raise VppError(f"{s.head} needs .to() or .calls()", s.loc)
         if s.mod("to"):
             return one("Button", f"{x} to={{{js(s.mod('to').args[0])}}}")
         r = self.route_for(s.mod("calls").args[0], s)
@@ -490,6 +518,8 @@ class Web:
         if "logo" in self.ui:
             f.w('import { logo } from "./logo";', self.ui["logo"][1])
             out.file("web/src/logo.ts").w(f"export const logo = {js(self.ui['logo'][0])};", self.ui["logo"][1])
+        if "source" in self.ui or "other" in self.ui:
+            f.w('import { icons } from "./icons";', self.ui["source" if "source" in self.ui else "other"][1])
         f.w('import "./theme.css";\nimport "./base.css";\n\nconst pages = [', start)
         for i, s in enumerate(self.pages):
             g = s.mod("group")
@@ -500,8 +530,13 @@ class Web:
         f.w("];\n\ncreateRoot(document.getElementById(\"root\")!).render(", start)
         props = [f"name={{{js(app.prog.name)}}}", "pages={pages}", f"hash={{{js(not self.has_backend)}}}", f"auth={{{js(bool(app.login))}}}",
                  f'layout="{side[0].text if side else "top"}"'] + ["index={index}"] * self.docs + ([f'themes="{self.ui["other-mode"][0]}"'] if "other" in self.ui else []) + ["logo={logo}"] * ("logo" in self.ui)
+        if "other" in self.ui:
+            props.append("themeIcons={[" + ", ".join(self.icon(x, self.ui["other"][1]) for x in ("sun", "moon")) + "]}")
         if "source" in self.ui:
-            props.append(f"source={{{js(self.ui['source'][0])}}}")
+            address, loc = self.ui["source"]
+            site = {"github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket", "codeberg.org": "Codeberg"}.get(
+                re.match(r"https?://(?:www\.)?([^/:?#]+)", address)[1])
+            props.append(f"source={{{{ to: {js(address)}, label: {js(site or 'Source code')}, icon: {self.icon(site.lower() if site else 'code', loc)} }}}}")
         f.w(f"  <Site {' '.join(props)} />,", side[1] if side else start)
         f.w(");", start)
         if not self.has_backend:

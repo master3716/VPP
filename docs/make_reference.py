@@ -8,6 +8,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 from vpp import compiler  # noqa: E402
 from vpp.app import walk  # noqa: E402
+from vpp.icons import GROUPS as ICON_GROUPS  # noqa: E402
 from vpp.keywords import KEYWORDS, LIST_TYPES, MODS, TYPES, UI_RULES, WANT  # noqa: E402
 from vpp.library import PALETTES, STYLES  # noqa: E402
 
@@ -20,7 +21,7 @@ PAGES = {
         ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
         ("Text and pictures", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "image",
                                "link", "divider", "static-table", "line"]),
-        ("Actions and data", ["button", "form", "table", "cards", "board", "stat", "chart", "widget"])]),
+        ("Actions and data", ["button", "icon-button", "form", "table", "cards", "board", "stat", "chart", "widget"])]),
     "helm": ("Helm", "/helm", "Words under `with helm:`. They become a Helm chart for Kubernetes.", [
         ("Chart", ["chart", "service", "cronjob", "postgres", "rabbitmq"])]),
     "tui": ("Terminal", "/tui", "Words under `with tui:`. They become a terminal app. Elements go inside a screen.", [
@@ -41,6 +42,7 @@ LIVE = {
     "quote": ['quote("Simple things should be simple.").by("Alan Kay")'], "badge": ['badge("New")'],
     "link": ['link("Build your first app").to("/start")'], "divider": ["divider()"],
     "static-table": ['static-table("Plan", "Price"):', '    line("Basic", "Free")', '    line("Team", "5 a month")'],
+    "icon-button": ['icon-button(settings, "Settings").to("/start")', 'icon-button(heart, "Like").to("/start").style("friendly")', 'icon-button(github, "GitHub").to("https://github.com")'],
     "button": ['button("Start").to("/start")', 'button("Start").to("/start").style("friendly")', 'button("Start").to("/start").style("brutalist")'],
 }
 ARGS = {"class": "Ingress class. Default nginx.", "tls": "yes to use HTTPS.", "cpu": "For example 250m, or 70% in autoscale.",
@@ -54,7 +56,7 @@ def q(s):
 
 def wants(t):
     t = t.rstrip("?")
-    return {"data": "the name of your data", "any": "text in quotes, or a name", **WANT}.get(t) or " or ".join(f"`{x}`" for x in t.split("|"))
+    return {"data": "the name of your data", "any": "text in quotes, or a name", **WANT, "icon": "the name of [an icon](/shared#icons)"}.get(t) or " or ".join(f"`{x}`" for x in t.split("|"))
 
 
 def becomes():
@@ -112,7 +114,7 @@ for target, (title, path, intro, groups) in PAGES.items():
             live = LIVE.get(n) if target == "web-ui" else None
             out.append(f"            code({q(chr(10).join(live) if live else k.example)}).lang(vpp)")
             if live:
-                box = ["row:"] + ["    " + x for x in live] if n == "button" else live
+                box = ["row:"] + ["    " + x for x in live] if n in ("button", "icon-button") else live
                 out += ['            card("Result"):'] + ["                " + x for x in box]
             rows = []
             for p in k.sig.split():
@@ -150,5 +152,10 @@ out += ['        section("Looks for one element"):', '            text("Most web
 out += [f"                line({q(f'`.{n}()`')}, {q(MODS[n].summary)})" for n in ("style", "align")]
 out += ['        section("Built-in styles"):', '            text("These need no AI and mean the same thing in every script. Each button below wears its own.")', "            row:"]
 out += [f'                button({q(s)}).to("/shared#built-in-styles").style({q(s)})' for s in STYLES]
+out += ['        section("Icons"):', '            text("Use these names in `icon-button`. The names are in the same order as the icons.")']
+for g, names in ICON_GROUPS.items():
+    out += [f"            subheading({q(g)})", "            row:"]
+    out += [f'                icon-button({n}, {q(n)}).to("/shared#icons").style("quiet outline")' for n in names]
+    out.append(f"            text({q(', '.join(f'`{n}`' for n in names))})")
 out += ['        section("Built-in palettes"):', f"            text({q(', '.join(f'`{s}`' for s in PALETTES))})"]
 (HERE / "reference.vpp").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")

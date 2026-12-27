@@ -77,7 +77,7 @@ function useApi<T>(path: string | null, watch: string, live = false) {
 
 // ---- pages ----
 interface Site {
-  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; source?: string; logo?: string;
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; themeIcons?: ReactNode[]; source?: { to: string; label: string; icon: ReactNode }; logo?: string;
 }
 type User = { id: number; email: string } | null | undefined;
 const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void } | null>(null);
@@ -93,11 +93,11 @@ const fromHash = (hash: string) => {
 };
 const isOutside = (to: string) => /^[a-z]+:/i.test(to);
 
-function A({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
+function A({ to, children, className, current, label }: { to: string; children: ReactNode; className?: string; current?: boolean; label?: string }) {
   const { site, go } = useApp();
-  if (isOutside(to)) return <a className={className} href={to} target="_blank" rel="noreferrer">{children}</a>;
+  if (isOutside(to)) return <a className={className} href={to} target="_blank" rel="noreferrer" title={label} aria-label={label}>{children}</a>;
   return (
-    <a className={className} href={site.hash ? toHash(to) : to} aria-current={current ? "page" : undefined}
+    <a className={className} title={label} aria-label={label} href={site.hash ? toHash(to) : to} aria-current={current ? "page" : undefined}
       onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); go(to); } }}>{children}</a>
   );
 }
@@ -134,8 +134,6 @@ export function Site(site: Site) {
   else if (page.isPrivate && !user) body = <div className="narrow"><p className="muted">Sign in to see this page.</p><AuthForm mode="login" /></div>;
   else body = <View key={path} />;
   const docs = site.layout === "docs";
-  const host = site.source ? new URL(site.source).hostname : "";
-  const source = site.source && <a className="source" href={site.source} target="_blank" rel="noreferrer">{host === "github.com" ? "GitHub" : host === "gitlab.com" ? "GitLab" : "Source code"} <span aria-hidden="true">↗</span></a>;
   const at = shown.findIndex((p) => p.path === path);
   const outline = docs ? (site.index ?? []).filter((e) => e.path === path && e.id) : [];
   return (
@@ -144,17 +142,15 @@ export function Site(site: Site) {
         <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
         <header className="menu">
           <A to={site.pages[0].path} className="brand">{site.logo && <img src={site.logo} alt="" />}{site.name}</A>
-          {(docs || site.themes) && <div className="menu-tools">{docs && <Search index={site.index ?? []} />}{site.themes && <ThemeSwitch second={site.themes} />}</div>}
-          {(shown.length > 1 || site.auth || site.source) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
+          {(docs || site.themes || site.source) && <div className="menu-tools">{docs && <Search index={site.index ?? []} />}{site.themes && <ThemeSwitch second={site.themes} icons={site.themeIcons ?? []} />}{site.source && <a className="search-open icon" href={site.source.to} target="_blank" rel="noreferrer" title={site.source.label} aria-label={site.source.label}>{site.source.icon}</a>}</div>}
+          {(shown.length > 1 || site.auth) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
           <nav className={menu ? "open" : ""} aria-label="Pages">
-            {docs && source}
             {shown.length > 1 && groups.map((g) => (
               <div className="group" key={g ?? ""}>
                 {g && <span className="group-title">{g}</span>}
                 {shown.filter((p) => p.group === g).map((p) => <A key={p.path} to={p.path} current={p.path === path}>{p.title}</A>)}
               </div>
             ))}
-            {!docs && source}
             {user && <SignOut quiet />}
           </nav>
         </header>
@@ -249,7 +245,7 @@ function Search({ index }: { index: Entry[] }) {
   </>;
 }
 
-function ThemeSwitch({ second }: { second: "dark" | "light" }) {
+function ThemeSwitch({ second, icons }: { second: "dark" | "light"; icons: ReactNode[] }) {
   const root = document.documentElement;
   const isDark = () => (root.dataset.theme ?? (second === "light" || window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
   const [dark, set] = useState(() => {
@@ -261,7 +257,7 @@ function ThemeSwitch({ second }: { second: "dark" | "light" }) {
     set(isDark());
     try { window.localStorage.setItem("theme", root.dataset.theme); } catch { /* storage can be off */ }
   };
-  return <button className="search-open" onClick={flip} aria-label={dark ? "Use light colors" : "Use dark colors"}>{dark ? "Light" : "Dark"}</button>;
+  return <button className="search-open icon" onClick={flip} title={dark ? "Use light colors" : "Use dark colors"} aria-label={dark ? "Use light colors" : "Use dark colors"}>{icons[dark ? 0 : 1]}</button>;
 }
 
 // ---- layout ----
@@ -387,15 +383,15 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{c
 const Problem = ({ error }: { error?: string }) => (error ? <p className="problem" role="alert">{error}</p> : null);
 
 // ---- actions ----
-export function Button({ text, to, calls, look, line }: Look & { text: string; to?: string; calls?: string }) {
+export function Button({ text, icon, to, calls, look, line }: Look & { text: string; icon?: ReactNode; to?: string; calls?: string }) {
   const [state, set] = useState<{ busy?: boolean; error?: string; done?: boolean }>({});
-  if (to) return <span className={look} data-vpp={line}><A to={to} className="btn">{text}</A></span>;
+  if (to) return <span className={look} data-vpp={line}><A to={to} className={icon ? "btn icon" : "btn"} label={icon ? text : undefined}>{icon ?? text}</A></span>;
   const run = async () => {
     if (!calls) return;
     set({ busy: true });
     try { await api(calls, "POST"); set({ done: true }); changed(""); } catch (e) { set({ error: (e as Error).message }); }
   };
-  return <span className={look} data-vpp={line}><button className="btn" disabled={state.busy} onClick={run}>{text}</button>
+  return <span className={look} data-vpp={line}><button className={icon ? "btn icon" : "btn"} title={icon ? text : undefined} aria-label={icon ? text : undefined} disabled={state.busy} onClick={run}>{icon ?? text}</button>
     <span role="status" className="muted">{state.done ? " Done" : ""}</span><Problem error={state.error} /></span>;
 }
 export function SignInButton({ to, look, line }: Look & { to: string }) {
