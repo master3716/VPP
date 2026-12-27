@@ -1,4 +1,5 @@
 """Checks that a whole script makes sense and prepares it for the generators."""
+import base64
 import json
 import re
 
@@ -69,7 +70,7 @@ class Model:
 class App:
     def __init__(self, prog):
         self.prog, self.out = prog, Output()
-        self.requests = []
+        self.requests, self.assets = [], set()
         self.values = {}
         self.models = {n: Model(d, prog) for n, d in prog.data.items()}
         self.start = prog.name_loc or (min(loc for loc, _ in prog.targets.values()) if prog.targets else None)
@@ -89,18 +90,48 @@ class App:
             for s in prog.ui + [s for s in self.block(t) if s.head == "UI"]:
                 for m in s.mods:
                     rules[m.name] = (m.args[0], m.loc)
-                    if "dark" in m.kwargs:
-                        if not isinstance(m.kwargs["dark"], str):
-                            raise VppError("UI.palette: put the dark palette in quotes", m.loc)
-                        rules["dark"] = (m.kwargs["dark"], m.loc)
+                    if len(m.kwargs) > 1:
+                        raise VppError("UI.palette takes dark: or light:, not both", m.loc)
+                    for other, word in m.kwargs.items():
+                        if not isinstance(word, str):
+                            raise VppError(f"UI.palette: put the {other} palette in quotes", m.loc)
+                        rules["other"], rules["other-mode"] = (word, m.loc), (other, m.loc)
             self.ui[t] = rules
         self.ask_words()
+        for s in walk(self.block("web-ui")):
+            if s.head == "image" and not re.match(r"https?://", s.args[0]):
+                s.args[0] = self.asset(s.args[0], s.loc)
+            if s.mod("picture"):
+                s.mod("picture").args[0] = self.asset(s.mod("picture").args[0], s.loc)
+        if "logo" in self.ui["web-ui"]:
+            name, loc = self.ui["web-ui"]["logo"]
+            self.ui["web-ui"]["logo"] = (self.asset(name, loc), loc)
 
     def block(self, target):
         return self.prog.targets.get(target, (None, []))[1]
 
     def loc(self, target):
         return self.prog.targets[target][0]
+
+    def asset(self, name, loc):
+        """A picture next to the script, as a data: address, so the program needs no other files."""
+        kinds = {".svg": "svg+xml", ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".gif": "gif", ".webp": "webp"}
+        root = self.prog.path.resolve().parent
+        path = (root / name).resolve()
+        if path.suffix.lower() not in kinds:
+            raise VppError(f"{name!r} is not a picture", loc, "use " + ", ".join(kinds))
+        if root not in path.parents:
+            raise VppError(f"{name} is outside the script's folder", loc, "move it next to the script")
+        try:
+            data = path.read_bytes()
+        except OSError:
+            raise VppError(f"cannot find the picture {name}", loc)
+        if len(data) > 2_000_000:
+            raise VppError(f"{name} is over 2 MB", loc, "make it smaller")
+        if path.suffix.lower() == ".svg":
+            data = data.replace(b"\r\n", b"\n")
+        self.assets.add(name.replace("\\", "/"))
+        return f"data:image/{kinds[path.suffix.lower()]};base64," + base64.b64encode(data).decode()
 
     def request(self, r):
         if r.id not in [x.id for x in self.requests]:
@@ -293,9 +324,9 @@ class App:
                 self.ui[t][rule] = (self.request(make(word, loc)), loc)
                 if word == "plain":
                     self.out.decide(loc, f"Uses the built-in 'plain' {rule}. Change it with UI.{rule}().")
-            if t == "web-ui" and "dark" in self.ui[t]:
-                word, loc = self.ui[t]["dark"]
-                self.ui[t]["dark"] = (self.request(resolve.palette_request(word, loc)), loc)
+            if t == "web-ui" and "other" in self.ui[t]:
+                word, loc = self.ui[t]["other"]
+                self.ui[t]["other"] = (self.request(resolve.palette_request(word, loc)), loc)
         self.styles = {}
         for s in walk(self.block("web-ui")):
             m = s.mod("style")

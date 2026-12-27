@@ -2,12 +2,13 @@
 app("V++")
 
 with web-ui:
-    UI.palette("plain", dark: "midnight")
+    UI.palette("dark purple", light: "lavender")
+    UI.logo("images/logo.svg")
     UI.style("apple")
     UI.layout(docs)
 
     page("Introduction", "/").group("Start"):
-        hero("Say what you want. Get real Rust and React.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app."):
+        hero("Say what you want. Get real Rust and React.", "V++ is a small language that is simpler than Python. One script becomes a web app, a website, a Helm chart or a terminal app.").picture("images/vee.svg", "Vee, the purple V++ monkey, waving hello"):
             button("Build your first app").to("/start")
             button("See the examples").to("/examples").style("quiet outline")
         code("""
@@ -298,7 +299,18 @@ with web-ui:
             text("A script with only `with web-ui:` becomes plain files. Upload `build/<name>/web/dist` to any web host.")
         section("Make a docs site like this one"):
             text("One rule adds the search, the page outline and the next links. The [source of this site](https://github.com/master3716/VPP/blob/main/docs/docs.vpp) is a good start.")
-            code("UI.layout(docs)").lang(vpp)
+            code("""
+                UI.layout(docs)
+                UI.logo("images/logo.svg")
+                UI.palette("dark purple", light: "lavender")
+            """).lang(vpp)
+        section("Use your own pictures"):
+            text("Put the files next to the script. They are built into the program, so nothing else has to be uploaded.")
+            code("""
+                page("Home", "/"):
+                    hero("Hello").picture("images/me.png", "A photo of me")
+                    image("images/cat.png", "A cat").size(300)
+            """).lang(vpp)
 
     page("Fix a problem", "/problems").group("Guides"):
         hero("Fix a problem", "Messages you may see, and what to do.")
@@ -348,7 +360,7 @@ with web-ui:
             text("Two computers have the same program when `vpp compile` prints the same fingerprint. The fingerprint covers every generated source file.")
 
     page("The gate", "/gate").group("How it works"):
-        hero("The gate", "Rust does not let unsafe memory through. V++ does not let through code that agents disagree about.")
+        hero("The gate", "Rust does not let unsafe memory through. V++ does not let through code that agents disagree about.").picture("images/vee-guard.svg", "Vee the monkey holding the V++ shield")
         section("What has to pass"):
             text("`vpp build` and `vpp run` make both of these checks every time. No option skips them.")
             static-table("Check", "Who does it", "How often"):
@@ -489,7 +501,37 @@ with web-ui:
         text("Results go to `build/<name>` next to the script. Choose another folder with `--out`.")
 
     page("What does not work yet", "/limits").group("How it works"):
-        hero("What does not work yet", "This is version 0.1. These are the gaps to know about.")
+        hero("What does not work yet", "This is version 0.1. These are the gaps to know about.").picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
         list("**Changing data later.** Tables are created when they are missing, but an existing table is not changed when you change its fields.", "**Links to users.** A field cannot link to the login data. Use `.owned()` to give each user their own rows.", "**Accounts.** There is no password reset, email check or sign-in with other services.", "**Files.** There are no uploads.", "**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the message is lost. The log says so.", "**Databases in Kubernetes.** The chart runs one copy, without backups.", "**AI code.** Three agents review code from `.does()` and `widget()`, but they read it and do not run it. Test what matters to you.", "**Fixed words use templates.** The AI writes the open words. The code for fixed words comes from the compiler itself.")
+
+    page("Meet Vee", "/vee").group("More"):
+        hero("Meet Vee", "Vee is the V++ mascot. She is a vervet, a small and clever monkey whose name starts with V. Look at her brow and you will find a V there too.").picture("images/vee.svg", "Vee waving, with two plus signs above her hand")
+        section("Her jobs"):
+            grid(3):
+                card("Saying hello"):
+                    image("images/vee.svg", "Vee waving").size(150)
+                    text("Welcomes new people.")
+                card("Guarding the gate"):
+                    image("images/vee-guard.svg", "Vee holding the shield").size(150)
+                    text("Stops code that [agents disagree on](/gate).")
+                card("Not looking"):
+                    image("images/vee-oops.svg", "Vee covering her eyes").size(150)
+                    text("For when something [does not work yet](/limits).")
+        section("The logo"):
+            row:
+                image("images/logo.svg", "The V++ logo, a purple shield with a V and two plus signs").size(130)
+                column:
+                    text("A shield that points down like the V inside it. It stands for the gate that every program has to pass.")
+                    text("Leave some space around it, and do not stretch it or change its colors.")
+        section("Colors"):
+            static-table("Name", "Color", "Used for"):
+                line("Deep purple", "`#2a1052`", "The shield")
+                line("Fur", "`#7443cf`", "Vee, and edges")
+                line("Bright", "`#a878ff`", "The plus signs, and highlights")
+                line("Lilac", "`#d9c4ff`", "Soft details")
+                line("Night", "`#160a2b`", "Backgrounds")
+            text("In your own scripts, `UI.palette(\"dark purple\")` gives you a matching look.")
+        section("Files"):
+            text("All of them are in the [brand folder](https://github.com/master3716/VPP/tree/main/brand), as SVG.")
 
 include("reference.vpp")

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 40 360 430" width="400" height="480" role="img" aria-label="Vee covering her eyes">
+<title>Vee covering her eyes</title>
+<path d="M262 404C340 420 372 366 352 312C338 276 300 290 308 318" fill="none" stroke="#4b2191" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M200 236C264 236 288 320 284 380C282 428 244 440 200 440C156 440 118 428 116 380C112 320 136 236 200 236Z" fill="#7443cf"/>
+<path d="M200 268C238 268 250 330 248 376C246 414 226 424 200 424C174 424 154 414 152 376C150 330 162 268 200 268Z" fill="#d9c4ff"/>
+<path d="M178 326L200 372L222 326" fill="none" stroke="#4b2191" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M140 392Q104 410 118 436" fill="none" stroke="#7443cf" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/><path d="M260 392Q296 410 282 436" fill="none" stroke="#7443cf" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="#40207a"><ellipse cx="112" cy="444" rx="35" ry="16"/><ellipse cx="288" cy="444" rx="35" ry="16"/></g>
+<g transform="translate(200 170)">
+<g fill="#7443cf"><circle cx="-96" cy="8" r="31"/><circle cx="96" cy="8" r="31"/></g>
+<g fill="#25103f"><circle cx="-98" cy="9" r="19"/><circle cx="98" cy="9" r="19"/></g>
+<path d="M-94 14C-98 -56 -54 -98 0 -98C54 -98 98 -56 94 14C90 66 48 92 0 92C-48 92 -90 66 -94 14Z" fill="#7443cf"/>
+<path d="M-20 -95Q-13 -122 2 -118Q-2 -110 4 -106Q14 -116 24 -108Q14 -104 18 -94Z" fill="#7443cf"/>
+<path d="M-74 -20L-100 34L-84 32L-90 62L-70 56L-66 82L-40 70L-24 92H24L40 70L66 82L70 56L90 62L84 32L100 34L74 -20Z" fill="#d9c4ff" stroke="#d9c4ff" stroke-width="6" stroke-linejoin="round"/>
+<path d="M-58 -26C-34 -36 -12 -24 0 -10C12 -24 34 -36 58 -26C72 -2 66 32 48 54C36 78 18 86 0 86C-18 86 -36 78 -48 54C-66 32 -72 -2 -58 -26Z" fill="#25103f"/>
+<path d="M-72 -26C-66 -56 -24 -58 0 -20C24 -58 66 -56 72 -26" fill="none" stroke="#f3ebff" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+
+<path d="M-7 27Q0 23 7 27Q5 35 0 35Q-5 35 -7 27Z" fill="#d9c4ff"/>
+<path d="M-18 56Q-9 46 0 55T18 54" stroke="#f3ebff" stroke-width="6" fill="none" stroke-linecap="round"/>
+</g>
+<path d="M134 296Q50 270 152 176" fill="none" stroke="#7443cf" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/><path d="M266 296Q350 270 248 176" fill="none" stroke="#7443cf" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+<ellipse cx="166" cy="170" rx="25" ry="21" fill="#40207a"/><path d="M151 166V144" fill="none" stroke="#40207a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M166 166V139" fill="none" stroke="#40207a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M181 166V144" fill="none" stroke="#40207a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M158.5 146V166" stroke="#25103f" stroke-width="3" stroke-linecap="round"/><path d="M173.5 146V166" stroke="#25103f" stroke-width="3" stroke-linecap="round"/><ellipse cx="234" cy="170" rx="25" ry="21" fill="#40207a"/><path d="M219 166V144" fill="none" stroke="#40207a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M234 166V139" fill="none" stroke="#40207a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M249 166V144" fill="none" stroke="#40207a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M226.5 146V166" stroke="#25103f" stroke-width="3" stroke-linecap="round"/><path d="M241.5 146V166" stroke="#25103f" stroke-width="3" stroke-linecap="round"/>
+</svg>

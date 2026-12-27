@@ -77,7 +77,7 @@ function useApi<T>(path: string | null, watch: string, live = false) {
 
 // ---- pages ----
 interface Site {
-  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: boolean;
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; logo?: string;
 }
 type User = { id: number; email: string } | null | undefined;
 const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void } | null>(null);
@@ -141,8 +141,8 @@ export function Site(site: Site) {
       <div className={site.layout === "top" ? "site" : `site side ${site.layout}`}>
         <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
         <header className="menu">
-          <A to={site.pages[0].path} className="brand">{site.name}</A>
-          {(docs || site.themes) && <div className="menu-tools">{docs && <Search index={site.index ?? []} />}{site.themes && <ThemeSwitch />}</div>}
+          <A to={site.pages[0].path} className="brand">{site.logo && <img src={site.logo} alt="" />}{site.name}</A>
+          {(docs || site.themes) && <div className="menu-tools">{docs && <Search index={site.index ?? []} />}{site.themes && <ThemeSwitch second={site.themes} />}</div>}
           {(shown.length > 1 || site.auth) && <button className="btn quiet burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button>}
           <nav className={menu ? "open" : ""} aria-label="Pages">
             {shown.length > 1 && groups.map((g) => (
@@ -245,9 +245,9 @@ function Search({ index }: { index: Entry[] }) {
   </>;
 }
 
-function ThemeSwitch() {
+function ThemeSwitch({ second }: { second: "dark" | "light" }) {
   const root = document.documentElement;
-  const isDark = () => (root.dataset.theme ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+  const isDark = () => (root.dataset.theme ?? (second === "light" || window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
   const [dark, set] = useState(() => {
     try { const t = window.localStorage.getItem("theme"); if (t && !root.dataset.theme) root.dataset.theme = t; } catch { /* storage can be off */ }
     return isDark();
@@ -278,9 +278,10 @@ export const Column = ({ look, line, children }: Box) => <div className={cx("sta
 export const Grid = ({ columns, look, line, children }: Box & { columns: number }) => (
   <div className={cx("grid", look)} data-vpp={line} style={{ "--columns": columns } as React.CSSProperties}>{children}</div>
 );
-export const Hero = ({ title, text, look, line, children }: Box & { title: string; text?: string }) => (
-  <div className={cx("hero stack", look)} data-vpp={line}><h1>{title}</h1>{text && <p className="lead"><Rich text={text} /></p>}
-    {children && <div className="row">{children}</div>}</div>
+export const Hero = ({ title, text, picture, alt, look, line, children }: Box & { title: string; text?: string; picture?: string; alt?: string }) => (
+  <div className={cx("hero stack", picture && "with-picture", look)} data-vpp={line}>
+    <div className="stack"><h1>{title}</h1>{text && <p className="lead"><Rich text={text} /></p>}{children && <div className="row">{children}</div>}</div>
+    {picture && <img src={picture} alt={alt} />}</div>
 );
 export const Details = ({ title, look, line, children }: Box & { title: string }) => (
   <details className={cx("details", look)} data-vpp={line}><summary>{title}</summary><div className="stack">{children}</div></details>
@@ -370,7 +371,7 @@ export const Quote = ({ text, by, look, line }: Look & { text: string; by?: stri
   <blockquote className={look} data-vpp={line}><Rich text={text} />{by && <footer>{by}</footer>}</blockquote>
 );
 export const Badge = ({ text, look, line }: Look & { text: string }) => <span className={cx("badge", look)} data-vpp={line}>{text}</span>;
-export const Picture = ({ src, alt, look, line }: Look & { src: string; alt: string }) => <img className={look} src={src} alt={alt} loading="lazy" data-vpp={line} />;
+export const Picture = ({ src, alt, width, look, line }: Look & { src: string; alt: string; width?: number }) => <img className={look} src={src} alt={alt} style={width ? { width } : undefined} loading="lazy" data-vpp={line} />;
 export const Link = ({ text, to, look, line }: Look & { text: string; to: string }) => <span className={look} data-vpp={line}><A to={to}>{text}</A></span>;
 export const StaticTable = ({ head, rows, look, line }: Look & { head: string[]; rows: string[][] }) => (
   <div className={cx("scroll", look)} tabIndex={0} data-vpp={line}><table><thead><tr>{head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>

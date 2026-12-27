@@ -50,6 +50,8 @@ PALETTES = {
     "midnight": _p("dark", 270, 195, "balanced", "tinted", 270),
     "ember": _p("dark", 45, 15, "vivid", "tinted", 45),
     "mono": _p("light", 0, 0, "none", "neutral", 0),
+    "dark purple": _p("dark", 300, 330, "vivid", "strong", 300),
+    "lavender": _p("light", 300, 330, "vivid", "tinted", 300),
     "matrix": _p("dark", 150, 135, "vivid", "tinted", 150),
 }
 

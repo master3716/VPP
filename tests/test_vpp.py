@@ -95,6 +95,23 @@ class Same(Base):
             compiler.write(self.make(WEB + '        text("a")\n'), self.dir / "out")
 
 
+class Pictures(Base):
+    SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">\n</svg>\n'
+
+    def test_pictures_are_built_in_and_reach_every_agent(self):
+        (self.dir / "images").mkdir()
+        (self.dir / "images" / "a.svg").write_text(self.SVG, newline="")
+        p = self.script('UI.logo("images/a.svg")\n' + WEB + '        image("images/a.svg", "A").size(30)\n')
+        first = compiler.digest(compiler.generate(compiler.load(p)))
+        self.assertEqual(review.gate(p, "m", show=lambda *_: None)[1]["fingerprint"], first)
+        (self.dir / "images" / "a.svg").write_text(self.SVG.replace("\n", "\r\n"), newline="")
+        self.assertEqual(first, compiler.digest(compiler.generate(compiler.load(p))))
+
+    def test_picture_mistakes(self):
+        for name, message in (("no.svg", "cannot find"), ("../a.svg", "outside"), ("a.exe", "not a picture")):
+            self.fails(WEB + f'        image("{name}", "A")\n', message)
+
+
 class Mistakes(Base):
     def test_messages(self):
         be = DATA + "with backend:\n"
@@ -193,7 +210,7 @@ class Docs(Base):
                 continue
             with self.subTest(str(loc)):
                 n += 1
-                code = code.replace('include("more.vpp")', "")
+                code = re.sub(r'include\("more.vpp"\)|UI\.logo\(.*?\)|\.picture\(.*?\)|image\(.*?\)\.size\(300\)', lambda m: 'text("a")' if m[0][:5] == "image" else "", code)
                 if code.startswith("table"):
                     code = 'page("a", "/"):\n    ' + code
                 if not code.startswith(("with", "data", "app")):

@@ -73,6 +73,8 @@ MODS = {
     "health": Mod("path:str", "Path that answers when the service is well."),
     "run": Mod("command:str", "Command to run instead of the image's own."),
     "needs": Mod("*what:postgres|rabbitmq", "Passes the connection address of a service in this chart."),
+    "size": Mod("width:int", "Width in pixels. It never grows wider than the screen."),
+    "picture": Mod("file:str words:str", "A picture beside the title, with words for people who cannot see it."),
     "schedule": Mod("cron:str", "When to run, in cron format."),
     "storage": Mod("size:size", "Disk size. Default 5gb."),
     "every": Mod("gap:duration", "How often to run again. Default 5 seconds."),
@@ -103,7 +105,7 @@ _K = [
     Keyword("web-ui", "page", "title:str path:str", "A page at its own address. Pages fill the menu.",
             'page("Tasks", "/tasks").private():', ("private", "group", "hidden"), "required"),
     Keyword("web-ui", "hero", "title:str text:str?", "A large opening with room for buttons.",
-            'hero("Get it done", "A task list for small teams"):', STYLED, "optional"),
+            'hero("Get it done", "A task list for small teams"):', ("picture",) + STYLED, "optional"),
     Keyword("web-ui", "section", "title:str?", "A part of the page with an optional title.", 'section("Open tasks"):',
             STYLED, "required"),
     Keyword("web-ui", "card", "title:str?", "A box. With .to() the whole box is a link.", 'card("New task"):', ("to",) + STYLED,
@@ -130,8 +132,8 @@ _K = [
             ("kind",) + STYLED),
     Keyword("web-ui", "quote", "text:str", "A quotation.", 'quote("It just works").by("A user")', ("by",) + STYLED),
     Keyword("web-ui", "badge", "text:str", "A small label.", 'badge("New")', STYLED),
-    Keyword("web-ui", "image", "src:str alt:str", "A picture, with words for people who cannot see it.",
-            'image("https://example.com/cat.png", "A cat")', STYLED),
+    Keyword("web-ui", "image", "src:str alt:str", "A picture from the web or from a file next to the script, with words for people who cannot see it.",
+            'image("images/cat.png", "A cat").size(300)', ("size",) + STYLED),
     Keyword("web-ui", "link", "text:str", "A link.", 'link("Read more").to("/about")', ("to",) + STYLED),
     Keyword("web-ui", "divider", "", "A line.", "divider()"),
     Keyword("web-ui", "static-table", "*titles:str", "A table you fill in yourself.", 'static-table("Plan", "Price"):',
@@ -185,7 +187,8 @@ _K = [
 KEYWORDS = {(k.target, k.name): k for k in _K}
 
 UI_RULES = {
-    "palette": Mod("word:str", "Colors for the whole app, by name. Add dark: for a second palette and a light/dark switch.", "dark"),
+    "palette": Mod("word:str", "Colors for the whole app, by name. Add dark: or light: for a second palette and a switch.", "dark light"),
+    "logo": Mod("file:str", "A picture beside the app's name, and the icon in the browser tab."),
     "style": Mod("word:str", "A look for the whole app, by name."),
     "layout": Mod("where:top|side|docs", "Where the menu goes. Default top. docs adds search, a page outline and next links."),
     "direction": Mod("way:ltr|rtl", "Reading direction. Use rtl for Hebrew or Arabic."),
@@ -274,6 +277,8 @@ def check_stmt(s, target, prog):
             r = UI_RULES.get(m.name)
             if not r:
                 raise VppError(f"unknown rule UI.{m.name}", m.loc, suggest(m.name, UI_RULES))
+            if target == "tui" and m.name not in ("palette", "style"):
+                raise VppError(f"UI.{m.name} only works on the web", m.loc)
             check_args(f"UI.{m.name}", r.sig, r.kwargs, m, m.loc, prog)
         return
     k = KEYWORDS.get((target, s.head))

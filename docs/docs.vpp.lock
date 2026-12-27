@@ -1,57 +1,57 @@
 {
   "vpp-lock": 1,
   "words": {
-    "palette:2a0e026005de": {
+    "palette:bf64c9fcf3c6": {
       "by": "V++ library",
       "kind": "palette",
       "value": {
-        "accent_hue": 180,
-        "background": "neutral",
-        "background_hue": 255,
+        "accent_hue": 330,
+        "background": "strong",
+        "background_hue": 300,
         "colors": {
-          "accent": "#007a6b",
-          "background": "#f9f9f9",
-          "border": "#dbdbdb",
-          "danger": "#c13c36",
-          "muted": "#5d5d5d",
-          "on_primary": "#ffffff",
-          "primary": "#2a6cba",
-          "raised": "#f0f0f0",
-          "success": "#1d7d3e",
-          "surface": "#ffffff",
-          "text": "#1f1f1f"
-        },
-        "mode": "light",
-        "primary_hue": 255,
-        "vividness": "balanced"
-      },
-      "word": "plain"
-    },
-    "palette:e2adc683f1df": {
-      "by": "V++ library",
-      "kind": "palette",
-      "value": {
-        "accent_hue": 195,
-        "background": "tinted",
-        "background_hue": 270,
-        "colors": {
-          "accent": "#16bbbc",
-          "background": "#0f1118",
-          "border": "#363942",
+          "accent": "#e76edf",
+          "background": "#140e1d",
+          "border": "#3c3549",
           "danger": "#fd7468",
-          "muted": "#a7abb4",
-          "on_primary": "#0e111b",
-          "primary": "#839ffc",
-          "raised": "#242730",
+          "muted": "#ada7bb",
+          "on_primary": "#131019",
+          "primary": "#b688fe",
+          "raised": "#2a2437",
           "success": "#62bb78",
-          "surface": "#191c23",
-          "text": "#eceef3"
+          "surface": "#1e1829",
+          "text": "#f0ecf7"
         },
         "mode": "dark",
-        "primary_hue": 270,
-        "vividness": "balanced"
+        "primary_hue": 300,
+        "vividness": "vivid"
       },
-      "word": "midnight"
+      "word": "dark purple"
+    },
+    "palette:c7d7eda10db3": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 330,
+        "background": "tinted",
+        "background_hue": 300,
+        "colors": {
+          "accent": "#b139ab",
+          "background": "#faf8ff",
+          "border": "#dcd8e4",
+          "danger": "#c13c36",
+          "muted": "#5f5c65",
+          "on_primary": "#ffffff",
+          "primary": "#864ad2",
+          "raised": "#f1eef8",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#201e25"
+        },
+        "mode": "light",
+        "primary_hue": 300,
+        "vividness": "vivid"
+      },
+      "word": "lavender"
     },
     "style:283972f9ccb3": {
       "by": "V++ library",

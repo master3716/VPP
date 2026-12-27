@@ -50,7 +50,7 @@ def cmd_new(a):
     if p.exists():
         raise VppError(f"{p} already exists")
     p.write_text(STARTER, encoding="utf-8", newline="\n")
-    print(f"Wrote {p}. Next: vpp run {p}")
+    print(f"Vee wrote {p} for you. Next: vpp run {p}")
 
 
 def cmd_check(a):
@@ -221,7 +221,20 @@ def cmd_keywords(a):
         print(f"  {k.name:<13} {k.summary}\n  {'':<13} {k.example}")
 
 
+VEE = r"""
+      .--^--.
+   .-( \   / )-.     V++ {version}
+  (  | (o o) |  )    Say what you want. Get real Rust and React.
+   '-|  .v.  |-'
+      \ '-' /        New here?  vpp new hello.vpp
+       '---'         All commands:  vpp --help
+"""
+
+
 def main(argv=None):
+    if not (sys.argv[1:] if argv is None else argv):
+        print(VEE.replace("{version}", __version__))
+        return
     p = argparse.ArgumentParser(prog="vpp", description="The V++ compiler.")
     p.add_argument("--version", action="version", version=f"V++ {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)

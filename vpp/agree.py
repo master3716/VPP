@@ -70,6 +70,7 @@ def prepare(src, folder, agents, fresh, model):
                        hint="run 'vpp build' first, or use --fresh to see how agents answer on their own")
     files, plan = sources(src), {"script": src.name, "fresh": fresh, "agents": []}
     plan["inputs"] = {}
+    files = sorted({*files, *app.assets})
     for n in files:
         plan["inputs"][n] = sha_text(src.parent / n)
     lock = compiler.lock_path(src)
