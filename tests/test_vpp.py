@@ -706,7 +706,7 @@ class Race(Base):
     def test_version_that_does_not_compile_is_out(self):
         self.assertIn("does not compile", self.go(cpp=SUM["cpp"].replace("uint64_t t", "nonsense t"))["race"]["out"]["cpp"])
 
-    @unittest.skipUnless(sys.platform == "linux", "needs the memory checker")
+    @unittest.skipUnless(sys.platform == "linux" and not os.environ.get("VPP_BARE"), "needs the memory checker")
     def test_reading_past_the_end_is_caught(self):
         self.assertIn("memory", self.go(c=SUM_C.replace("i < in_values_len", "i <= in_values_len"))["race"]["out"]["c"])
 

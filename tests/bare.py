@@ -62,7 +62,7 @@ def session(app, first):
 def main():
     here = Path(tempfile.mkdtemp(prefix="bare pc "))
     keep = [r"C:\Windows\System32", r"C:\Windows"] if WINDOWS else ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-    os.environ.update(PATH=os.pathsep.join(keep), VPP_HOME=str(here / "home"), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8", DOCKER_HOST="tcp://127.0.0.1:1")
+    os.environ.update(PATH=os.pathsep.join(keep), VPP_HOME=str(here / "home"), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8", VPP_BARE="1", DOCKER_HOST="tcp://127.0.0.1:1")
     for name in ("node", "cargo", "postgres", *([] if sys.platform == "darwin" else ["cc", "gcc", "clang"])):
         assert not shutil.which(name), f"{name} is on this computer, so this test shows nothing"
     subprocess.run([sys.executable, "-m", "vpp", "init", "app"], cwd=here, check=True)

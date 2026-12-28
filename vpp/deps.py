@@ -19,7 +19,7 @@ from pathlib import Path
 from .parser import VppError
 
 WINDOWS = os.name == "nt"
-NODE, NPM, RUST, RUSTUP, PG, ZIG, CRT = "24.24.0", "11.21.3", "1.100.1", "1.28.2", "17.12.0-beta.19", "0.17.1", "14.51.36231"
+NODE, NPM, RUST, RUSTUP, PG, ZIG, GCC = "24.24.0", "11.21.3", "1.100.1", "1.28.2", "17.12.0-beta.19", "0.17.1", "2.12.1"
 NEED_NODE, NEED_RUST = (22, 13), (1, 88)
 _PY = "https://files.pythonhosted.org/packages/"
 # For each system: the name each project uses for it, and the checksum its download must have.
@@ -39,13 +39,13 @@ PGS = {
     "macos-arm64": ("darwin-arm64", "sha512-9JObUQ/ocZG31vGTi6dRppA98Y5SaYFs2xfyEtioMTs2V79aO+kb5l2U7ElnVNcmKr+/uXLzsVkAiNEwD81BMw=="),
 }
 ZIGS = {
-    "windows-x64": ("c8/6c/2013114fa780f0cf490cdc98bdd5bf7dce706a5dbd86e50ec4132cf7d4b1/ziglang-0.17.1-py3-none-win_amd64.whl",
-                    "69c3dfc3aff6a297ec4017aa904782c0e450eb988982d7f675d83edce27526fb"),
     "linux-x64": ("59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl",
                   "ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54"),
     "linux-arm64": ("91/72/bb7c4f098ba3e535fa2ebefd9f26327ba63fb0672562959255cb5dd37aff/ziglang-0.17.1-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl",
                     "b7c5f02fccd40f89b999ee16a1f5ddced56e6182370f8affe494bcf8a28cf07e"),
 }
+GCC_FILE = (f"https://github.com/skeeto/w64devkit/releases/download/v{GCC}/w64devkit-x64-{GCC}.7z.exe",
+            "4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a")
 CRT_FILE = ("98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl",
             "89f70d1a37bb64164cdb09d02dd82d6b1400e1310be2995b4ed5a9f23efe2222")
 RUSTS = {"windows-x64": "x86_64-pc-windows-gnu", "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu",
@@ -174,7 +174,7 @@ def use(where, first=True):
 def known():
     """Puts what was installed before at the end of the PATH, behind the user's own tools."""
     agents = home() / "agents"
-    for p in (folder("node", NODE) / "bin", folder("rust", RUST) / "bin", folder("c", ZIG) / "bin", agents if WINDOWS else agents / "bin"):
+    for p in (folder("node", NODE) / "bin", folder("rust", RUST) / "bin", folder("c", GCC if WINDOWS else ZIG) / "bin", agents if WINDOWS else agents / "bin"):
         if p.exists():
             use(p, first=False)
 
@@ -231,26 +231,6 @@ done
 here=$(cd "$(dirname "$0")" && pwd)
 exec "$here/../zig/zig" %s "$@"
 '''
-WINDOWS_CC = '''
-use std::{env, process};
-fn main() {
-    let me = env::current_exe().unwrap();
-    let name = me.file_stem().unwrap().to_string_lossy().to_lowercase();
-    let kind = match name.as_str() { "gcc" => "cc", "g++" => "c++", other => other };
-    let zig = me.parent().unwrap().parent().unwrap().join("zig").join("zig.exe");
-    let mut args = env::args_os().skip(1).peekable();
-    let mut give = Vec::new();
-    while let Some(a) = args.next() {
-        if !a.to_string_lossy().starts_with("--target=") { give.push(a); }
-    }
-    match process::Command::new(zig).arg(kind).args(if kind.starts_with('c') { &["-fno-sanitize=undefined"][..] } else { &[] }).args(give).status() {
-        Ok(s) => process::exit(s.code().unwrap_or(1)),
-        Err(e) => { eprintln!("{e}"); process::exit(1) }
-    }
-}
-'''
-
-
 def c_names(lang):
     names = ("cc", "gcc", "clang") if lang == "c" else ("c++", "g++", "clang++")
     return next((p for p in map(shutil.which, names) if p), None)
@@ -267,34 +247,36 @@ def mac_tools():
 
 
 def c():
-    """Makes sure there are C and C++ compilers."""
+    """Makes sure there are C and C++ compilers, and the tools that come with them."""
     if sys.platform == "darwin":
         return mac_tools()
-    if c_names("c") and c_names("cpp"):
+    if c_names("c") and c_names("cpp") and shutil.which("ar") and (not WINDOWS or shutil.which("dlltool")):
         return
-    if not allowed() or system() not in ZIGS:
-        return  # the caller says what is missing
-    path, want = ZIGS[system()]
-    if WINDOWS:
-        rust(c_too=False)
+    if allowed():  # without one, the caller says what is missing
+        use(install("c", GCC if WINDOWS else ZIG, make_gcc if WINDOWS else make_zig) / "bin", first=False)
 
-    def make(d):
-        unpack(fetch(_PY + path, want, f"a C and C++ compiler, Zig {ZIG}"), d / "zig", "ziglang/")
-        b = d / "bin"
-        b.mkdir()
-        if WINDOWS:
-            (d / "cc.rs").write_text(WINDOWS_CC, encoding="utf-8")
-            r = subprocess.run([shutil.which("rustc"), "-O", str(d / "cc.rs"), "-o", str(b / "gcc.exe")], capture_output=True, text=True, errors="replace")
-            if r.returncode:
-                raise VppError(f"could not set up the C compiler: {r.stderr.strip()[:500]}")
-            for name in ("g++", "ar", "dlltool"):  # it looks at its own name
-                shutil.copy(b / "gcc.exe", b / f"{name}.exe")
-        else:
-            (d / "zig" / "zig").chmod(0o755)
-            for name, kind in (("cc", "cc -fno-sanitize=undefined"), ("c++", "c++ -fno-sanitize=undefined"), ("ar", "ar")):
-                (b / name).write_text(UNIX_CC % kind, encoding="utf-8")
-                (b / name).chmod(0o755)
-    use(install("c", ZIG, make) / "bin", first=False)
+
+def make_gcc(d):
+    pack = d / "gcc.exe"  # an archive that unpacks itself
+    pack.write_bytes(fetch(*GCC_FILE, f"a C and C++ compiler, GCC from w64devkit {GCC}"))
+    r = subprocess.run([str(pack), "-y", f"-o{d}"], capture_output=True)
+    pack.unlink()
+    if r.returncode or not (d / "w64devkit" / "bin" / "gcc.exe").exists():
+        raise VppError(f"could not unpack the C compiler (code {r.returncode})")
+    for part in (d / "w64devkit").iterdir():
+        os.replace(part, d / part.name)
+    (d / "w64devkit").rmdir()
+
+
+def make_zig(d):
+    path, want = ZIGS[system()]
+    unpack(fetch(_PY + path, want, f"a C and C++ compiler, Zig {ZIG}"), d / "zig", "ziglang/")
+    (d / "zig" / "zig").chmod(0o755)
+    (d / "bin").mkdir()
+    for name, kind in (("cc", "cc -fno-sanitize=undefined"), ("c++", "c++ -fno-sanitize=undefined"), ("ar", "ar")):
+        p = d / "bin" / name
+        p.write_text(UNIX_CC % kind, encoding="utf-8")
+        p.chmod(0o755)
 
 
 def links(rustc):
@@ -315,7 +297,7 @@ def links(rustc):
     return r.returncode == 0
 
 
-def rust(c_too=True):
+def rust():
     """Makes sure cargo and rustc work, and the C compiler that some libraries need. Returns the path of cargo."""
     global _rust
     if not _rust:
@@ -328,12 +310,14 @@ def rust(c_too=True):
             if not allowed():
                 raise missing("Rust 1.88 or newer", "https://rustup.rs")
             use(install("rust", RUST, make_rust) / "bin")
+            if WINDOWS:
+                c()
             cargo, rustc = shutil.which("cargo"), shutil.which("rustc")
             if not links(rustc):
                 raise VppError("Rust is installed, but it cannot make programs here", hint="install a C compiler, such as gcc, then try again")
+        if WINDOWS and not shutil.which("gcc") and "-gnu" in subprocess.run([rustc, "-vV"], capture_output=True, text=True).stdout:
+            c()  # some libraries have C code
         _rust = cargo
-    if c_too and WINDOWS and "-gnu" in subprocess.run([shutil.which("rustc"), "-vV"], capture_output=True, text=True).stdout:
-        c()
     return _rust
 
 
