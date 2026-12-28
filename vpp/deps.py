@@ -243,7 +243,7 @@ fn main() {
     while let Some(a) = args.next() {
         if !a.to_string_lossy().starts_with("--target=") { give.push(a); }
     }
-    match process::Command::new(zig).arg(kind).args(give).status() {
+    match process::Command::new(zig).arg(kind).args(if kind.starts_with('c') { &["-fno-sanitize=undefined"][..] } else { &[] }).args(give).status() {
         Ok(s) => process::exit(s.code().unwrap_or(1)),
         Err(e) => { eprintln!("{e}"); process::exit(1) }
     }
@@ -291,7 +291,7 @@ def c():
                 shutil.copy(b / "gcc.exe", b / f"{name}.exe")
         else:
             (d / "zig" / "zig").chmod(0o755)
-            for name, kind in (("cc", "cc"), ("c++", "c++"), ("ar", "ar")):
+            for name, kind in (("cc", "cc -fno-sanitize=undefined"), ("c++", "c++ -fno-sanitize=undefined"), ("ar", "ar")):
                 (b / name).write_text(UNIX_CC % kind, encoding="utf-8")
                 (b / name).chmod(0o755)
     use(install("c", ZIG, make) / "bin", first=False)

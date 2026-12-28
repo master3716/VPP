@@ -95,7 +95,8 @@ def cargo(app, folder, part):
         if d.get("reason") != "compiler-message" or m.get("level") != "error":
             continue
         if not m.get("spans") and not m["message"].startswith("aborting due to"):  # about a tool, not about the code
-            msgs.append(m["message"][:1500])
+            more = "\n".join(c["message"] for c in m.get("children", []) if "undefined" in c["message"] or "error" in c["message"].lower())
+            msgs.append(m["message"][:600] + (f"\n    …{more[-1500:]}" if more else ""))
         if m.get("spans"):
             sp = next((s for s in m["spans"] if s["is_primary"]), m["spans"][0])
             path = f"{part}/{sp['file_name']}".replace("\\", "/")
