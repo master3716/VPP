@@ -92,7 +92,11 @@ def cargo(app, folder, part):
         except ValueError:
             continue
         m = d.get("message") or {}
-        if d.get("reason") == "compiler-message" and m.get("level") == "error" and m.get("spans"):
+        if d.get("reason") != "compiler-message" or m.get("level") != "error":
+            continue
+        if not m.get("spans") and not m["message"].startswith("aborting due to"):  # about a tool, not about the code
+            msgs.append(m["message"][:1500])
+        if m.get("spans"):
             sp = next((s for s in m["spans"] if s["is_primary"]), m["spans"][0])
             path = f"{part}/{sp['file_name']}".replace("\\", "/")
             where = source_of(app.out, path, sp["line_start"])

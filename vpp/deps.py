@@ -235,7 +235,8 @@ WINDOWS_CC = '''
 use std::{env, process};
 fn main() {
     let me = env::current_exe().unwrap();
-    let kind = if me.file_stem().unwrap().to_string_lossy().contains("++") { "c++" } else { "cc" };
+    let name = me.file_stem().unwrap().to_string_lossy().to_lowercase();
+    let kind = match name.as_str() { "gcc" => "cc", "g++" => "c++", other => other };
     let zig = me.parent().unwrap().parent().unwrap().join("zig").join("zig.exe");
     let mut args = env::args_os().skip(1).peekable();
     let mut give = Vec::new();
@@ -286,10 +287,11 @@ def c():
             r = subprocess.run([shutil.which("rustc"), "-O", str(d / "cc.rs"), "-o", str(b / "gcc.exe")], capture_output=True, text=True, errors="replace")
             if r.returncode:
                 raise VppError(f"could not set up the C compiler: {r.stderr.strip()[:500]}")
-            shutil.copy(b / "gcc.exe", b / "g++.exe")
+            for name in ("g++", "ar", "dlltool"):  # it looks at its own name
+                shutil.copy(b / "gcc.exe", b / f"{name}.exe")
         else:
             (d / "zig" / "zig").chmod(0o755)
-            for name, kind in (("cc", "cc"), ("c++", "c++")):
+            for name, kind in (("cc", "cc"), ("c++", "c++"), ("ar", "ar")):
                 (b / name).write_text(UNIX_CC % kind, encoding="utf-8")
                 (b / name).chmod(0o755)
     use(install("c", ZIG, make) / "bin", first=False)
