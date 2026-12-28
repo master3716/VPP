@@ -82,6 +82,9 @@ if __name__ == "__main__":
         print(Path("bare.log").read_text(encoding="utf-8", errors="replace"))
         sys.exit(code)
     sys.stdout.reconfigure(encoding="utf-8")
+    if WINDOWS:  # GitHub starts programs with Ctrl+C turned off, and children inherit that
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
     try:
         main()
     except urllib.error.HTTPError as e:
