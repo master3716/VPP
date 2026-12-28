@@ -266,6 +266,9 @@ def make_gcc(d):
     for part in (d / "w64devkit").iterdir():
         os.replace(part, d / part.name)
     (d / "w64devkit").rmdir()
+    for lib in (d / "lib" / "gcc").rglob("libgcc.a"):  # Rust also asks for gcc_eh, whose content this kit has in gcc
+        if not lib.with_name("libgcc_eh.a").exists():
+            subprocess.run([str(d / "bin" / "ar.exe"), "rcs", str(lib.with_name("libgcc_eh.a"))], check=True)
 
 
 def make_zig(d):
@@ -279,7 +282,7 @@ def make_zig(d):
         p.chmod(0o755)
 
 
-def links(rustc):
+def links(rustc, why=None):
     """Whether this Rust can make a program. It also needs a linker, which it does not always bring. The answer is remembered."""
     stamp = home() / "tools" / "rust-works.json"
     key = [str(rustc), list(version_of(rustc)), c_names("c")]
@@ -294,6 +297,8 @@ def links(rustc):
     if r.returncode == 0:
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(json.dumps(key), encoding="utf-8")
+    elif why is not None:
+        why.append(r.stderr.decode("utf-8", "replace").strip()[-1500:])
     return r.returncode == 0
 
 
@@ -313,8 +318,9 @@ def rust():
             if WINDOWS:
                 c()
             cargo, rustc = shutil.which("cargo"), shutil.which("rustc")
-            if not links(rustc):
-                raise VppError("Rust is installed, but it cannot make programs here", hint="install a C compiler, such as gcc, then try again")
+            why = []
+            if not links(rustc, why):
+                raise VppError("Rust is installed, but it cannot make programs here:\n" + why[0], hint="install a C compiler, such as gcc, then try again")
         if WINDOWS and not shutil.which("gcc") and "-gnu" in subprocess.run([rustc, "-vV"], capture_output=True, text=True).stdout:
             c()  # some libraries have C code
         _rust = cargo
