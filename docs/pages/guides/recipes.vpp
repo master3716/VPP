@@ -79,6 +79,57 @@ with web-ui:
                 `build/<name>/web/dist` to any web host.
             """)
 
+        section("Let only admins change things"):
+            text("""
+                The first account that registers becomes the admin, and admins can make others
+                admins. Everyone else can read.
+            """)
+            code("""
+                data User: name, email, password
+                data Game: name
+
+                with backend:
+                    login(User).admins()
+                    crud(Game).public().write(admin)
+
+                with web-ui:
+                    page("Games", "/"):
+                        table(Game)
+                    page("Manage", "/manage").private(admin):
+                        form(Game)
+                        people()
+            """).lang(vpp)
+            text("Register yourself right after the first start, before someone else does.")
+
+        section("Give each row its own admins"):
+            text("""
+                Here admins make the clubs, and pick who runs each one. Those people can change
+                their own club and its scores, and nothing else.
+            """)
+            code("""
+                data User: name, email, password
+                data Club: name
+                data Score:
+                    club: Club
+                    player: text
+                    points: int = 0
+
+                with backend:
+                    login(User).admins()
+                    crud(Club).public().admins()
+                    crud(Score).public().follows(club)
+
+                with web-ui:
+                    page("Clubs", "/"):
+                        ranking(Score, by: points, of: club).live()
+            """).lang(vpp)
+            text("""
+                The server checks every change. The pages only leave out the buttons. The
+                [game night
+                app](https://github.com/master3716/VPP/tree/main/examples/game-night) uses all of
+                this.
+            """)
+
         section("Break up long lines"):
             text("""
                 A line that starts with a dot belongs to the line above, and lists can go over many

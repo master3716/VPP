@@ -1,0 +1,13 @@
+# What the app stores.
+data User: name, email, password
+
+data Game: name
+
+data Table:
+    name: text
+    game: Game
+
+data Score:
+    table: Table
+    player: text
+    points: int = 0

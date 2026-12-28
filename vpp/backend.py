@@ -86,7 +86,7 @@ def schema_lines(app):
             if f.type in app.models:
                 r = app.models[f.type]
                 t = f'BIGINT{"" if f.optional else " NOT NULL"} REFERENCES "{r.table}"(id)' + (
-                    " ON DELETE SET NULL" if f.optional else "")
+                    " ON DELETE SET NULL" if f.optional else " ON DELETE CASCADE" if m.guard and m.guard.name == "follows" and m.guard.args[0].text == f.name else "")
             else:
                 t = SQL[f.type] + ("" if f.optional else " NOT NULL")
                 d = default_of(f)
@@ -100,8 +100,19 @@ def schema_lines(app):
         if owned(m):
             L.append((f'    owner_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE,',
                       m.crud.mod("owned").loc))
+        if m is app.user and app.admins:
+            L.append(("    is_admin BOOLEAN NOT NULL DEFAULT false,", app.admins.loc))
         L.append(("    created_at TIMESTAMPTZ NOT NULL DEFAULT now()", m.loc))
         L.append((");", m.loc))
+        if m is app.user and app.admins:
+            L.append((f'ALTER TABLE "{m.table}" ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false;', app.admins.loc))
+            L.append((f'UPDATE "{m.table}" SET is_admin = true WHERE id = (SELECT MIN(id) FROM "{m.table}") AND NOT EXISTS (SELECT 1 FROM "{m.table}" WHERE is_admin);', app.admins.loc))
+        if m.guard and m.guard.name == "admins":
+            L.append((f'CREATE TABLE IF NOT EXISTS "{m.table}_admins" (row_id BIGINT NOT NULL REFERENCES "{m.table}"(id) ON DELETE CASCADE, '
+                      f'user_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE, PRIMARY KEY (row_id, user_id));', m.guard.loc))
+        if m.crud and m.crud.mod("unique"):
+            u = m.crud.mod("unique")
+            L.append((f'CREATE UNIQUE INDEX IF NOT EXISTS "{m.table}_unique" ON "{m.table}" ({", ".join(chr(34) + a.text + chr(34) for a in u.args)});', u.loc))
         if owned(m):
             L.append((f'CREATE INDEX IF NOT EXISTS "{m.table}_owner" ON "{m.table}" (owner_id);', m.crud.mod("owned").loc))
         for f in m.fields:
@@ -148,6 +159,9 @@ def generate(app):
         out.runtime("backend/src/auth.rs", "backend/src/auth.rs", [L(app.login)], "accounts and sessions",
                     USER=app.user.name, TABLE=f'\\"{app.user.table}\\"', SESSION=str(days),
                     LIMIT=str(int(rate.value) if rate else 5), WINDOW=str(A.SECONDS[rate.unit] if rate else 60))
+    if app.admins:
+        out.runtime("backend/src/roles.rs", "backend/src/roles.rs", [app.admins.loc], "admins",
+                    TABLE=f'\\"{app.user.table}\\"', NAME=f'\\"{app.user.title_field().name}\\"')
     if app.mq:
         out.runtime("backend/src/mq.rs", "backend/src/mq.rs", [app.mq.loc], "RabbitMQ connection")
     compute(app)
@@ -175,8 +189,12 @@ def models(app):
             if x.type != "password":
                 t = rust_type(x)
                 f.w(f"    pub {ident(x.name)}: {f'Option<{t}>' if x.optional else t},", x.loc)
+        if m is app.user and app.admins:
+            f.w("    pub is_admin: bool,", app.admins.loc)
         f.w("    pub created_at: DateTime<Utc>,\n}", m.loc)
         cols = columns(m)
+        if m is app.user and app.admins:
+            cols += ", is_admin"
         if m is app.user:
             f.w(f"\nimpl {m.name} {{", m.loc)
             sql = f'SELECT {cols} FROM "{m.table}" WHERE id = $1'
@@ -215,11 +233,16 @@ def models(app):
             fs = m.fields
             names = ", ".join("password_hash" if x.type == "password" else f'"{x.name}"' for x in fs)
             sql = f'INSERT INTO "{m.table}" ({names}) VALUES ({", ".join(f"${i}" for i in range(1, len(fs) + 1))}) RETURNING {cols}'
-            f.w(f"\n    #[allow(dead_code)]\n    pub async fn insert(self, app: &App, password_hash: String) -> Result<{m.name}, AppError> {{\n"
-                f"        Ok(sqlx::query_as({rs(sql)})", loc)
+            if app.admins:  # the lock makes two first visitors take turns, so there is one first account
+                sql = sql.replace(") VALUES (", ", is_admin) VALUES (").replace(") RETURNING", f', NOT EXISTS (SELECT 1 FROM "{m.table}")) RETURNING')
+            f.w("\n    #[allow(dead_code)]\n    pub async fn insert(self, app: &App, password_hash: String) -> Result<" + m.name + ", AppError> {", loc)
+            if app.admins:
+                f.w("        let mut tx = app.db.begin().await?;\n        sqlx::query(crate::roles::LOCK).execute(&mut *tx).await?;", app.admins.loc)
+            f.w(f"        {'let user = ' if app.admins else 'Ok('}sqlx::query_as({rs(sql)})", loc)
             for x in fs:
                 f.w("            ." + ("bind(password_hash)" if x.type == "password" else f"bind({value(x, 'self')})"), x.loc)
-            f.w("            .fetch_one(&app.db).await?)\n    }", loc)
+            f.w("            .fetch_one(&mut *tx).await?;\n        tx.commit().await?;\n        Ok(user)\n    }" if app.admins
+                else "            .fetch_one(&app.db).await?)\n    }", loc)
         f.w("}", loc)
 
 
@@ -265,11 +288,48 @@ def api(app):
     if app.login:
         f.w("use crate::auth::Session;", app.login.loc)
     f.w("use crate::{ai, model::*, support::*, App};", start)
+    if any(m.crud and ranked(app, m) for m in app.models.values()):
+        f.w("\n#[derive(Deserialize)]\npub struct Points {\n    add: i64,\n}", start)
     for m in app.models.values():
         if m.crud:
             crud(app, f, m)
+    if app.admins:
+        roles(app, f)
     for s in app.routes:
         route(app, f, s)
+
+
+def ranked(app, m):
+    """The number fields that a ranking on the web adds points to."""
+    return sorted({str(s.kwargs["by"]) for s in A.walk(app.block("web-ui")) if s.head == "ranking" and s.args[0].text == m.name and "by" in s.kwargs})
+
+
+def roles(app, f):
+    """What the signed-in person may change, and the admins of single rows."""
+    ms, loc = [m for m in app.models.values() if m.guard and m.guard.name == "admins"], app.admins.loc
+    f.w("\n#[derive(Serialize)]\npub struct May {\n    admin: bool,\n    rows: std::collections::BTreeMap<&'static str, Vec<i64>>,\n}\n\n"
+        "/// The pages use this to leave out buttons. Every route checks again for itself.\n"
+        "pub async fn may(State(app): State<App>, session: Session) -> Result<Json<May>, AppError> {\n"
+        f"    let {'mut ' if ms else ''}rows = std::collections::BTreeMap::new();", loc)
+    for m in ms:
+        sql = f'SELECT row_id FROM "{m.table}_admins" WHERE user_id = $1 ORDER BY row_id'
+        f.w(f"    let own: Vec<(i64,)> = sqlx::query_as({rs(sql)}).bind(session.user_id).fetch_all(&app.db).await?;\n"
+            f"    rows.insert({rs(m.api)}, own.into_iter().map(|(id,)| id).collect());", m.guard.loc)
+    f.w("    Ok(Json(May { admin: session.is_admin(&app).await?, rows }))\n}", loc)
+    for m in ms:
+        t, one, loc = m.table, A.snake(m.name), m.guard.loc
+        f.w(f"\n/// Admins can change every row, and a row's own admins can change that row.\n"
+            f"async fn may_change_{one}(app: &App, session: &Session, id: i64) -> Result<(), AppError> {{\n"
+            f"    let (own,): (bool,) = sqlx::query_as({rs(f'SELECT EXISTS(SELECT 1 FROM {chr(34)}{t}_admins{chr(34)} WHERE row_id = $1 AND user_id = $2)')}).bind(id).bind(session.user_id).fetch_one(&app.db).await?;\n"
+            f"    if own {{ Ok(()) }} else {{ session.must_be_admin(app).await }}\n}}\n\n"
+            f"pub async fn admins_of_{one}(State(app): State<App>, session: Session, Path(id): Path<i64>) -> Result<Json<Vec<i64>>, AppError> {{\n"
+            f"    session.must_be_admin(&app).await?;\n"
+            f"    let rows: Vec<(i64,)> = sqlx::query_as({rs(f'SELECT user_id FROM {chr(34)}{t}_admins{chr(34)} WHERE row_id = $1 ORDER BY user_id')}).bind(id).fetch_all(&app.db).await?;\n"
+            f"    Ok(Json(rows.into_iter().map(|(id,)| id).collect()))\n}}\n", loc)
+        for verb_, sql in (("add", f'INSERT INTO "{t}_admins" (row_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING'),
+                           ("remove", f'DELETE FROM "{t}_admins" WHERE row_id = $1 AND user_id = $2')):
+            f.w(f"pub async fn {verb_}_admin_of_{one}(State(app): State<App>, session: Session, Path((id, user)): Path<(i64, i64)>) -> Result<StatusCode, AppError> {{\n"
+                f"    session.must_be_admin(&app).await?;\n    sqlx::query({rs(sql)}).bind(id).bind(user).execute(&app.db).await?;\n    Ok(StatusCode::NO_CONTENT)\n}}\n", loc)
 
 
 def crud(app, f, m):
@@ -350,6 +410,24 @@ def crud(app, f, m):
                 f"        let (mine,): (bool,) = sqlx::query_as({rs(sql)}).bind(id).bind(session.user_id).fetch_one(&app.db).await?;\n"
                 f"        if !mine {{ return Err(AppError::bad({rs(f'{A.label(x.name)}: that row does not exist')})); }}\n    }}", x.loc)
 
+    def guard(action):
+        """Who may do this, checked before anything else."""
+        g = m.guard
+        if not g:
+            return
+        if g.name == "write" or (g.name == "admins" and action != "update"):
+            f.w("    session.must_be_admin(&app).await?;", g.loc)
+        elif g.name == "admins":
+            f.w(f"    may_change_{A.snake(T)}(&app, &session, id).await?;", g.loc)
+        else:
+            link = m.field(g.args[0].text, g.loc, "follows")
+            check = f"may_change_{A.snake(link.type)}(&app, &session, "
+            if action != "create":
+                old = f'SELECT "{link.name}" FROM "{t}" WHERE id = $1'
+                f.w(f"    let (now,): (i64,) = sqlx::query_as({rs(old)}).bind(id).fetch_one(&app.db).await?;\n    {check}now).await?;", g.loc)
+            if action in ("create", "update"):
+                f.w(f"    {check}input.{ident(link.name)}).await?;", g.loc)
+
     def tell(event, var):
         for s, ev, mm in app.publishes:
             if ev == event and mm is m:
@@ -360,7 +438,9 @@ def crud(app, f, m):
     if "create" in acts:
         names = [f'"{x.name}"' for x in fs] + (["owner_id"] if own else [])
         sql = f'INSERT INTO "{t}" ({", ".join(names)}) VALUES ({", ".join(f"${i}" for i in range(1, len(names) + 1))}) RETURNING {cols}'
-        f.w(f"pub async fn create_{A.snake(T)}(State(app): State<App>, {sess}Body(input): Body<{T}Input>) -> Result<(StatusCode, Json<{T}>), AppError> {{\n    input.check()?;", c.loc)
+        f.w(f"pub async fn create_{A.snake(T)}(State(app): State<App>, {sess}Body(input): Body<{T}Input>) -> Result<(StatusCode, Json<{T}>), AppError> {{", c.loc)
+        guard("create")
+        f.w("    input.check()?;", c.loc)
         links(c.loc)
         f.w(f"    let row: {T} = sqlx::query_as({rs(sql)})", c.loc)
         for x in fs:
@@ -374,7 +454,9 @@ def crud(app, f, m):
         k = len(fs)
         sets = ", ".join(f'"{x.name}" = ${i}' for i, x in enumerate(fs, 1))
         sql = f'UPDATE "{t}" SET {sets} WHERE id = ${k + 1}{f" AND owner_id = ${k + 2}" if own else ""} RETURNING {cols}'
-        f.w(f"pub async fn update_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>, Body(input): Body<{T}Input>) -> Result<Json<{T}>, AppError> {{\n    input.check()?;", c.loc)
+        f.w(f"pub async fn update_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>, Body(input): Body<{T}Input>) -> Result<Json<{T}>, AppError> {{", c.loc)
+        guard("update")
+        f.w("    input.check()?;", c.loc)
         links(c.loc)
         f.w(f"    let row: {T} = sqlx::query_as({rs(sql)})", c.loc)
         for x in fs:
@@ -385,10 +467,20 @@ def crud(app, f, m):
         f.w("        .fetch_one(&app.db).await?;", c.loc)
         tell("update", "row")
         f.w("    Ok(Json(row))\n}\n", c.loc)
+        for by in ranked(app, m):
+            sql = f'UPDATE "{t}" SET "{by}" = GREATEST(0, COALESCE("{by}", 0) + $1) WHERE id = $2{" AND owner_id = $3" if own else ""} RETURNING {cols}'
+            f.w(f"/// Adds points in the database, so two people who press at the same time both count.\n"
+                f"pub async fn add_{by}_to_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>, Body(points): Body<Points>) -> Result<Json<{T}>, AppError> {{", c.loc)
+            guard("points")
+            f.w(f"    if points.add.abs() > 1_000_000 {{\n        return Err(AppError::bad(\"That is too many points at once\"));\n    }}\n"
+                f"    let row: {T} = sqlx::query_as({rs(sql)}).bind(points.add).bind(id){'.bind(session.user_id)' if own else ''}.fetch_one(&app.db).await?;", c.loc)
+            tell("update", "row")
+            f.w("    Ok(Json(row))\n}\n", c.loc)
     if "delete" in acts:
         sql = f'DELETE FROM "{t}" WHERE id = $1{" AND owner_id = $2" if own else ""} RETURNING {cols}'
-        f.w(f"pub async fn delete_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>) -> Result<StatusCode, AppError> {{\n"
-            f"    let row: {T} = sqlx::query_as({rs(sql)}).bind(id){'.bind(session.user_id)' if own else ''}.fetch_one(&app.db).await?;", c.loc)
+        f.w(f"pub async fn delete_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>) -> Result<StatusCode, AppError> {{", c.loc)
+        guard("delete")
+        f.w(f"    let row: {T} = sqlx::query_as({rs(sql)}).bind(id){'.bind(session.user_id)' if own else ''}.fetch_one(&app.db).await?;", c.loc)
         tell("delete", "row")
         f.w("    Ok(StatusCode::NO_CONTENT)\n}\n", c.loc)
 
@@ -545,6 +637,8 @@ def main_rs(app):
     f.w("mod model;", start)
     if app.mq:
         f.w("mod mq;", app.mq.loc)
+    if app.admins:
+        f.w("mod roles;", app.admins.loc)
     f.w("mod support;\n\nuse support::env;\n\n#[derive(Clone)]\npub struct App {", start)
     if app.pg:
         f.w("    pub db: PgPool,", app.pg.loc)
@@ -586,6 +680,9 @@ def main_rs(app):
             '        .route("/api/auth/me", get(auth::me))', l)
         if not app.login.mod("closed"):
             f.w('        .route("/api/auth/register", post(auth::sign_up))', l)
+        if app.admins:
+            f.w('        .route("/api/auth/may", get(api::may))\n        .route("/api/auth/people", get(roles::people))\n'
+                '        .route("/api/auth/people/{id}", axum::routing::put(roles::set_admin))', app.admins.loc)
     for m in app.models.values():
         if not m.crud:
             continue
@@ -596,6 +693,11 @@ def main_rs(app):
             f.w(f'        .route("{m.api}", {".".join(r1)})', loc)
         if r2:
             f.w(f'        .route("{m.api}/{{id}}", axum::routing::{".".join(r2)})', loc)
+        for by in ranked(app, m):
+            f.w(f'        .route("{m.api}/{{id}}/{by}", post(api::add_{by}_to_{sn}))', loc)
+        if m.guard and m.guard.name == "admins":
+            f.w(f'        .route("{m.api}/{{id}}/admins", get(api::admins_of_{sn}))\n'
+                f'        .route("{m.api}/{{id}}/admins/{{user}}", axum::routing::put(api::add_admin_of_{sn}).delete(api::remove_admin_of_{sn}))', m.guard.loc)
         for by in charts(app, m):
             if m.field(by, loc, "chart").type in ("choice", "bool"):
                 f.w(f'        .route("{m.api}/by/{by}", get(api::count_{m.table}_by_{by}))', loc)

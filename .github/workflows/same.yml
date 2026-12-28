@@ -25,9 +25,9 @@ jobs:
       - name: Run the tests
         run: python -m unittest discover tests
       - name: Every script must pass the gate
-        run: for f in examples/*.vpp docs/main.vpp; do python -m vpp gate "$f" || exit 1; done
+        run: for f in examples/*.vpp examples/game-night/main.vpp docs/main.vpp; do python -m vpp gate "$f" || exit 1; done
       - name: Write down the fingerprints
-        run: for f in examples/*.vpp docs/main.vpp; do echo "$f $(python -m vpp verify "$f" -n 2 | tail -n 1 | tr -d '\r')"; done | tee fingerprints.txt
+        run: for f in examples/*.vpp examples/game-night/main.vpp docs/main.vpp; do echo "$f $(python -m vpp verify "$f" -n 2 | tail -n 1 | tr -d '\r')"; done | tee fingerprints.txt
       - uses: actions/upload-artifact@v4
         with:
           name: fingerprints-${{ matrix.os }}-${{ matrix.python }}

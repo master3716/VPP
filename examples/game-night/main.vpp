@@ -1,0 +1,11 @@
+# Game Night: scores for board games with friends.
+# Everyone can look. Admins run the app, and each table can have admins of its own.
+app("Game Night")
+
+UI.palette("sunset", dark: "midnight")
+UI.style("friendly")
+UI.logo("images/logo.svg")
+
+include("data.vpp")
+include("backend.vpp")
+include("web.vpp")

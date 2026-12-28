@@ -7,7 +7,7 @@ from . import keywords, race, resolve
 from .emit import Output
 from .parser import SECONDS, Name, VppError
 
-RESERVED = {"id", "created_at", "owner_id", "password_hash", "page", "size", "q"}
+RESERVED = {"is_admin", "id", "created_at", "owner_id", "password_hash", "page", "size", "q"}
 RUST_WORDS = set("as async await box break const continue dyn else enum extern false final fn for if impl in let loop "
                  "macro match mod move mut override priv pub ref return static struct trait true try type typeof union "
                  "unsafe unsized use virtual where while yield abstract become do gen".split())
@@ -57,6 +57,11 @@ class Model:
                 return f
         raise VppError(f"{why}: {self.name} has no field {name!r}", loc,
                        keywords.suggest(name, [f.name for f in self.fields]))
+
+    @property
+    def guard(self):
+        """The rule about admins, if this data has one."""
+        return next((self.crud.mod(x) for x in ("write", "admins", "follows") if self.crud and self.crud.mod(x)), None)
 
     def title_field(self):
         """The field that stands for the row in menus and headings."""
@@ -209,6 +214,7 @@ class App:
             raise VppError("ports go up to 65535", self.port_s.loc)
         self.routes, self.publishes, self.consumes, self.jobs = [], [], [], []
         self.user = None
+        self.admins = self.login and self.login.mod("admins")
         if self.login:
             self.user = u = self.models[self.login.args[0].text]
             types = {f.name: f.type for f in u.fields}
@@ -224,6 +230,10 @@ class App:
                 out.decide(self.login.loc, "A sign-in lasts 7 days. Change it with .session().")
             if not self.login.mod("closed"):
                 out.decide(self.login.loc, "Anyone can register. Turn that off with .closed().")
+            if self.admins:
+                out.decide(self.admins.loc, "The first account that registers becomes the admin, so register yourself right after the first start.")
+                if self.login.mod("closed"):
+                    raise VppError(".admins() needs people to be able to register", self.admins.loc, "remove .closed()")
         for m in self.models.values():
             for f in m.fields:
                 if f.type == "password" and m is not self.user and "backend" in self.prog.targets:
@@ -254,9 +264,13 @@ class App:
                     raise VppError(".search needs the fields to search in", s.loc)
                 if s.mod("sort"):
                     self.sort_column(m, s.mod("sort"))
+                for a in s.mod("unique").args if s.mod("unique") else []:
+                    m.field(a.text, s.mod("unique").loc, "unique")
                 if s.mod("page") and s.mod("page").args[0] > 100:
                     raise VppError("pages hold at most 100 rows", s.loc)
-                if not self.login:
+                if m.guard:
+                    self.check_guard(m)
+                elif not self.login:
                     out.decide(s.loc, f"There is no login, so anyone who reaches the server can change {m.table}.")
                 elif s.mod("public"):
                     w = "read and change" if s.mod("public").args else "read"
@@ -308,6 +322,11 @@ class App:
                 for o in s.args:
                     if not re.fullmatch(r"https?://[^/\s]+", o):
                         raise VppError(f"{o!r} is not a site address", s.loc, 'such as "https://example.com"')
+        for m in self.models.values():
+            if m.guard and m.guard.name == "follows":
+                r = self.models[m.field(m.guard.args[0].text, m.guard.loc, "follows").type]
+                if not (r.guard and r.guard.name == "admins"):
+                    raise VppError(f".follows() needs crud({r.name}).admins()", m.guard.loc)
         for s, _, m in self.publishes:
             if not m.crud:
                 raise VppError(f"publish needs crud({m.name})", s.loc)
@@ -327,6 +346,22 @@ class App:
             out.decide(need_mq.loc, "Added RabbitMQ, because this line needs it.")
         self.mq = self.mq or need_mq
         self.pg = self.pg or need_pg
+
+    def check_guard(self, m):
+        g, s = m.guard, m.crud
+        if not self.admins:
+            raise VppError(f".{g.name}() needs admins", g.loc, f"write login({self.user.name if self.user else 'User'}).admins()")
+        if sum(bool(s.mod(x)) for x in ("write", "admins", "follows", "owned")) > 1:
+            raise VppError("use one of .write(), .admins(), .follows() and .owned()", g.loc)
+        if s.mod("public") and s.mod("public").args:
+            raise VppError(f".{g.name}() and .public(write) cannot be used together", g.loc)
+        who = {"write": "Only admins can change", "admins": "Admins add and delete, and each row's own admins can change,",
+               "follows": "Whoever can change the linked row can change"}[g.name]
+        self.out.decide(g.loc, f"{who} {m.table}. {'Anyone' if s.mod('public') else 'Every signed-in user'} can read them.")
+        if g.name == "follows":
+            f = m.field(g.args[0].text, g.loc, "follows")
+            if f.type not in self.models or f.optional:
+                raise VppError(f".follows needs a link that is always there, and {f.name} is not one", g.loc)
 
     def check_compute(self, s):
         if not s.mod("takes"):

@@ -19,6 +19,7 @@ export interface Model {
   title: string;
   searchable: boolean;
   fields: Field[];
+  guard?: { kind: string; field?: string; api?: string };
 }
 export interface PageInfo {
   path: string;
@@ -27,6 +28,7 @@ export interface PageInfo {
   hidden?: boolean;
   isPrivate?: boolean;
   guest?: boolean;
+  forAdmins?: boolean;
   view: () => ReactNode;
 }
 export interface Entry { path: string; id: string; title: string; text: string }
@@ -77,10 +79,20 @@ function useApi<T>(path: string | null, watch: string, live = false) {
 
 // ---- pages ----
 interface Site {
-  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; themeIcons?: ReactNode[]; source?: { to: string; label: string; icon: ReactNode }; logo?: string;
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; roles?: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; themeIcons?: ReactNode[]; source?: { to: string; label: string; icon: ReactNode }; logo?: string;
 }
 type User = { id: number; email: string } | null | undefined;
-const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void } | null>(null);
+/** What the signed-in person may change. The server checks every change again, so this only decides which buttons show. */
+type May = { admin: boolean; rows: Record<string, number[]> };
+const nothing: May = { admin: false, rows: {} };
+const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void; may?: May } | null>(null);
+function allowed(may: May | undefined, { guard, api }: Model, action: "create" | "update" | "delete", row?: Row) {
+  if (!guard || may?.admin) return true;
+  if (!may) return false;
+  if (guard.kind === "admins") return action === "update" && !!row && (may.rows[api] ?? []).includes(row.id);
+  if (guard.kind === "follows") return !!row && (may.rows[guard.api!] ?? []).includes(Number(row[guard.field!]));
+  return false;
+}
 const useApp = () => useContext(Ctx)!;
 // Static sites keep the page in the part after #, as plain words, so any host can serve them.
 const toHash = (to: string) => {
@@ -108,6 +120,17 @@ export function Site(site: Site) {
   const [path, part] = place.split("#");
   const [user, setUser] = useState<User>(site.auth ? undefined : null);
   const [menu, setMenu] = useState(false);
+  const [may, setMay] = useState<May>();
+  useEffect(() => {
+    if (!site.roles || user === undefined) return;
+    if (!user) { setMay(nothing); return; }
+    let on = true;
+    const load = () => { api<May>("/api/auth/may").then((m) => on && setMay(m), () => on && setMay(nothing)); };
+    load();
+    // Someone may have become an admin while this page was open.
+    window.addEventListener("focus", load);
+    return () => { on = false; window.removeEventListener("focus", load); };
+  }, [site.roles, user]);
   useEffect(() => {
     const f = () => { setPlace(read()); setMenu(false); };
     window.addEventListener("popstate", f);
@@ -125,19 +148,21 @@ export function Site(site: Site) {
   useEffect(() => { if (part) document.getElementById(part)?.scrollIntoView(); }, [path, part, user]);
   const page = site.pages.find((p) => p.path === path);
   useEffect(() => { document.title = page && page.path !== "/" ? `${page.title} · ${site.name}` : site.name; }, [page, site.name]);
-  const shown = site.pages.filter((p) => !p.hidden && (!p.isPrivate || user) && !(p.guest && user));
+  const shown = site.pages.filter((p) => !p.hidden && (!p.isPrivate || user) && (!p.forAdmins || may?.admin) && !(p.guest && user));
   const groups = [...new Set(shown.map((p) => p.group))];
   const View = page?.view;
   let body: ReactNode;
   if (!page || !View) body = <Empty>There is no page here. <A to={site.pages[0].path}>Go to {site.pages[0].title}</A></Empty>;
   else if (page.isPrivate && user === undefined) body = <Empty>Loading…</Empty>;
   else if (page.isPrivate && !user) body = <div className="narrow"><p className="muted">Sign in to see this page.</p><AuthForm mode="login" /></div>;
+  else if (page.forAdmins && !may) body = <Empty>Loading…</Empty>;
+  else if (page.forAdmins && !may?.admin) body = <Empty>Only admins can see this page. <A to={site.pages[0].path}>Go to {site.pages[0].title}</A></Empty>;
   else body = <View key={path} />;
   const docs = site.layout === "docs";
   const at = shown.findIndex((p) => p.path === path);
   const outline = docs ? (site.index ?? []).filter((e) => e.path === path && e.id) : [];
   return (
-    <Ctx.Provider value={{ site, path, go, user, setUser }}>
+    <Ctx.Provider value={{ site, path, go, user, setUser, may }}>
       <div className={site.layout === "top" ? "site" : `site side ${site.layout}`}>
         <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
         <header className="menu">
@@ -299,8 +324,9 @@ export function Tabs({ tabs, look, line }: Look & { tabs: { title: string; view:
     </div>
   );
 }
-export function Show({ who, children }: { who: "signed-in" | "signed-out"; children: ReactNode }) {
-  const { user } = useApp();
+export function Show({ who, children }: { who: "signed-in" | "signed-out" | "admin"; children: ReactNode }) {
+  const { user, may } = useApp();
+  if (who === "admin") return may?.admin ? <>{children}</> : null;
   if (user === undefined) return null;
   return (who === "signed-in") === !!user ? <>{children}</> : null;
 }
@@ -487,10 +513,13 @@ export function AuthForm({ mode, extra = [], after, other, look, line }: Look & 
     {other && <p className="muted">{mode === "login" ? <>No account yet? <A to={other}>Create one</A></> : <>Have an account? <A to={other}>Sign in</A></>}</p>}
   </div>;
 }
-export const DataForm = ({ model, look, line }: Look & { model: Model }) => (
-  <FormBox fields={model.fields} action={`Add ${model.name.toLowerCase()}`} look={look} line={line}
-    submit={async (v) => { await api(model.api, "POST", v); changed(model.api); return "Added"; }} />
-);
+export function DataForm({ model, look, line }: Look & { model: Model }) {
+  const { may } = useApp();
+  const some = model.guard?.kind === "follows" && !!may?.rows[model.guard.api!]?.length;
+  if (!some && !allowed(may, model, "create")) return null;
+  return <FormBox fields={model.fields} action={`Add ${model.name.toLowerCase()}`} look={look} line={line}
+    submit={async (v) => { await api(model.api, "POST", v); changed(model.api); return "Added"; }} />;
+}
 export function RouteForm({ path, method, fields, returns, look, line }: Look & { path: string; method: string; fields: Field[]; returns: string[] }) {
   const [answer, set] = useState<Record<string, unknown>>();
   return <div className={cx("stack", look)} data-vpp={line}>
@@ -523,7 +552,12 @@ function useLinks(model: Model) {
   const [links, set] = useState<Record<string, Row[]>>({});
   useEffect(() => {
     if (!apis) return;
-    for (const a of apis.split(" ")) api<{ items: Row[] }>(`${a}?size=100`).then((d) => set((o) => ({ ...o, [a]: d.items })), () => {});
+    const load = (a: string) => api<{ items: Row[] }>(`${a}?size=100`).then((d) => set((o) => ({ ...o, [a]: d.items })), () => {});
+    const all = apis.split(" ");
+    all.forEach(load);
+    const f = (e: Event) => { const a = (e as CustomEvent).detail; if (all.includes(a)) load(a); };
+    window.addEventListener("vpp:changed", f);
+    return () => window.removeEventListener("vpp:changed", f);
   }, [apis]);
   return links;
 }
@@ -535,6 +569,7 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<number>();
   const [error, setError] = useState<string>();
+  const { may } = useApp();
   const links = useLinks(model);
   const { data, error: failed } = useApi<{ items: Row[]; total: number; size: number }>(`${model.api}?${query({ ...filter, q, page })}`, model.api, live);
   const fields = columns ? columns.map((c) => model.fields.find((f) => f.name === c)!) : model.fields;
@@ -543,13 +578,15 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
   const remove = (r: Row) => act(() => api(`${model.api}/${r.id}`, "DELETE"));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
   useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);
+  const edits = (r: Row) => !!canEdit && allowed(may, model, "update", r), deletes = (r: Row) => !!canDelete && allowed(may, model, "delete", r);
+  const any = !!data?.items.some((r) => edits(r) || deletes(r));
   const tools = (r: Row) => (
     <span className="tools">
-      {canEdit && <button className="btn quiet" onClick={() => setOpen(r.id)} aria-label={`Edit ${r[model.title]}`}>Edit</button>}
-      {canDelete && <DeleteButton name={String(r[model.title])} go={() => remove(r)} />}
+      {edits(r) && <button className="btn quiet" onClick={() => setOpen(r.id)} aria-label={`Edit ${r[model.title]}`}>Edit</button>}
+      {deletes(r) && <DeleteButton name={String(r[model.title])} go={() => remove(r)} />}
     </span>
   );
-  const cell = (f: Field, r: Row) => <Cell field={f} row={r} links={links} toggle={canEdit ? () => act(() => api(`${model.api}/${r.id}`, "PUT", { ...body(r), [f.name]: !r[f.name] })) : undefined} />;
+  const cell = (f: Field, r: Row) => <Cell field={f} row={r} links={links} toggle={edits(r) ? () => act(() => api(`${model.api}/${r.id}`, "PUT", { ...body(r), [f.name]: !r[f.name] })) : undefined} />;
   const editor = (r: Row) => <FormBox fields={model.fields} row={r} action="Save" keep cancel={() => setOpen(undefined)}
     submit={async (v) => { await api(`${model.api}/${r.id}`, "PUT", v); setOpen(undefined); changed(model.api); }} />;
   return (
@@ -563,15 +600,15 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
           <div className="card stack" key={r.id}>{open === r.id ? editor(r) : <>
             <h3>{String(r[model.title])}</h3>
             <dl>{fields.filter((f) => f.name !== model.title).map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{cell(f, r)}</dd></div>)}</dl>
-            {(canEdit || canDelete) && tools(r)}</>}
+            {(edits(r) || deletes(r)) && tools(r)}</>}
           </div>))}
         </div>
       ) : (
         <div className="scroll"><table>
-          <thead><tr>{fields.map((f) => <th key={f.name} scope="col">{f.label}</th>)}{(canEdit || canDelete) && <th scope="col"><span className="hide">Actions</span></th>}</tr></thead>
+          <thead><tr>{fields.map((f) => <th key={f.name} scope="col">{f.label}</th>)}{any && <th scope="col"><span className="hide">Actions</span></th>}</tr></thead>
           <tbody>{data.items.map((r) => open === r.id
             ? <tr key={r.id}><td colSpan={fields.length + 1}>{editor(r)}</td></tr>
-            : <tr key={r.id}>{fields.map((f) => <td key={f.name}>{cell(f, r)}</td>)}{(canEdit || canDelete) && <td>{tools(r)}</td>}</tr>)}</tbody>
+            : <tr key={r.id}>{fields.map((f) => <td key={f.name}>{cell(f, r)}</td>)}{any && <td>{tools(r)}</td>}</tr>)}</tbody>
         </table></div>
       ))}
       {pages > 1 && <div className="row pager"><button className="btn quiet" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
@@ -625,5 +662,111 @@ export function Chart({ model, by, live, look, line }: Look & { model: Model; by
   const top = Math.max(1, ...keys.map(n));
   return <figure className={cx("chart stack", look)} data-vpp={line}><figcaption>{words(model.api.slice(5))} by {field.label.toLowerCase()}</figcaption><Problem error={error?.message} />
     {keys.map((k) => <div className="bar" key={k}><span>{field.options ? words(k) : k === "true" ? "Yes" : "No"}</span><span className="track"><span style={{ width: `${(n(k) / top) * 100}%` }} /></span><span>{n(k)}</span></div>)}</figure>;
+}
+
+// ---- leaderboards ----
+const initials = (s: string) => s.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0]?.toUpperCase() ?? "").join("");
+const hue = (s: string) => [...s].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 360, 7);
+const Face = ({ name }: { name: string }) => <span className="face" style={{ "--hue": hue(name) } as React.CSSProperties} aria-hidden="true">{initials(name)}</span>;
+const place = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
+
+export function Ranking({ model, groups, by, of, live, look, line }: Look & { model: Model; groups: Model; by: string; of: string; live?: boolean }) {
+  const read = () => Number(new URLSearchParams(window.location.search).get("open")) || 0;
+  const [open, setOpen] = useState(read);
+  useEffect(() => {
+    const f = () => setOpen(read());
+    window.addEventListener("popstate", f);
+    return () => window.removeEventListener("popstate", f);
+  }, []);
+  const show = (id: number) => { window.history.pushState(null, "", window.location.pathname + (id ? `?open=${id}` : "")); setOpen(id); };
+  const links = useLinks(groups);
+  const { data, error } = useApi<{ items: Row[]; total: number }>(`${groups.api}?size=100`, groups.api, live);
+  const link = groups.fields.find((f) => f.link);
+  const about = (g: Row) => (link ? String(links[link.link!.api]?.find((r) => r.id === g[link.name])?.[link.link!.label] ?? "") : "");
+  const group = data?.items.find((g) => g.id === open);
+  return (
+    <div className={cx("stack", look)} data-vpp={line}>
+      <Problem error={error?.message} />
+      {!data && !error && <Empty>Loading…</Empty>}
+      {data && open > 0 && <button className="btn quiet back" onClick={() => show(0)}>← All</button>}
+      {data && open > 0 && !group && <Empty>That one is not here any more.</Empty>}
+      {data && !open && !data.items.length && <Empty>Nothing here yet.</Empty>}
+      {data && !open && data.items.length > 0 && <div className="grid" style={{ "--columns": 3 } as React.CSSProperties}>{data.items.map((g) => (
+        <button className="card pick" key={g.id} onClick={() => show(g.id)}><strong>{String(g[groups.title])}</strong><span className="muted">{about(g)}</span></button>))}</div>}
+      {data && !open && data.total > data.items.length && <p className="muted">Showing {data.items.length} of {data.total}.</p>}
+      {group && <Standings key={group.id} {...{ model, groups, by, of, live, group }} about={about(group)} />}
+    </div>
+  );
+}
+function Standings({ model, groups, by, of, live, group, about }: { model: Model; groups: Model; by: string; of: string; live?: boolean; group: Row; about: string }) {
+  const { may } = useApp();
+  const { data, error: failed } = useApi<{ items: Row[]; total: number }>(`${model.api}?${query({ [of]: group.id, size: 100 })}`, model.api, live);
+  const [error, setError] = useState<string>();
+  const [edit, setEdit] = useState<number>();
+  const mine = allowed(may, model, "update", { id: 0, [of]: group.id });
+  const points = (r: Row) => Number(r[by] ?? 0);
+  const rows = [...(data?.items ?? [])].sort((a, b) => points(b) - points(a) || a.id - b.id);
+  const all = rows.reduce((n, r) => n + Math.max(0, points(r)), 0);
+  const rank = (r: Row) => 1 + rows.filter((x) => points(x) > points(r)).length; // equal points share a place
+  const act = async (go: () => Promise<unknown>) => { setError(undefined); try { await go(); changed(model.api); } catch (e) { setError((e as Error).message); } };
+  const add = (r: Row, n: number) => act(() => api(`${model.api}/${r.id}/${by}`, "POST", { add: n }));
+  const label = model.fields.find((f) => f.name === by)!.label.toLowerCase();
+  const others = model.fields.filter((f) => f.name !== of);
+  const top = rows.filter((r) => points(r) > 0 && rank(r) <= 3).slice(0, 3);
+  return (
+    <div className="stack">
+      <div><h2>{String(group[groups.title])}</h2>{about && <p className="muted">{about}</p>}</div>
+      <Problem error={error ?? failed?.message} />
+      {!data && !failed && <Empty>Loading…</Empty>}
+      {data && !rows.length && <Empty>Nobody is on this board yet.</Empty>}
+      {top.length > 0 && <div className="podium">{top.map((r) => (
+        <div className="card" key={r.id} data-place={rank(r)}><span className="muted">{place(rank(r))}</span><span className="who"><Face name={String(r[model.title])} />{String(r[model.title])}</span>
+          <span><span className="number">{points(r)}</span> <span className="muted">{label}</span></span></div>))}</div>}
+      {rows.length > 0 && <ol className="card standings">{rows.map((r) => edit === r.id
+        ? <li key={r.id} className="open"><FormBox fields={others} row={r} action="Save" keep cancel={() => setEdit(undefined)} submit={async (v) => {
+            await api(`${model.api}/${r.id}`, "PUT", { ...v, [of]: group.id }); setEdit(undefined); changed(model.api); }} /></li>
+        : <li key={r.id}>
+            <span className="place">{rank(r)}</span><Face name={String(r[model.title])} />
+            <span className="who"><strong>{String(r[model.title])}</strong>{all > 0 && <span className="muted">{Math.round((Math.max(0, points(r)) / all) * 100)}% of {label}</span>}</span>
+            {mine ? <span className="stepper" role="group" aria-label={`${r[model.title]}'s ${label}`}>
+              <button onClick={() => add(r, -1)} disabled={points(r) <= 0} aria-label={`One less for ${r[model.title]}`}>−</button>
+              <output>{points(r)}</output>
+              <button onClick={() => add(r, 1)} aria-label={`One more for ${r[model.title]}`}>+</button></span> : <span className="score">{points(r)}</span>}
+            {mine && <span className="tools"><button className="btn quiet" onClick={() => setEdit(r.id)} aria-label={`Edit ${r[model.title]}`}>Edit</button>
+              <DeleteButton name={String(r[model.title])} go={() => act(() => api(`${model.api}/${r.id}`, "DELETE"))} /></span>}
+          </li>)}</ol>}
+      {data && data.total > rows.length && <p className="muted">Showing {rows.length} of {data.total}.</p>}
+      {mine && data && <details className="card"><summary>Add to this board</summary><FormBox fields={others} action="Add" submit={async (v) => {
+        await api(model.api, "POST", { ...v, [of]: group.id }); changed(model.api); return "Added"; }} /></details>}
+      {may?.admin && groups.guard?.kind === "admins" && <details className="card"><summary>Who can change this board</summary><RowAdmins model={groups} id={group.id} /></details>}
+    </div>
+  );
+}
+
+// ---- admins ----
+type Person = { id: number; name: string; email: string; is_admin: boolean };
+function RowAdmins({ model, id }: { model: Model; id: number }) {
+  const path = `${model.api}/${id}/admins`;
+  const people = useApi<Person[]>("/api/auth/people", "/api/auth/people"), own = useApi<number[]>(path, path);
+  const [error, setError] = useState<string>();
+  const [now, setNow] = useState<Record<number, boolean>>({}); // shown at once, and taken back when the server says no
+  const flip = async (p: Person, on: boolean) => {
+    setError(undefined); setNow((o) => ({ ...o, [p.id]: on }));
+    try { await api(`${path}/${p.id}`, on ? "PUT" : "DELETE"); } catch (e) { setNow((o) => ({ ...o, [p.id]: !on })); setError((e as Error).message); }
+  };
+  return <div className="stack people"><Problem error={error ?? people.error?.message ?? own.error?.message} />
+    {people.data?.map((p) => <label className="check" key={p.id}><input type="checkbox" checked={p.is_admin || (now[p.id] ?? !!own.data?.includes(p.id))} disabled={p.is_admin || !own.data} onChange={(e) => flip(p, e.target.checked)} />
+      <span>{p.name} <span className="muted">{p.is_admin ? "admin of everything" : p.name !== p.email && p.email}</span></span></label>)}
+    <p className="muted">People need an account before you can pick them.</p></div>;
+}
+export function People({ look, line }: Look) {
+  const { may, user } = useApp();
+  const { data, error: failed } = useApi<Person[]>(may?.admin ? "/api/auth/people" : null, "/api/auth/people");
+  const [error, setError] = useState<string>();
+  if (!may?.admin) return null;
+  const flip = async (p: Person) => { setError(undefined); try { await api(`/api/auth/people/${p.id}`, "PUT", { admin: !p.is_admin }); changed("/api/auth/people"); } catch (e) { setError((e as Error).message); } };
+  return <div className={cx("stack people", look)} data-vpp={line}><Problem error={error ?? failed?.message} />
+    {data?.map((p) => <div className="person" key={p.id}><Face name={p.name || p.email} /><span className="who"><strong>{p.name}</strong>{p.name !== p.email && <span className="muted">{p.email}</span>}</span>
+      {p.id === user?.id ? <span className="badge">Admin, you</span> : <button className="btn quiet" onClick={() => flip(p)} aria-label={`${p.is_admin ? "Remove admin from" : "Make admin:"} ${p.name}`}>{p.is_admin ? "Remove admin" : "Make admin"}</button>}</div>)}</div>;
 }
 export const Holder = ({ look, line, children }: Box) => <div className={cx("widget", look)} data-vpp={line}>{children}</div>;

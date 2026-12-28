@@ -64,6 +64,10 @@ with web-ui:
                      "Most sign-in attempts for one account from one address. Default 5 per minute.")
                 line("`.session()`", "How long a sign-in lasts. Default 7 days.")
                 line("`.closed()`", "Turns off public registration.")
+                line("`.admins()`",
+                     """In login: the first account is the admin, and admins can make others
+                     admins. In crud: each row also has its own admins, who can change it and
+                     what follows it.""")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("login(User).limit(5 per minute)").lang(vpp)
@@ -91,6 +95,16 @@ with web-ui:
                      "Lets people search. In crud, name the text fields to search in.")
                 line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
                 line("`.page()`", "Rows per page. Default 20.")
+                line("`.write()`",
+                     "Only admins can add, change and delete rows. Needs login(...).admins().")
+                line("`.admins()`",
+                     """In login: the first account is the admin, and admins can make others
+                     admins. In crud: each row also has its own admins, who can change it and
+                     what follows it.""")
+                line("`.follows()`",
+                     """Whoever can change the linked row can change these rows, and they go when
+                     it goes.""")
+                line("`.unique()`", "No two rows can have the same values in these fields.")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("crud(Project).owned().sort(name)").lang(vpp)

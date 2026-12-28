@@ -1,0 +1,28 @@
+# The pages.
+with web-ui:
+    page("Tables", "/"):
+        hero("Game night", "Who is winning? Pick a table.")
+        ranking(Score, by: points, of: table).live()
+
+    page("Manage", "/manage").private(admin):
+        grid(2):
+            card("New table"):
+                form(Table)
+            card("New game"):
+                form(Game)
+        section("Tables"):
+            table(Table).columns(name, game).edit().delete()
+        section("Games"):
+            table(Game).edit().delete()
+        section("People"):
+            text("Admins of the app can change everything. For one table only, open the table instead.")
+            people()
+
+    page("Sign in", "/sign-in"):
+        card("Sign in"):
+            form(login)
+
+    page("Create an account", "/register").hidden():
+        card("Create an account"):
+            text("You only need an account if you keep the scores.")
+            form(register)

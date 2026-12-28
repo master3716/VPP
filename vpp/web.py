@@ -56,6 +56,8 @@ class Web:
                 raise VppError(f"two pages use the path {p}", s.loc, f"the other is at {self.paths[p].loc}")
             if s.mod("private") and not app.login:
                 raise VppError(".private() needs login in the backend", s.loc)
+            if s.mod("private") and s.mod("private").args and not app.admins:
+                raise VppError(".private(admin) needs login(...).admins() in the backend", s.loc)
             self.paths[p] = s
         self.docs = "layout" in self.ui and self.ui["layout"][0].text == "docs"
         self.slugs = {w: f"s-{i}-{A.slug(w)}" for i, w in enumerate(sorted(app.styles))}
@@ -189,7 +191,15 @@ class Web:
                 f"  searchable: {js(bool(m.crud.mod('search')))},\n  fields: [", m.crud.loc)
             for x in m.fields:
                 f.w(f"    {js(self.field(x))},", x.loc)
-            f.w("  ],\n};", m.crud.loc)
+            f.w("  ],", m.crud.loc)
+            g = m.guard
+            if g:
+                rule = {"kind": g.name}
+                if g.name == "follows":
+                    link = m.field(g.args[0].text, g.loc, "follows")
+                    rule |= {"field": link.name, "api": app.models[link.type].api}
+                f.w(f"  guard: {js(rule)},", g.loc)
+            f.w("};", m.crud.loc)
 
     def page(self, i, s):
         f = self.out.file(f"web/src/pages/Page{i}.tsx")
@@ -306,6 +316,8 @@ class Web:
         elif h == "show":
             if not app.login:
                 raise VppError("show needs login in the backend", s.loc)
+            if s.args[0].text == "admin" and not app.admins:
+                raise VppError("show(admin) needs login(...).admins() in the backend", s.loc)
             box("Show", f'who="{s.args[0].text}"', mark=False)
         elif h == "tabs":
             self.used.add("Tabs")
@@ -378,6 +390,22 @@ class Web:
             if h == "board":
                 self.model(m.name, s, "update")
             one(h.title(), f'{p} by="{self.by(s, m)}"' + (self.filter(s, m) if h == "board" else "") + (" live" if s.mod("live") else ""))
+        elif h == "ranking":
+            m, p = self.model(s.args[0].text, s)
+            self.model(m.name, s, "update")
+            if set(s.kwargs) != {"by", "of"}:
+                raise VppError("ranking needs by and of", s.loc, "ranking(Score, by: points, of: table)")
+            by, of = (m.field(str(s.kwargs[k]), s.loc, "ranking") for k in ("by", "of"))
+            if by.type != "int":
+                raise VppError(f"ranking counts whole numbers, and {by.name} is not one", s.loc, f"write {by.name}: int = 0")
+            if of.type not in app.models:
+                raise VppError(f"ranking needs a link to other data, and {of.name} is not one", s.loc)
+            groups = self.model(of.type, s)[1].replace("model=", "groups=")
+            one("Ranking", f'{p} {groups} by="{by.name}" of="{of.name}"' + (" live" if s.mod("live") else ""))
+        elif h == "people":
+            if not app.admins:
+                raise VppError("people needs login(...).admins() in the backend", s.loc)
+            one("People")
         elif h == "stat":
             live = " live" if s.mod("live") else ""
             if isinstance(s.args[1], str):
@@ -463,13 +491,15 @@ class Web:
             if w.text == "register" and app.login.mod("closed"):
                 raise VppError("registration is turned off by .closed()", s.loc)
             other = self.forms.get("register" if w.text == "login" else "login")
-            after = next((p.args[1] for p in self.pages if p.mod("private")), None)
+            after = next((p.args[1] for p in self.pages if p.mod("private") and not p.mod("private").args), None)
+            if not after and app.admins:  # everyone has the first page, and admins see more of it
+                after = self.pages[0].args[1]
             p = f'mode="{w.text}"'
             if w.text == "register":
                 p += f" extra={{{js([self.field(x) for x in app.user.fields])}}}"
             if after:
                 p += f" after={{{js(after)}}}"
-                app.out.decide(s.loc, f"After signing in, people go to {after}, the first private page.")
+                app.out.decide(s.loc, f"After signing in, people go to {after}.")
             here = next(p.args[1] for p in self.pages if s in list(A.walk(p.block)))
             if other and other != here:
                 p += f" other={{{js(other)}}}"
@@ -524,11 +554,11 @@ class Web:
         for i, s in enumerate(self.pages):
             g = s.mod("group")
             f.w(f"  {{ path: {js(s.args[1])}, title: {js(s.args[0])}, " + (f"group: {js(g.args[0])}, " if g else "")
-                + ("hidden: true, " if s.mod("hidden") else "") + ("isPrivate: true, " if s.mod("private") else "")
+                + ("hidden: true, " if s.mod("hidden") else "") + ("isPrivate: true, " if s.mod("private") else "") + ("forAdmins: true, " if s.mod("private") and s.mod("private").args else "")
                 + ("guest: true, " if any(c.head == "form" and str(c.args[0]) in ("login", "register") for c in self.open_to_all(s.block)) else "") + f"view: Page{i} }},", s.loc)
         side = self.ui.get("layout")
         f.w("];\n\ncreateRoot(document.getElementById(\"root\")!).render(", start)
-        props = [f"name={{{js(app.prog.name)}}}", "pages={pages}", f"hash={{{js(not self.has_backend)}}}", f"auth={{{js(bool(app.login))}}}",
+        props = [f"name={{{js(app.prog.name)}}}", "pages={pages}", f"hash={{{js(not self.has_backend)}}}", f"auth={{{js(bool(app.login))}}}", *["roles"] * bool(app.admins),
                  f'layout="{side[0].text if side else "top"}"'] + ["index={index}"] * self.docs + ([f'themes="{self.ui["other-mode"][0]}"'] if "other" in self.ui else []) + ["logo={logo}"] * ("logo" in self.ui)
         if "other" in self.ui:
             props.append("themeIcons={[" + ", ".join(self.icon(x, self.ui["other"][1]) for x in ("sun", "moon")) + "]}")

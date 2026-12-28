@@ -1,0 +1,73 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "palette:22258e31ac84": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 345,
+        "background": "tinted",
+        "background_hue": 60,
+        "colors": {
+          "accent": "#bf308f",
+          "background": "#fef8f3",
+          "border": "#e3d8d0",
+          "danger": "#c13c36",
+          "muted": "#645c56",
+          "on_primary": "#ffffff",
+          "primary": "#cc2a1b",
+          "raised": "#f8eee7",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#241e19"
+        },
+        "mode": "light",
+        "primary_hue": 30,
+        "vividness": "vivid"
+      },
+      "word": "sunset"
+    },
+    "palette:e2adc683f1df": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 195,
+        "background": "tinted",
+        "background_hue": 270,
+        "colors": {
+          "accent": "#16bbbc",
+          "background": "#0f1118",
+          "border": "#363942",
+          "danger": "#fd7468",
+          "muted": "#a7abb4",
+          "on_primary": "#0e111b",
+          "primary": "#839ffc",
+          "raised": "#242730",
+          "success": "#62bb78",
+          "surface": "#191c23",
+          "text": "#eceef3"
+        },
+        "mode": "dark",
+        "primary_hue": 270,
+        "vividness": "balanced"
+      },
+      "word": "midnight"
+    },
+    "style:f72dddc8ccee": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "roomy",
+        "fill": "solid",
+        "font": "rounded",
+        "radius": 16,
+        "shadow": "lifted",
+        "tracking": "normal",
+        "weight": 700
+      },
+      "word": "friendly"
+    }
+  }
+}

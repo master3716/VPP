@@ -115,7 +115,7 @@ with web-ui:
             code("chart(Task, by: priority)").lang(vpp)
             static-table("Value", "What to write"):
                 line("`data`", "The name of your data")
-                line("`by:`", "The field with the choices.")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
             details("What it becomes"):
                 text("This line from `examples/todo-tui.vpp`:")
                 code("chart(Task, by: priority)").lang(vpp)

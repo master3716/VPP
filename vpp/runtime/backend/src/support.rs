@@ -14,6 +14,7 @@ pub enum AppError {
     Bad(String),
     SignIn,
     NotFound,
+    NotAllowed,
     TooMany,
     Conflict(String),
     Internal(String),
@@ -63,6 +64,7 @@ impl IntoResponse for AppError {
             Self::Bad(m) => (StatusCode::BAD_REQUEST, m),
             Self::SignIn => (StatusCode::UNAUTHORIZED, "Sign in first".into()),
             Self::NotFound => (StatusCode::NOT_FOUND, "Not found".into()),
+            Self::NotAllowed => (StatusCode::FORBIDDEN, "Only admins can do this".into()),
             Self::TooMany => (StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Wait a little and try again".into()),
             Self::Conflict(m) => (StatusCode::CONFLICT, m),
             Self::Internal(m) => {

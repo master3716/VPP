@@ -105,7 +105,7 @@ What we saw with real AI subagents on a new app:
 
 So keep the lockfile in git. It is what makes the guarantee hold.
 
-Every push also [compiles all six scripts](.github/workflows/same.yml) on Linux, Windows and Mac, and fails unless the generated code is the same on all of them.
+Every push also [compiles all seven scripts](.github/workflows/same.yml) on Linux, Windows and Mac, and fails unless the generated code is the same on all of them.
 
 ## Code that agents disagree on doesn't ship
 
@@ -239,6 +239,7 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 | --- | --- |
 | [login.vpp](examples/login.vpp) | Sign in, register and a private page |
 | [tasks.vpp](examples/tasks.vpp) | The full web app above, with a Helm chart |
+| [game-night](examples/game-night) | Leaderboards for board games, with admins for the app and for each table |
 | [calculator.vpp](examples/calculator.vpp) | Three calculations in the language that won, with no database |
 | [shop.vpp](examples/shop.vpp) | A Helm chart for three services and a nightly job |
 | [todo-tui.vpp](examples/todo-tui.vpp) | The terminal app above |

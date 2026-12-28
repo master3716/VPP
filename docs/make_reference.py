@@ -25,7 +25,7 @@ PAGES = {
         ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
         ("Text and pictures", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "image",
                                "link", "divider", "static-table", "line"]),
-        ("Actions and data", ["button", "icon-button", "form", "table", "cards", "board", "stat", "chart", "widget"])]),
+        ("Actions and data", ["button", "icon-button", "form", "table", "cards", "board", "ranking", "stat", "chart", "people", "widget"])]),
     "helm": ("Helm", "/helm", "Words under `with helm:`. They become a Helm chart for Kubernetes.", [
         ("Chart", ["chart", "service", "cronjob", "postgres", "rabbitmq"])]),
     "tui": ("Terminal", "/tui", "Words under `with tui:`. They become a terminal app. Elements go inside a screen.", [
@@ -50,7 +50,7 @@ LIVE = {
     "button": ['button("Start").to("/start")', 'button("Start").to("/start").style("friendly")', 'button("Start").to("/start").style("brutalist")'],
 }
 ARGS = {"class": "Ingress class. Default nginx.", "tls": "yes to use HTTPS.", "cpu": "For example 250m, or 70% in autoscale.",
-        "memory": "For example 256Mi.", "by": "The field with the choices.", "light": "A palette for light mode.", "dark": "A palette for dark mode."}
+        "memory": "For example 256Mi.", "by": "The field to go by: one with choices, or the points of a ranking.", "of": "The link to the rows that each get a leaderboard.", "light": "A palette for light mode.", "dark": "A palette for dark mode."}
 LANG = {".c": "c", ".cpp": "c", ".rs": "rust", ".tsx": "tsx", ".ts": "tsx", ".sql": "sql", ".yaml": "yaml", ".toml": "text"}
 
 

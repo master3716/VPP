@@ -20,7 +20,7 @@ from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
 ROOT = Path(__file__).parent.parent
-SCRIPTS = sorted((ROOT / "examples").glob("*.vpp")) + [ROOT / "docs" / "main.vpp"]
+SCRIPTS = sorted((ROOT / "examples").glob("*.vpp")) + [ROOT / "examples" / "game-night" / "main.vpp", ROOT / "docs" / "main.vpp"]
 DATA = "data User: email, password\ndata Task:\n    title: text\n    done: bool\n    status: a | b = a\n"
 WEB = 'with web-ui:\n    page("Home", "/"):\n'
 
@@ -209,6 +209,61 @@ class Neovim(Base):
         self.assertEqual((plugins / "vpp.lua").read_text(), "mine")
 
 
+class Roles(Base):
+    HEAD = """app("Clubs")
+data User: name, email, password
+data Club: name
+data Score:
+    club: Club
+    player: text
+    points: int = 0
+with backend:
+"""
+
+    def app(self, *lines, page='        text("a")'):
+        return compiler.load(self.script(self.HEAD + "".join(f"    {x}\n" for x in lines) + 'with web-ui:\n    page("Home", "/"):\n' + page + "\n"))
+
+    def test_every_change_is_checked_first(self):
+        out = compiler.generate(self.app("login(User).admins()", "crud(Club).public().admins()", "crud(Score).public().follows(club).unique(club, player)",
+                                         page="        ranking(Score, by: points, of: club)"))
+        api = out.files["backend/src/api.rs"].text()
+        for fn, check in (("create_club", "must_be_admin"), ("update_club", "may_change_club(&app, &session, id)"), ("delete_club", "must_be_admin"),
+                          ("create_score", "may_change_club(&app, &session, input.club)"), ("update_score", "may_change_club(&app, &session, now)"),
+                          ("add_points_to_score", "may_change_club(&app, &session, now)"), ("delete_score", "may_change_club(&app, &session, now)"),
+                          ("admins_of_club", "must_be_admin"), ("add_admin_of_club", "must_be_admin"), ("remove_admin_of_club", "must_be_admin")):
+            body = api.split(f"pub async fn {fn}(")[1].split("\n}")[0]
+            self.assertIn("session: Session", body.split("{")[0], fn)
+            self.assertIn(check, body, fn)
+            changes = re.search("INSERT|UPDATE|DELETE", body)
+            if changes:
+                self.assertLess(body.index(check), changes.start(), fn)
+        self.assertIn("may_change_club(&app, &session, input.club)", api.split("pub async fn update_score(")[1].split("\n}")[0])
+        self.assertNotIn("session", api.split("pub async fn list_scores(")[1].split("{")[0])
+        sql = out.files["backend/src/schema.sql"].text()
+        self.assertIn('"club" BIGINT NOT NULL REFERENCES "clubs"(id) ON DELETE CASCADE', sql)
+        self.assertIn('ON "scores" ("club", "player")', sql)
+
+    def test_scripts_without_admins_have_no_trace_of_them(self):
+        out = compiler.generate(self.app("login(User)", "crud(Club)"))
+        self.assertFalse([n for n, f in out.files.items() if n.startswith("backend/src/") and "is_admin" in f.text()])
+        self.assertNotIn("backend/src/roles.rs", out.files)
+
+    def test_mistakes(self):
+        for lines, page, message in (
+                (["login(User)", "crud(Club).write(admin)"], None, "needs admins"),
+                (["login(User).admins()", "crud(Club).admins().write(admin)"], None, "use one of"),
+                (["login(User).admins()", "crud(Club).public(write).write(admin)"], None, "cannot be used together"),
+                (["login(User).admins()", "crud(Club)", "crud(Score).follows(club)"], None, "needs crud(Club).admins()"),
+                (["login(User).admins()", "crud(Club).admins()", "crud(Score).follows(player)"], None, "needs a link"),
+                (["login(User).admins().closed()"], None, "able to register"),
+                (["login(User)", "crud(Club)"], "        people()", "people needs login"),
+                (["login(User)", "crud(Club)"], '        show(admin):\n            text("a")', "show(admin) needs"),
+                (["login(User)", "crud(Club)", "crud(Score)"], "        ranking(Score, by: player, of: club)", "counts whole numbers"),
+                (["login(User)", "crud(Club)", "crud(Score)"], "        ranking(Score, by: points)", "needs by and of")):
+            with self.subTest(message), self.assertRaisesRegex(VppError, re.escape(message)):
+                compiler.generate(self.app(*lines, page=page or '        text("a")'))
+
+
 class LongLines(Base):
     def page(self, body):
         out = self.make(WEB + textwrap.indent(textwrap.dedent(body), " " * 8))
@@ -316,7 +371,7 @@ class Words(Base):
     def test_every_example_in_the_docs_is_valid(self):
         from vpp.parser import Data, Field, Loc, Program, logical_lines, parse_block
         at = Loc("x", 1)
-        prog = Program(Path("x"), data={n: Data(n, [Field("title", "text", [], False, None, at)], at) for n in ("Task", "User")})
+        prog = Program(Path("x"), data={n: Data(n, [Field("title", "text", [], False, None, at)], at) for n in ("Task", "User", "Score")})
         for (target, name), k in keywords.KEYWORDS.items():
             with self.subTest(f"{target} {name}"):
                 extra = {"tabs": '\n  tab("a"):\n    text("b")', "static-table": '\n  line("a", "b")'}.get(name, '\n  text("a")')

@@ -20,8 +20,8 @@ with web-ui:
             line("Actions and data",
                  """[button](/web-ui#button) [icon-button](/web-ui#icon-button)
                  [form](/web-ui#form) [table](/web-ui#table) [cards](/web-ui#cards)
-                 [board](/web-ui#board) [stat](/web-ui#stat) [chart](/web-ui#chart)
-                 [widget](/web-ui#widget)""")
+                 [board](/web-ui#board) [ranking](/web-ui#ranking) [stat](/web-ui#stat)
+                 [chart](/web-ui#chart) [people](/web-ui#people) [widget](/web-ui#widget)""")
 
         section("page"):
             text("A page at its own address. Pages fill the menu.")
@@ -32,7 +32,9 @@ with web-ui:
                 line("`title`", "Text in quotes")
                 line("`path`", "Text in quotes")
             static-table("Add", "What it does"):
-                line("`.private()`", "Only signed-in users can open the page.")
+                line("`.private()`",
+                     """Only signed-in users can open the page. private(admin) opens it to admins
+                     only.""")
                 line("`.group()`", "Puts the page under this title in the menu.")
                 line("`.hidden()`", "Leaves the page out of the menu.")
             details("What it becomes"):
@@ -208,7 +210,7 @@ with web-ui:
             text("Shows its content only to these visitors.")
             code("show(signed-out):").lang(vpp)
             static-table("Value", "What to write"):
-                line("`who`", "`signed-in` or `signed-out`")
+                line("`who`", "`signed-in` or `signed-out` or `admin`")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("show(signed-out):").lang(vpp)
@@ -486,7 +488,7 @@ with web-ui:
             code("board(Task, by: status)").lang(vpp)
             static-table("Value", "What to write"):
                 line("`data`", "The name of your data")
-                line("`by:`", "The field with the choices.")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
             static-table("Add", "What it does"):
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.live()`", "Refreshes every 5 seconds.")
@@ -496,6 +498,19 @@ with web-ui:
                 code("""
                     <Board model={taskModel} by="status" line="tasks.vpp:52" />
                 """).lang(tsx).title("web/src/pages/Page2.tsx")
+
+        section("ranking"):
+            text("""
+                Leaderboards: one for each linked row, with places, a podium, and plus and minus
+                buttons for people who can change it.
+            """)
+            code("ranking(Score, by: points, of: table).live()").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
+                line("`of:`", "The link to the rows that each get a leaderboard.")
+            static-table("Add", "What it does"):
+                line("`.live()`", "Refreshes every 5 seconds.")
 
         section("stat"):
             text("One big number: a count of rows, or a value from a route.")
@@ -523,7 +538,7 @@ with web-ui:
             code("chart(Task, by: priority)").lang(vpp)
             static-table("Value", "What to write"):
                 line("`data`", "The name of your data")
-                line("`by:`", "The field with the choices.")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
             static-table("Add", "What it does"):
                 line("`.live()`", "Refreshes every 5 seconds.")
             details("What it becomes"):
@@ -532,6 +547,10 @@ with web-ui:
                 code("""
                     <Chart model={taskModel} by="priority" line="tasks.vpp:60" />
                 """).lang(tsx).title("web/src/pages/Page3.tsx")
+
+        section("people"):
+            text("Every account, with a switch that makes it an admin. Only admins see it.")
+            code("people()").lang(vpp)
 
         section("widget"):
             text("A part of your own, described in plain words and written by the AI.")
