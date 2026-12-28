@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 PORT = "8123"
+VPP = [os.environ["VPP_PROGRAM"]] if os.environ.get("VPP_PROGRAM") else [sys.executable, "-m", "vpp"]  # a finished program, or this code
 
 
 def call(path, data, cookie=None):
@@ -25,7 +26,7 @@ def call(path, data, cookie=None):
 
 def session(app, first):
     log = open(app / "log.txt", "wb")
-    p = subprocess.Popen([sys.executable, "-m", "vpp", "run", "--port", PORT], cwd=app, stdout=log, stderr=subprocess.STDOUT, start_new_session=not WINDOWS)
+    p = subprocess.Popen([*VPP, "run", "--port", PORT], cwd=app, stdout=log, stderr=subprocess.STDOUT, start_new_session=not WINDOWS)
     try:
         for _ in range(900):
             if p.poll() is not None:
@@ -65,9 +66,11 @@ def main():
     os.environ.update(PATH=os.pathsep.join(keep), VPP_HOME=str(here / "home"), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8", VPP_BARE="1", DOCKER_HOST="tcp://127.0.0.1:1")
     for name in ("node", "cargo", "postgres", *([] if sys.platform == "darwin" else ["cc", "gcc", "clang"])):
         assert not shutil.which(name), f"{name} is on this computer, so this test shows nothing"
-    subprocess.run([sys.executable, "-m", "vpp", "init", "app"], cwd=here, check=True)
+    subprocess.run([*VPP, "init", "app"], cwd=here, check=True)
     session(here / "app", True)
     session(here / "app", False)
+    if os.environ.get("VPP_PROGRAM"):
+        return print("ALL GOOD", flush=True)
     print("The race:", flush=True)  # with the compilers V++ brought
     code = "import sys; from vpp import deps; deps.rust(); deps.c(); import unittest; unittest.main(module='tests.test_vpp', argv=['x', '-v', 'Race'])"
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)

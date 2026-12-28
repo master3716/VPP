@@ -2,7 +2,7 @@
 # Installs V++ on Linux and Mac:  curl -fsSL https://master3716.github.io/VPP/install.sh | sh
 #
 # It downloads one program into ~/.vpp and puts ~/.vpp/bin on your PATH. No admin rights are needed.
-# Run it again to update. To remove V++, delete ~/.vpp.
+# Run it again to update. To remove V++, delete ~/.vpp. The databases of your apps are in it too, in data.
 #
 #   VPP_VERSION=0.2.0   install this version instead of the newest one
 #   VPP_HOME=/some/dir  install somewhere else

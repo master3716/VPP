@@ -3,8 +3,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: [main]
-    paths: ["packaging/**", ".github/workflows/release.yml"]
+    branches: [main, bare-pc]
+    paths: ["packaging/**", "vpp/deps.py", "vpp/pg.py", "vpp/run.py", "tests/bare.py", ".github/workflows/release.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,6 +51,14 @@ jobs:
             echo "$f $a"
             test "$a" = "$b"
           done
+      - name: Run an app with it, on a computer without Node.js, Rust and PostgreSQL
+        if: runner.os != 'Linux'  # .github/workflows/bare.yml does it for Linux
+        run: |
+          export VPP_PROGRAM="$RUNNER_TEMP/try/bin/vpp"
+          if [ "$RUNNER_OS" = Windows ]; then VPP_PROGRAM=$(cygpath -w "$VPP_PROGRAM.exe"); fi
+          uv run --no-project --python .build-venv python tests/bare.py 2>&1 | tee log.txt
+      - if: failure()
+        run: uv run --no-project --python .build-venv python .github/say.py log.txt
       - name: Update it, here to an older version that is there for sure
         run: |
           cd "$RUNNER_TEMP/try"
