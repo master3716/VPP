@@ -51,6 +51,12 @@ CRT_FILE = ("98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/
 RUSTS = {"windows-x64": "x86_64-pc-windows-gnu", "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu",
          "macos-x64": "x86_64-apple-darwin", "macos-arm64": "aarch64-apple-darwin"}
 
+RUSTUPS = {"windows-x64": "88d8258dcf6ae4f7a80c7d1088e1f36fa7025a1cfd1343731b4ee6f385121fc0",
+           "linux-x64": "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c",
+           "linux-arm64": "e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c",
+           "macos-x64": "9c331076f62b4d0edeae63d9d1c9442d5fe39b37b05025ec8d41c5ed35486496",
+           "macos-arm64": "20ef5516c31b1ac2290084199ba77dbbcaa1406c45c1d978ca68558ef5964ef5"}
+
 
 def system():
     """The name of this system, or None when there are no ready-made tools for it."""
@@ -349,9 +355,6 @@ def make_rust(d):
     shutil.rmtree(d / "rustup", ignore_errors=True)
     shutil.rmtree(d / "cargo", ignore_errors=True)
     exe.unlink()
-
-
-RUSTUPS = {k: "" for k in RUSTS}
 
 
 def agent(command):
