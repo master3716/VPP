@@ -2,11 +2,10 @@
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
-from . import backend, deploy, helm, resolve, tui, web
+from . import backend, deploy, deps, helm, resolve, tui, web
 from .app import App
 from .parser import VppError, parse_file
 
@@ -73,13 +72,6 @@ def write(out, folder):
     m.write_text(json.dumps(out.source_map(), indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
-def tool(name, why):
-    p = shutil.which(name)
-    if not p:
-        raise VppError(f"{name} is not installed", hint=why)
-    return p
-
-
 def source_of(out, path, line):
     f = out.files.get(path)
     if f and 1 <= line <= len(f.lines):
@@ -88,7 +80,7 @@ def source_of(out, path, line):
 
 
 def cargo(app, folder, part):
-    exe = tool("cargo", "install Rust from https://rustup.rs")
+    exe = deps.rust()
     r = subprocess.run([exe, "build", "--release", "--locked", "--message-format=json"], cwd=Path(folder) / part,
                        stdout=subprocess.PIPE, text=True, encoding="utf-8")
     if r.returncode == 0:
@@ -109,14 +101,14 @@ def cargo(app, folder, part):
 
 
 def npm(app, folder):
-    exe = tool("npm", "install Node.js from https://nodejs.org")
+    exe = deps.npm()
     cwd = Path(folder) / "web"
     stamp, want = cwd / "node_modules" / ".vpp-installed", app.out.files["web/package-lock.json"].text()
     if not stamp.exists() or stamp.read_text(encoding="utf-8") != want:
-        if subprocess.run([exe, "ci", "--no-audit", "--no-fund", "--ignore-scripts"], cwd=cwd).returncode:
+        if subprocess.run([*exe, "ci", "--no-audit", "--no-fund", "--ignore-scripts"], cwd=cwd).returncode:
             raise VppError("npm could not install the frontend libraries")
         stamp.write_text(want, encoding="utf-8", newline="\n")
-    r = subprocess.run([exe, "run", "build"], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    r = subprocess.run([*exe, "run", "build"], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                        encoding="utf-8")
     if r.returncode:
         msgs = []

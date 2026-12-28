@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import pick, resolve
+from . import deps, pick, resolve
 from .parser import VppError
 
 OTHER_LOGIN, OTHER_MODEL = "+ Sign in to another provider", "+ Type a model name"
@@ -48,9 +48,17 @@ class Agent:
 
     def path(self):
         p = shutil.which(self.exe)
-        if not p:
-            raise VppError(f"{self.title} is not installed", hint=f"install it with: {self.install}")
-        return p
+        if p:
+            return p
+        if pick.interactive() and not os.environ.get("VPP_NO_INSTALL"):
+            print(f"{self.title} is not installed. This installs it: {self.install}")
+            if pick.choose("Install it now?", ["Yes", "No"]).startswith("Yes"):
+                deps.agent(self.install)
+                p = shutil.which(self.exe)
+                if p:
+                    return p
+                raise VppError(f"{self.title} is not on your PATH yet", hint="open a new terminal, then try again")
+        raise VppError(f"{self.title} is not installed", hint=f"install it with: {self.install}")
 
     def out(self, *args, timeout=60):
         return subprocess.run([self.path(), *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,

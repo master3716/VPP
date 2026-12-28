@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import deps
 from .parser import VppError
 
 LANGS = {"c": "C", "cpp": "C++", "rust": "Rust"}
@@ -210,8 +211,7 @@ fn main() {{
 def tool(lang):
     if lang == "rust":
         return shutil.which("rustc")
-    names = ("cc", "gcc", "clang") if lang == "c" else ("c++", "g++", "clang++")
-    return next((p for p in map(shutil.which, names) if p), None)
+    return deps.c_names(lang)
 
 
 def compile_version(d, lang, code, fn, takes, returns, careful=False):
@@ -262,6 +262,8 @@ def shown(row, takes):
 def race(versions, fn, takes, returns, loc=None, say=None):
     """versions: {"c": code, ...}. Returns {"language", "code", "race"}."""
     say = say or (lambda *_: None)
+    deps.rust()
+    deps.c()
     asked = cases(takes)
     out, got, lanes = {}, {}, {}
     with tempfile.TemporaryDirectory(prefix="vpp-race-") as t:
