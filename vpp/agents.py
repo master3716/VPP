@@ -6,6 +6,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from . import pick, resolve
@@ -78,14 +80,29 @@ class Agent:
         text = prompt + "\n\nAnswer with one JSON object and nothing else. It must fit this JSON schema:\n" + json.dumps(schema)
         with tempfile.TemporaryDirectory(prefix="vpp-agent-") as empty:
             try:
-                r = subprocess.run(self.command(model), input=text, cwd=empty, capture_output=True, text=True,
+                r = subprocess.run(self.command(model), input=self.question(text), cwd=empty, capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=900)
             except subprocess.TimeoutExpired:
                 raise VppError(f"{self.title} did not answer in 15 minutes")
         if r.returncode:
-            raise VppError(f"{self.title} failed: {(r.stderr.strip() or r.stdout.strip())[-400:]}",
+            raise VppError(f"{self.title} failed: {reason(r.stderr) or reason(r.stdout) or f'it stopped with code {r.returncode}'}",
                            hint="try 'vpp compiler login', or 'vpp compiler agent' to choose again")
-        return parse(r.stdout)
+        return self.answer(r.stdout)
+
+    def question(self, text):
+        return text
+
+    def answer(self, out):
+        return parse(out)
+
+
+def reason(text):
+    """What an agent says went wrong, without the lines that only its makers can use."""
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+    lines = [ln.strip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln and not re.match(r"at .*[:(]|node:|file:///|\^+$|Node\.js v|[{}\]]+,?$", ln)]
+    first = next((i for i, ln in enumerate(lines) if re.search(r"error|fail|denied|not |cannot|no longer", ln, re.I)), 0)
+    return " ".join(lines[first:first + 4])[:500]
 
 
 def parse(text):
@@ -185,8 +202,44 @@ class OpenCode(Agent):
         self.interactive("auth", "logout")
 
 
+class Antigravity(Agent):
+    """Google's agent. It took over from Gemini CLI for personal accounts in June 2026."""
+    name, title, exe = "antigravity", "Antigravity CLI", "agy"
+    install = "winget install Google.AntigravityCLI" if os.name == "nt" else "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+
+    def command(self, model):
+        return [self.path(), "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox", "--model", model]
+
+    def question(self, text):  # through standard input, because a question can be longer than Windows allows on a command line
+        return json.dumps({"event": "user", "message": {"content": text}}) + "\n"
+
+    def answer(self, out):
+        for ln in reversed(out.splitlines()):
+            try:
+                o = json.loads(ln)
+            except ValueError:
+                continue
+            o = o.get("result") if isinstance(o, dict) and isinstance(o.get("result"), dict) else o
+            if isinstance(o, dict) and ("response" in o or o.get("error")):
+                if o.get("status") not in (None, "SUCCESS"):
+                    raise VppError(f"{self.title} failed: {o.get('error') or o.get('response') or o['status']}")
+                return parse(str(o.get("response")))
+        return None
+
+    def models(self):
+        return re.findall(r"^\s*([a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)(?=\s|$)", self.out("models").stdout, re.M)
+
+    def login(self, provider=None):
+        print("Antigravity opens now. Sign in with your Google account, then type /quit to come back here.")
+        self.interactive()
+
+
+class Closed(VppError):
+    """Signing in again cannot help."""
+
+
 class Gemini(Agent):
-    name, title, exe = "gemini", "Gemini CLI", "gemini"
+    name, title, exe = "gemini", "Gemini CLI, for companies", "gemini"
     install = "npm install -g @google/gemini-cli"
     known = ["auto"]
 
@@ -198,48 +251,112 @@ class Gemini(Agent):
         found = re.findall(r"^(\S+) \(", self.out("--list-models").stdout, re.M)
         return found or self.known
 
+    def ask(self, prompt, schema, model):
+        try:
+            return super().ask(prompt, schema, model)
+        except VppError as e:
+            if re.search("antigravity|IneligibleTier", str(e), re.I):
+                raise Closed("Google no longer lets personal accounts use Gemini CLI",
+                             hint="use 'vpp compiler agent antigravity' with the same Google account, or 'vpp compiler agent gemini-api' with a key")
+            raise
+
     def login(self, provider=None):
         print("Gemini CLI opens now. Sign in, then type /quit to come back here.")
         self.interactive()
 
 
-class ClaudeApi(Agent):
-    name, title = "claude-api", "Claude API"
-    known = ClaudeCode.known
+class Api(Agent):
+    """A model asked directly over the internet, with a key and nothing to install."""
+    variables = ()
+    page = ""
 
     def path(self):
         return ""
 
     def key(self):
-        return os.environ.get("ANTHROPIC_API_KEY") or read("credentials.json").get("claude-api")
+        return next((os.environ[v] for v in self.variables if os.environ.get(v)), None) or read("credentials.json").get(self.name)
 
     def signed_in(self, model=None):
         return bool(self.key())
 
-    def models(self):
+    def try_key(self, key):
+        raise NotImplementedError
+
+    def send(self, prompt, schema, model):
+        raise NotImplementedError
+
+    def login(self, provider=None):
+        print(f"Make a key at {self.page}")
+        key = getpass.getpass("Paste it here (it stays hidden): ").strip()
+        if not key:
+            raise VppError("no key was given")
+        self.try_key(key)  # a wrong key stops here
+        write("credentials.json", {**read("credentials.json"), self.name: key}, secret=True)
+        print(f"Saved in {config_dir() / 'credentials.json'}, which only you can read.")
+
+    def logout(self, provider=None):
+        write("credentials.json", {k: v for k, v in read("credentials.json").items() if k != self.name}, secret=True)
+
+    def ask(self, prompt, schema, model):
         if not self.key():
-            return self.known
+            raise VppError(f"{self.title} has no key", hint=f"run 'vpp compiler login {self.name}'")
+        return self.send(prompt, schema, model)
+
+
+class ClaudeApi(Api):
+    name, title, known = "claude-api", "Claude API", ClaudeCode.known
+    variables, page = ("ANTHROPIC_API_KEY",), "https://platform.claude.com, under API keys."
+
+    def try_key(self, key):
+        resolve.call_claude("/v1/models?limit=1", key)
+
+    def models(self):
         try:
             return [m["id"] for m in resolve.call_claude("/v1/models?limit=100", self.key())["data"]] or self.known
         except (VppError, KeyError):
             return self.known
 
-    def login(self, provider=None):
-        print("Make a key at https://platform.claude.com, under API keys.")
-        key = getpass.getpass("Paste it here (it stays hidden): ").strip()
-        if not key:
-            raise VppError("no key was given")
-        resolve.call_claude("/v1/models?limit=1", key)  # a wrong key stops here
-        write("credentials.json", {**read("credentials.json"), "claude-api": key}, secret=True)
-        print(f"Saved in {config_dir() / 'credentials.json'}, which only you can read.")
-
-    def logout(self, provider=None):
-        write("credentials.json", {k: v for k, v in read("credentials.json").items() if k != "claude-api"}, secret=True)
-
-    def ask(self, prompt, schema, model):
-        if not self.key():
-            raise VppError("the Claude API has no key", hint="run 'vpp compiler login'")
+    def send(self, prompt, schema, model):
         return resolve.ask_claude(prompt, schema, model, self.key())
+
+
+class GeminiApi(Api):
+    name, title, known = "gemini-api", "Gemini API", ["gemini-3.8-flash"]
+    variables, page = ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "https://aistudio.google.com/apikey"
+
+    def call(self, path, key, body=None):
+        base = os.environ.get("GOOGLE_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com").rstrip("/")
+        r = urllib.request.Request(f"{base}/v1beta/{path}", json.dumps(body).encode() if body else None,
+                                   {"content-type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(r, timeout=600) as f:
+                return json.load(f)
+        except urllib.error.HTTPError as e:
+            said = e.read().decode(errors="replace")
+            said = ((parse(said) or {}).get("error") or {}).get("message") or said[:400]
+            raise VppError(f"the Gemini API answered {e.code}: {said}",
+                           hint="run 'vpp compiler login gemini-api' to use another key" if "api key" in said.lower() or e.code in (401, 403) else None)
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise VppError(f"could not reach the Gemini API: {getattr(e, 'reason', e)}")
+
+    def try_key(self, key):
+        self.call("models?pageSize=1", key)
+
+    def models(self):
+        try:
+            found = [m["name"].removeprefix("models/") for m in self.call("models?pageSize=1000", self.key())["models"]
+                     if "generateContent" in m.get("supportedGenerationMethods", [])]
+        except (VppError, KeyError):
+            return self.known
+        return [m for m in found if m.startswith("gemini") and not re.search("image|tts|audio|live|embedding|robotics|computer", m)] or self.known
+
+    def send(self, prompt, schema, model):
+        text = prompt + "\n\nAnswer with one JSON object and nothing else. It must fit this JSON schema:\n" + json.dumps(schema)
+        body = {"contents": [{"role": "user", "parts": [{"text": text}]}], "generationConfig": {"responseMimeType": "application/json"}}
+        top = (self.call(f"models/{model}:generateContent", self.key(), body).get("candidates") or [{}])[0]
+        if top.get("finishReason") != "STOP":
+            raise VppError(f"the AI stopped early ({top.get('finishReason') or 'no answer'})")
+        return parse("".join(p.get("text", "") for p in top.get("content", {}).get("parts", []) if not p.get("thought")))
 
 
 class Custom(Agent):
@@ -262,7 +379,7 @@ class Custom(Agent):
         return parse(r.stdout)
 
 
-AGENTS = {a.name: a for a in (ClaudeCode(), Codex(), Pi(), OpenCode(), Gemini(), ClaudeApi())}
+AGENTS = {a.name: a for a in (ClaudeCode(), Codex(), Pi(), OpenCode(), Antigravity(), Gemini(), ClaudeApi(), GeminiApi())}
 
 
 class Asker:
@@ -348,7 +465,18 @@ def setup(name=None, model=None, command=None):
         from .keywords import suggest
         raise VppError(f"there is no agent called {name!r}", hint=suggest(name, AGENTS) or "agents are " + ", ".join([*AGENTS, "custom"]))
     asker = Asker(agent, model)
-    test(asker)
+    try:
+        test(asker)
+    except Closed:
+        raise
+    except VppError as e:  # an agent that cannot tell whether you are signed in
+        if name == "custom" or agent.signed_in(model) is not None or not pick.interactive():
+            raise
+        print(f"{e}\n")
+        if not pick.choose("Do you want to sign in and try again?", ["Yes", "No"]).startswith("Yes"):
+            raise
+        agent.login()
+        test(asker)
     write("compiler.json", {"agent": name, "model": model, **({"command": command} if command else {})})
     print(f"{agent.title}{f' with {model}' if model else ''} now compiles your scripts.")
 
@@ -370,6 +498,14 @@ def main(a):
     if a.action == "agent":
         return setup(a.name, a.model, a.command)
     now = current()
+    if a.action in ("login", "logout") and a.name in AGENTS:  # also before an agent is set
+        agent = AGENTS[a.name]
+        agent.path()
+        getattr(agent, a.action)()
+        return print(f"Next: vpp compiler agent {a.name}" if a.action == "login" and not (now and now.agent is agent) else "Done.")
+    if a.action == "login" and not now:
+        print("No agent is set yet, so choose one first.")
+        return setup()
     if not now:
         raise VppError("no agent is set", hint="choose one with 'vpp compiler agent'")
     if a.action == "model":

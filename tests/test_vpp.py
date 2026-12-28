@@ -1,5 +1,7 @@
 """Run with: python -m unittest discover tests"""
+import argparse
 import contextlib
+import http.server
 import io
 import json
 import os
@@ -762,6 +764,95 @@ class ChoosingAnAgent(Base):
         self.assertEqual(args[args.index("--tools") + 1], "")  # the agent gets no tools
         self.assertNotEqual(Path(folder).resolve(), self.dir.resolve())  # and does not see the project
         self.assertEqual(agents.current(model="other").model, "other")
+
+    def command(self, name, code):
+        d = self.dir / "bin"
+        d.mkdir(exist_ok=True)
+        (d / f"{name}.py").write_text("import json, os, sys\nhome = os.path.dirname(os.path.abspath(__file__))\n" + code)
+        if os.name == "nt":
+            (d / f"{name}.cmd").write_text(f'@"{sys.executable}" "%~dp0{name}.py" %*\n')
+        else:
+            (d / name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{d}/{name}.py" "$@"\n')
+            (d / name).chmod(0o755)
+        os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
+        return d
+
+    AGY = """
+if sys.argv[1:] == ["models"]:
+    print("gemini-4-neon-high      Gemini Neon (High)")
+    print("gemini-3.1-pro-high     Gemini 3.1 Pro (High)")
+elif len(sys.argv) == 1:
+    open(os.path.join(home, "in"), "w").close()
+elif not os.path.exists(os.path.join(home, "in")):
+    sys.exit("Error: authentication required")
+else:
+    assert json.loads(sys.stdin.readline())["message"]["content"].startswith("What is 6")
+    print(json.dumps({"event": "init"}))
+    print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": json.dumps({"answer": 42})}}))
+"""
+
+    def test_antigravity(self):
+        d = self.command("agy", self.AGY)
+        self.assertEqual(agents.AGENTS["antigravity"].models(), ["gemini-4-neon-high", "gemini-3.1-pro-high"])
+        with self.assertRaisesRegex(VppError, "authentication required"):
+            self.quiet("antigravity", "gemini-4-neon-high")
+        # In a terminal it offers to sign in, and tries again.
+        with mock.patch.object(pick, "interactive", lambda: True), mock.patch.object(pick, "choose", lambda *a: "Yes"):
+            self.assertIn("It works", self.quiet("antigravity", "gemini-4-neon-high"))
+        self.assertTrue((d / "in").exists())
+        self.assertEqual(agents.current().label, "antigravity/gemini-4-neon-high")
+
+    def test_gemini_cli_that_google_closed(self):
+        said = ["IneligibleTierError: This client is no longer supported for Gemini Code Assist for individuals.",
+                "please migrate to the Antigravity suite of products: https://antigravity.google",
+                "    at throwIneligibleOrProjectIdError (file:///C:/Users/A%20B/chunk.js:310176:11)"]
+        self.command("gemini", f"sys.exit({chr(10).join(said)!r})\n")
+        with mock.patch.object(pick, "interactive", lambda: True), self.assertRaises(VppError) as e:
+            self.quiet("gemini", "auto")
+        self.assertIn("no longer lets personal accounts", str(e.exception))
+        self.assertIn("antigravity", e.exception.hint)
+
+    def test_reasons_are_readable(self):
+        self.assertEqual(agents.reason("Loading\nError: quota is used up\n    at f (file:///x.js:1:2)\n    at node:internal/x\n"), "Error: quota is used up")
+
+    def test_gemini_api(self):
+        seen = []
+
+        class Google(http.server.BaseHTTPRequestHandler):
+            def reply(self, code, body):
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self):
+                if self.headers["x-goog-api-key"] != "good":
+                    return self.reply(400, {"error": {"message": "API key not valid."}})
+                self.reply(200, {"models": [{"name": f"models/{n}", "supportedGenerationMethods": m} for n, m in (
+                    ("gemini-9-flash", ["generateContent"]), ("gemini-9-image", ["generateContent"]), ("embedding-1", ["embedContent"]))]})
+
+            def do_POST(self):
+                seen.append((self.path, json.loads(self.rfile.read(int(self.headers["content-length"])))))
+                self.reply(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+                    {"text": "hm", "thought": True}, {"text": json.dumps({"answer": 42})}]}}]})
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Google)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        env = {"GOOGLE_GEMINI_BASE_URL": f"http://127.0.0.1:{server.server_port}", "no_proxy": "127.0.0.1", "GEMINI_API_KEY": "", "GOOGLE_API_KEY": ""}
+        with mock.patch.dict(os.environ, env):
+            agent = agents.AGENTS["gemini-api"]
+            with mock.patch("getpass.getpass", lambda *_: "bad"), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(VppError, "not valid"):
+                agent.login()
+            self.assertFalse(agent.signed_in())
+            with mock.patch("getpass.getpass", lambda *_: "good"), contextlib.redirect_stdout(io.StringIO()):
+                agents.main(argparse.Namespace(action="login", name="gemini-api"))  # before any agent is set
+            self.assertEqual(agent.models(), ["gemini-9-flash"])
+            self.assertIn("It works", self.quiet("gemini-api", "gemini-9-flash"))
+            self.assertEqual(seen[0][0], "/v1beta/models/gemini-9-flash:generateContent")
 
     def test_a_broken_agent_is_not_saved(self):
         with self.assertRaises(VppError):

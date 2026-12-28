@@ -280,7 +280,7 @@ def main(argv=None):
     c.add_argument("--by", default="agent", help="who answered, for the lockfile")
     c = cmd("compiler", cmd_compiler, "choose the agent and model that do the AI's part", file=False)
     c.add_argument("action", nargs="?", default="show", choices=["show", "agent", "model", "login", "logout", "test"])
-    c.add_argument("name", nargs="?", help="the agent: " + ", ".join([*agents.AGENTS, "custom"]) + ". For model, the model. For login, the provider")
+    c.add_argument("name", nargs="?", help="the agent: " + ", ".join([*agents.AGENTS, "custom"]) + ". For model, the model. For login, the agent or the provider")
     c.add_argument("--model", help="the model, to skip the list")
     c.add_argument("--command", help="for the custom agent: a command that reads a question and prints an answer")
     cmd("editor", lambda a: editor.install(a.name), "install the plugin for your editor", file=False).add_argument(

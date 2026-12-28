@@ -13,6 +13,10 @@ with web-ui:
                 "V++ asks it a test question. Your choice is saved only if that works.",
             )
             text("""
+                **Gemini CLI stopped working?** In June 2026 Google closed it for personal accounts,
+                also paid ones. Pick `antigravity` or `gemini-api` instead.
+            """)
+            text("""
                 The choice counts for all your scripts. The lockfile notes which agent and model
                 gave each answer.
             """)
@@ -25,7 +29,9 @@ with web-ui:
                      "Pi",
                      "The provider you pick, such as Anthropic, OpenAI or GitHub Copilot")
                 line("`opencode`", "OpenCode", "The provider you pick")
-                line("`gemini`", "Gemini CLI", "Your Google account or an API key")
+                line("`antigravity`", "Antigravity CLI, Google's agent", "Your Google account")
+                line("`gemini-api`", "The Gemini API, with nothing to install", "An API key")
+                line("`gemini`", "Gemini CLI", "A company account with Gemini Code Assist")
                 line("`claude-api`", "The Claude API, with nothing to install", "An API key")
                 line("`custom`",
                      "Any command that reads a question and prints an answer",
@@ -37,6 +43,7 @@ with web-ui:
                 vpp compiler agent pi           # use another agent
                 vpp compiler model              # pick another model
                 vpp compiler login              # sign in again
+                vpp compiler login antigravity  # sign in to another agent
                 vpp compiler logout
                 vpp compiler test               # does it work?
             """).lang(shell)
@@ -55,11 +62,11 @@ with web-ui:
                 "One question at a time, in a new conversation.",
                 "An empty folder, not your project.",
                 """No tools in Claude Code and Pi. Codex, OpenCode and Gemini CLI run in their
-                read-only modes.""",
+                read-only modes, and Antigravity in its sandbox.""",
             )
             text("""
-                Sign-ins stay with the agent. A key for `claude-api` is kept in a file that only you
-                can read.
+                Sign-ins stay with the agent. A key for `claude-api` or `gemini-api` is kept in a file
+                that only you can read.
             """)
 
         section("Changing the model"):
