@@ -29,7 +29,7 @@ def session(app, first):
     try:
         for _ in range(900):
             if p.poll() is not None:
-                break
+                sys.exit("vpp stopped by itself")
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{PORT}/", timeout=5)
                 break
@@ -62,8 +62,8 @@ def session(app, first):
 def main():
     here = Path(tempfile.mkdtemp(prefix="bare pc "))
     keep = [r"C:\Windows\System32", r"C:\Windows"] if WINDOWS else ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-    os.environ.update(PATH=os.pathsep.join(keep), VPP_HOME=str(here / "home"), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
-    for name in ("node", "cargo", "docker", "postgres", *([] if sys.platform == "darwin" else ["cc", "gcc", "clang"])):
+    os.environ.update(PATH=os.pathsep.join(keep), VPP_HOME=str(here / "home"), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8", DOCKER_HOST="tcp://127.0.0.1:1")
+    for name in ("node", "cargo", "postgres", *([] if sys.platform == "darwin" else ["cc", "gcc", "clang"])):
         assert not shutil.which(name), f"{name} is on this computer, so this test shows nothing"
     subprocess.run([sys.executable, "-m", "vpp", "init", "app"], cwd=here, check=True)
     session(here / "app", True)
