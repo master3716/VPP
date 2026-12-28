@@ -48,6 +48,7 @@ with web-ui:
                 line("Colors", "`UI.palette(\"northern lights\")`")
                 line("Server code", "`.does(\"count my late tasks\")`")
                 line("A part of a page", "`widget(\"a tip calculator\")`")
+                line("A wish for a page, table or other part", "`table(Task).does(\"mark late tasks\")`")
 
         section("Daily commands"):
             code("""

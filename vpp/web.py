@@ -125,6 +125,12 @@ class Web:
             f.w(app.values[rid]["code"].strip("\n"), s.loc, "written by the AI")
             if app.values[rid]["notes"]:
                 out.decide(s.loc, f"The AI's note: {app.values[rid]['notes']}")
+        for i, (s, rid) in enumerate(app.extras, 1):
+            f, m = out.file(f"web/src/extras/Extra{i}.tsx"), s.mod("does")
+            f.w(f"// @vpp {m.loc} {s.head} .does({js(m.args[0])}). Written by the AI and kept by the lockfile.", m.loc)
+            f.w(app.values[rid]["code"].strip("\n"), m.loc, "written by the AI")
+            if app.values[rid]["notes"]:
+                out.decide(m.loc, f"The AI's note: {app.values[rid]['notes']}")
         self.main()
         if self.icons:
             self.icon_file()
@@ -205,8 +211,11 @@ class Web:
         f = self.out.file(f"web/src/pages/Page{i}.tsx")
         self.page_file, self.used = f, set()
         body = []
-        for c in s.block:
-            self.element(c, 3, body)
+        if s.mod("does"):
+            self.wish(s, 3, body, lambda: [self.element(c, 4, body) for c in s.block])
+        else:
+            for c in s.block:
+                self.element(c, 3, body)
         names = sorted(self.used)
         libs = [n for n in names if ":" not in n]
         ms = [n[6:] for n in names if n.startswith("model:")]
@@ -220,6 +229,8 @@ class Web:
         for n in names:
             if n.startswith("widget:"):
                 f.w(f'import {n[7:]} from "../widgets/{n[7:]}";', s.loc)
+            if n.startswith("extra:"):
+                f.w(f'import * as {n[6:]} from "../extras/{n[6:]}";', s.loc)
         f.w(f"\nexport default function Page{i}() {{\n  return (\n    <>", s.loc)
         for text, loc in body:
             f.w(text, loc)
@@ -277,8 +288,23 @@ class Web:
                            A.keywords.suggest(path, [r.args[0] for r in self.app.routes]))
         return r
 
+    def wish(self, s, depth, out, inner):
+        """Puts what .does() asks for around a part of the page."""
+        i = 1 + next(i for i, (e, _) in enumerate(self.app.extras) if e is s)
+        self.used |= {"Extra", f"extra:Extra{i}"}
+        loc = s.mod("does").loc
+        out.append((f'{"  " * depth}<Extra by={{Extra{i}}} name="x-{i}"{" rows" if s.head in A.ROWS_INSIDE else ""}>', loc))
+        inner()
+        out.append((f'{"  " * depth}</Extra>', loc))
+
     def element(self, s, depth, out):
         """Writes one element, and everything in it, as TSX."""
+        if s.mod("does"):
+            self.wish(s, depth, out, lambda: self.draw(s, depth + 1, out))
+        else:
+            self.draw(s, depth, out)
+
+    def draw(self, s, depth, out):
         pad, h, app = "  " * depth, s.head, self.app
         at = f'{self.look(s)} line="{s.loc}"'
 

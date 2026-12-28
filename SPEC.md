@@ -144,7 +144,7 @@ These were open questions. The prototype had to pick an answer, and each one can
 1. **Vague scripts:** the compiler uses a safe default and lists it in `vpp explain`. Open words are asked once and saved.
 2. **What the lockfile holds:** definitions, and the code the AI wrote. Code from templates is not in it.
 3. **Without the lockfile:** the guarantee does not hold for open words. Three agents that started without one made programs that behaved the same but were not identical.
-4. **Custom logic:** `.does("...")` on the backend and `widget("...")` on the web.
+4. **Custom logic:** `.does("...")` on the backend, and `widget("...")` and `.does("...")` on the web. On the web, `.does()` can restyle a part, add things around it, and hide, mark or reword rows. It cannot change what the server sends.
 5. **File extension:** `.vpp`.
 
 ## 11. Open questions

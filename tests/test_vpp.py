@@ -307,6 +307,47 @@ class LongLines(Base):
         self.fails(WEB + '        button("Go")\n            .too("/")\n', "app.vpp:4")
 
 
+class Wishes(Base):
+    TEXT = ("data User: email, password\ndata Task:\n    title: text\n    due: date?\nwith backend:\n    login(User)\n    crud(Task).owned()\nwith web-ui:\n"
+            '    page("Tasks", "/").does("greet people"):\n        form(login)\n        form(register)\n        card("All"):\n            table(Task)\n                .does("mark late tasks")\n')
+    CODE = 'import type { Change, Row } from "../lib";\nexport const css = `& tr.late { color: var(--danger); }`;\nexport function change(row: Row): Change { return row.due ? { className: "late" } : {}; }'
+
+    def test_a_wish_is_locked_and_reviewed(self):
+        p = self.script(self.TEXT)
+        app = compiler.load(p, pending_ok=True)
+        page, table = app.pending
+        self.assertEqual((page.loc.line, table.loc.line), (9, 14))
+        self.assertIn("due (date, such as 2026-12-31, or null)", table.prompt)
+        self.assertNotIn("function change", page.prompt)
+        self.assertNotIn("password", table.prompt)
+        app.lock.put(page, {"code": "export default function Extra({ children }: { children: unknown }) { return children; }", "notes": ""}, "test")
+        app.lock.put(table, {"code": self.CODE, "notes": ""}, "test")
+        app.lock.save()
+        app = compiler.load(p)
+        self.assertEqual(len(review.unsealed(app)), 2)  # both have to pass the reviewers
+        out = compiler.generate(app)
+        text = out.files["web/src/pages/Page0.tsx"].text()
+        self.assertIn('<Extra by={Extra1} name="x-1">', text)
+        self.assertIn('<Extra by={Extra2} name="x-2" rows>', text)
+        self.assertIn("tr.late", out.files["web/src/extras/Extra2.tsx"].text())
+        # Moving the line, or changing another part, does not ask again.
+        self.script(self.TEXT.replace('        form(register)\n', '        form(register)\n        text("hi")\n'))
+        self.assertEqual(compiler.load(p).pending, [])
+
+    def test_what_a_wish_may_not_do(self):
+        self.assertEqual(resolve.extra_problems(self.CODE), [])
+        for code, message in ((self.CODE.replace("return row", 'fetch("/x"); return row'), "fetch("), (self.CODE.replace("} from", "} from 'x'; import y from"), "only import"),
+                              (self.CODE.replace("import type", "import"), "only import"), (self.CODE.replace("; }`", "; } } body { }`"), "braces"),
+                              (self.CODE.replace("color: var(--danger)", "background: url(http://x)"), "url("), (self.CODE + "\nexport const other = 1;", "export only"),
+                              ("", "export only"), ("export default function Extra() { return null; }", "children")):
+            self.assertIn(message, " ".join(resolve.extra_problems(code)), code)
+
+    def test_what_is_not_possible_is_said(self):
+        app = compiler.load(self.script(self.TEXT), pending_ok=True)
+        with self.assertRaisesRegex(VppError, "not possible with .does..: it cannot sort"):
+            resolve.settle(app.pending[1], {"code": "", "notes": "CANNOT: it cannot sort"})
+
+
 class Icons(Base):
     def test_only_used_icons_are_shipped(self):
         out = compiler.generate(compiler.load(self.script(WEB + '        icon-button(trash, "Delete").to("/")\n')))

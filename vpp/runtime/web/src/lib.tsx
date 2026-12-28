@@ -561,6 +561,32 @@ function useLinks(model: Model) {
   }, [apis]);
   return links;
 }
+// ---- wishes: what .does() adds to a part of a page ----
+export type Change = { hide?: boolean; className?: string; badge?: string; text?: Record<string, string> };
+export type ExtraProps = { children: ReactNode; rows: Row[]; user: ({ id: number; email: string } & Record<string, unknown>) | null };
+type Wish = { css?: string; change?: (row: Row, now: Date) => Change; default?: (p: ExtraProps) => ReactNode };
+const WishCtx = createContext<{ change?: Wish["change"]; tell: (rows: Row[]) => void } | null>(null);
+export function Extra({ by, name, rows: data, children }: { by: Wish; name: string; rows?: boolean; children: ReactNode }) {
+  const { user } = useApp();
+  const [rows, setRows] = useState<Row[]>([]);
+  const value = useMemo(() => (data ? { change: by.change, tell: setRows } : null), [by, data]);
+  const Around = by.default;
+  const part = <WishCtx.Provider value={value}>{children}</WishCtx.Provider>;
+  return <div className={`extra ${name}`}>{by.css && <style>{`.${name} {${by.css}}`}</style>}{Around ? <Around rows={rows} user={user ?? null}>{part}</Around> : part}</div>;
+}
+/** The rows to show, and what the wish changes in each. Only a wish on the part itself counts, not one on the page around it. */
+function useWish(rows: Row[] | undefined) {
+  const wish = useContext(WishCtx);
+  const now = new Date();
+  const change = (r: Row): Change => { try { return wish?.change?.(r, now) ?? {}; } catch { return {}; } };
+  const shown = wish?.change ? rows?.filter((r) => !change(r).hide) : rows;
+  const tell = wish?.tell;
+  useEffect(() => { if (tell && shown) tell(shown); }, [tell, rows]);
+  useEffect(() => (tell ? () => tell([]) : undefined), [tell]);
+  return { change, shown };
+}
+const Mark = ({ text }: { text?: string }) => (text ? <> <span className="badge">{text}</span></> : null);
+
 interface RowsProps extends Look {
   model: Model; columns?: string[]; canEdit?: boolean; canDelete?: boolean; search?: boolean; filter?: Record<string, unknown>; live?: boolean; cards?: boolean;
 }
@@ -572,6 +598,7 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
   const { may } = useApp();
   const links = useLinks(model);
   const { data, error: failed } = useApi<{ items: Row[]; total: number; size: number }>(`${model.api}?${query({ ...filter, q, page })}`, model.api, live);
+  const { change, shown } = useWish(data?.items);
   const fields = columns ? columns.map((c) => model.fields.find((f) => f.name === c)!) : model.fields;
   const act = async (go: () => Promise<unknown>) => { setError(undefined); try { await go(); changed(model.api); } catch (e) { setError((e as Error).message); } };
   const body = (r: Row) => Object.fromEntries(model.fields.map((f) => [f.name, r[f.name]]));
@@ -579,14 +606,14 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
   useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);
   const edits = (r: Row) => !!canEdit && allowed(may, model, "update", r), deletes = (r: Row) => !!canDelete && allowed(may, model, "delete", r);
-  const any = !!data?.items.some((r) => edits(r) || deletes(r));
+  const any = !!shown?.some((r) => edits(r) || deletes(r));
   const tools = (r: Row) => (
     <span className="tools">
       {edits(r) && <button className="btn quiet" onClick={() => setOpen(r.id)} aria-label={`Edit ${r[model.title]}`}>Edit</button>}
       {deletes(r) && <DeleteButton name={String(r[model.title])} go={() => remove(r)} />}
     </span>
   );
-  const cell = (f: Field, r: Row) => <Cell field={f} row={r} links={links} toggle={edits(r) ? () => act(() => api(`${model.api}/${r.id}`, "PUT", { ...body(r), [f.name]: !r[f.name] })) : undefined} />;
+  const cell = (f: Field, r: Row) => change(r).text?.[f.name] ?? <Cell field={f} row={r} links={links} toggle={edits(r) ? () => act(() => api(`${model.api}/${r.id}`, "PUT", { ...body(r), [f.name]: !r[f.name] })) : undefined} />;
   const editor = (r: Row) => <FormBox fields={model.fields} row={r} action="Save" keep cancel={() => setOpen(undefined)}
     submit={async (v) => { await api(`${model.api}/${r.id}`, "PUT", v); setOpen(undefined); changed(model.api); }} />;
   return (
@@ -594,21 +621,21 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
       {search && <input className="input" type="search" placeholder="Search" aria-label="Search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />}
       <Problem error={error ?? failed?.message} />
       {!data && !failed && <Empty>Loading…</Empty>}
-      {data && !data.items.length && <Empty>{q ? "Nothing matches." : "Nothing here yet."}</Empty>}
-      {data && data.items.length > 0 && (cards ? (
-        <div className="grid" style={{ "--columns": 3 } as React.CSSProperties}>{data.items.map((r) => (
-          <div className="card stack" key={r.id}>{open === r.id ? editor(r) : <>
-            <h3>{String(r[model.title])}</h3>
-            <dl>{fields.filter((f) => f.name !== model.title).map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{cell(f, r)}</dd></div>)}</dl>
+      {shown && !shown.length && <Empty>{q ? "Nothing matches." : "Nothing here yet."}</Empty>}
+      {shown && shown.length > 0 && (cards ? (
+        <div className="grid" style={{ "--columns": 3 } as React.CSSProperties}>{shown.map((r) => (
+          <div className={cx("card stack", change(r).className)} key={r.id}>{open === r.id ? editor(r) : <>
+            <h3>{change(r).text?.[model.title] ?? String(r[model.title])}<Mark text={change(r).badge} /></h3>
+            <dl>{fields.filter((f) => f.name !== model.title).map((f) => <div key={f.name} data-field={f.name}><dt>{f.label}</dt><dd>{cell(f, r)}</dd></div>)}</dl>
             {(edits(r) || deletes(r)) && tools(r)}</>}
           </div>))}
         </div>
       ) : (
         <div className="scroll"><table>
-          <thead><tr>{fields.map((f) => <th key={f.name} scope="col">{f.label}</th>)}{any && <th scope="col"><span className="hide">Actions</span></th>}</tr></thead>
-          <tbody>{data.items.map((r) => open === r.id
+          <thead><tr>{fields.map((f) => <th key={f.name} scope="col" data-field={f.name}>{f.label}</th>)}{any && <th scope="col"><span className="hide">Actions</span></th>}</tr></thead>
+          <tbody>{shown.map((r) => open === r.id
             ? <tr key={r.id}><td colSpan={fields.length + 1}>{editor(r)}</td></tr>
-            : <tr key={r.id}>{fields.map((f) => <td key={f.name}>{cell(f, r)}</td>)}{any && <td>{tools(r)}</td>}</tr>)}</tbody>
+            : <tr key={r.id} className={change(r).className}>{fields.map((f, i) => <td key={f.name} data-field={f.name}>{cell(f, r)}{i === Math.max(0, fields.findIndex((x) => x.name === model.title)) && <Mark text={change(r).badge} />}</td>)}{any && <td>{tools(r)}</td>}</tr>)}</tbody>
         </table></div>
       ))}
       {pages > 1 && <div className="row pager"><button className="btn quiet" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
@@ -624,6 +651,7 @@ function DeleteButton({ name, go }: { name: string; go: () => void }) {
 export function Board({ model, by, filter = {}, live, look, line }: Look & { model: Model; by: string; filter?: Record<string, unknown>; live?: boolean }) {
   const field = model.fields.find((f) => f.name === by)!;
   const { data, error: failed } = useApi<{ items: Row[]; total: number }>(`${model.api}?${query({ ...filter, size: 100 })}`, model.api, live);
+  const { change, shown } = useWish(data?.items);
   const [error, setError] = useState<string>();
   const move = async (r: Row, to: string) => {
     setError(undefined);
@@ -636,12 +664,12 @@ export function Board({ model, by, filter = {}, live, look, line }: Look & { mod
       {data && data.total > data.items.length && <p className="muted">Showing {data.items.length} of {data.total}.</p>}
       <div className="grid board" style={{ "--columns": field.options!.length } as React.CSSProperties}>
         {field.options!.map((o) => {
-          const rows = data?.items.filter((r) => r[by] === o) ?? [];
+          const rows = shown?.filter((r) => r[by] === o) ?? [];
           return <div className="lane stack" key={o} onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { const r = data?.items.find((x) => String(x.id) === e.dataTransfer.getData("text/plain")); if (r && r[by] !== o) move(r, o); }}>
             <h3>{words(o)} <span className="muted">{rows.length}</span></h3>
-            {rows.map((r) => <div className="card" key={r.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(r.id))}>
-              <p>{String(r[model.title])}</p>
+            {rows.map((r) => <div className={cx("card", change(r).className)} key={r.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(r.id))}>
+              <p>{String(r[model.title])}<Mark text={change(r).badge} /></p>
               <select className="input" aria-label={`Move ${r[model.title]}`} value={o} onChange={(e) => move(r, e.target.value)}>{field.options!.map((x) => <option key={x} value={x}>{words(x)}</option>)}</select>
             </div>)}
           </div>;
@@ -705,7 +733,8 @@ function Standings({ model, groups, by, of, live, group, about }: { model: Model
   const [edit, setEdit] = useState<number>();
   const mine = allowed(may, model, "update", { id: 0, [of]: group.id });
   const points = (r: Row) => Number(r[by] ?? 0);
-  const rows = [...(data?.items ?? [])].sort((a, b) => points(b) - points(a) || a.id - b.id);
+  const { change, shown } = useWish(data?.items);
+  const rows = [...(shown ?? [])].sort((a, b) => points(b) - points(a) || a.id - b.id);
   const all = rows.reduce((n, r) => n + Math.max(0, points(r)), 0);
   const rank = (r: Row) => 1 + rows.filter((x) => points(x) > points(r)).length; // equal points share a place
   const act = async (go: () => Promise<unknown>) => { setError(undefined); try { await go(); changed(model.api); } catch (e) { setError((e as Error).message); } };
@@ -725,9 +754,9 @@ function Standings({ model, groups, by, of, live, group, about }: { model: Model
       {rows.length > 0 && <ol className="card standings">{rows.map((r) => edit === r.id
         ? <li key={r.id} className="open"><FormBox fields={others} row={r} action="Save" keep cancel={() => setEdit(undefined)} submit={async (v) => {
             await api(`${model.api}/${r.id}`, "PUT", { ...v, [of]: group.id }); setEdit(undefined); changed(model.api); }} /></li>
-        : <li key={r.id}>
+        : <li key={r.id} className={change(r).className}>
             <span className="place">{rank(r)}</span><Face name={String(r[model.title])} />
-            <span className="who"><strong>{String(r[model.title])}</strong>{all > 0 && <span className="muted">{Math.round((Math.max(0, points(r)) / all) * 100)}% of {label}</span>}</span>
+            <span className="who"><strong>{String(r[model.title])}<Mark text={change(r).badge} /></strong>{all > 0 && <span className="muted">{Math.round((Math.max(0, points(r)) / all) * 100)}% of {label}</span>}</span>
             {mine ? <span className="stepper" role="group" aria-label={`${r[model.title]}'s ${label}`}>
               <button onClick={() => add(r, -1)} disabled={points(r) <= 0} aria-label={`One less for ${r[model.title]}`}>−</button>
               <output>{points(r)}</output>

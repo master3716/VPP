@@ -49,7 +49,7 @@ MODS = {
     "method": Mod("verb:get|post", "HTTP method. Default get, or post when the route takes values."),
     "takes": Mod("", "Values the route needs, with their types.", "*"),
     "returns": Mod("", "Values the route answers with, with their types.", "*"),
-    "does": Mod("what:str", "Says in plain words what the code must do. The AI writes it, and the lockfile keeps it."),
+    "does": Mod("what:str", "Says in plain words what the code must do. In web-ui, what you want changed or added there. The AI writes it, and the lockfile keeps it."),
     "on": Mod("event:create|update|delete data:data", "Sends the row when this happens."),
     "log": Mod("", "Writes each message to the log."),
     "private": Mod("who:admin?", "Only signed-in users can open the page. private(admin) opens it to admins only."),
@@ -112,7 +112,7 @@ _K = [
             'cors("https://example.com")'),
 
     Keyword("web-ui", "page", "title:str path:str", "A page at its own address. Pages fill the menu.",
-            'page("Tasks", "/tasks").private():', ("private", "group", "hidden"), "required"),
+            'page("Tasks", "/tasks").private():', ("private", "group", "hidden", "does"), "required"),
     Keyword("web-ui", "hero", "title:str text:str?", "A large opening with room for buttons.",
             'hero("Get it done", "A task list for small teams"):', ("picture",) + STYLED, "optional"),
     Keyword("web-ui", "section", "title:str?", "A part of the page with an optional title.", 'section("Open tasks"):',
@@ -200,6 +200,9 @@ _K = [
     Keyword("tui", "command", "command:str", "Runs a command again and again and shows its output.",
             'command("uptime").every(5 seconds)', ("every", "title")),
 ]
+for _k in _K:  # everything on a page that has a look also takes a wish
+    if _k.target == "web-ui" and "style" in _k.mods and _k.name != "widget":
+        _k.mods = (*_k.mods, "does")
 KEYWORDS = {(k.target, k.name): k for k in _K}
 
 UI_RULES = {

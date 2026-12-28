@@ -23,6 +23,7 @@ main:focus { outline: none; }
 
 .stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .row { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; }
+.extra { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; } .row > .extra:has(> .card, > .stack, > .stat) { flex: 1 1 14rem; }
 .row > .card, .row > .stack, .row > .stat { flex: 1 1 14rem; }
 .grid { display: grid; gap: var(--gap); grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
 .section { margin-block: calc(var(--gap) * 1.25); }
@@ -66,7 +67,7 @@ main { max-width: 68rem; margin-inline: auto; padding: 1.5rem 1.25rem 5rem; disp
 .tools { display: inline-flex; gap: .4rem; } .tools .btn { min-height: 2.1rem; padding: .3rem .7rem; font-size: .9rem; }
 .input { width: 100%; min-height: 2.6rem; padding: .55rem .8rem; border-radius: min(var(--radius), 16px); border: max(var(--line), 1px) solid var(--field); background: var(--surface); color: var(--text); font: 400 1rem/1.4 var(--font); }
 textarea.input { resize: vertical; } input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }
-main > .card:has(> .form, > .stack > .form) { width: 100%; max-width: 32rem; margin-inline: auto; }
+main > .card:has(> .form, > .stack > .form), main > .extra > .card:has(> .form, > .stack > .form) { width: 100%; max-width: 32rem; margin-inline: auto; }
 .form { max-width: 30rem; width: 100%; } .center .form { margin-inline: auto; } .field { display: grid; gap: .3rem; text-align: start; } .field label { font-weight: 600; font-size: .95rem; } .field label span { font-weight: 400; } .check { display: flex; gap: .6rem; align-items: center; }
 .problem { color: var(--danger); font-weight: 600; } .empty { color: var(--muted); padding: 1.5rem 0; }
 

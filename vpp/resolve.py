@@ -116,6 +116,81 @@ BANNED_RUST = r"\bunsafe\b|std::(process|fs|env|net)|include(_str|_bytes)?!|env!
 BANNED_TSX = r"dangerouslySetInnerHTML|\beval\b|\bFunction\(|\bfetch\(|XMLHttpRequest|WebSocket|document\.cookie|localStorage|import\("
 
 
+EXTRA_PROMPT = """You are part of the compiler of V++, a programming language. Someone added a wish to one part of a web page.
+Write a small TypeScript module that makes the wish true.
+
+The V++ line: {line}
+The wish: {word}
+
+The compiler draws the part itself. Your module can export these, and only the ones the wish needs:
+
+1. export const css = `...`;
+   Styles for this part only. The compiler nests them inside the element around it, so start each rule with &, such as
+   "& .btn {{ ... }}" or "@media (max-width: 40rem) {{ & h2 {{ ... }} }}". A plain declaration styles the element around it.
+   No ${{}}, @import, @keyframes or url(). In this part you find: {inside}
+2. export default function Extra({{ children, rows, user }}: ExtraProps) {{ ... }}
+   Adds things around the part. children is the part, and must be shown exactly once. {rows}
+   {user} Hooks from React work.
+{change}
+Rules:
+- A complete .tsx module. Import only from "react", and types with: import type {{ ExtraProps, Change, Row }} from "../lib";
+- No network calls, no eval, no dangerouslySetInnerHTML, no cookies or browser storage.
+- It must pass strict TypeScript. The type of a value in a row is unknown, so check or convert it, and expect null.
+- Colors only from these variables: var(--background) var(--surface) var(--raised) var(--border) var(--text) var(--muted)
+  var(--primary) var(--on-primary) var(--accent) var(--danger) var(--success). Use var(--radius) for corners.
+- Text must stay easy to read. Never let color alone carry a meaning: add a word or a sign too. It must work at 320px wide.
+- Do what the wish asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences.
+- If these exports cannot do all of the wish, do not do a part of it. Answer with an empty code, and notes that start with
+  "CANNOT:" and say what is not possible."""
+
+CHANGE_PROMPT = """3. export function change(row: Row, now: Date): Change {{ ... }}
+   Runs for every row. It returns {{}} for no change, or any of: hide: true leaves the row out, className: "late" is a class
+   for your css, badge: "Late" shows a small label next to the title{text}.
+   A row has id (number), created_at (ISO text) and: {fields}
+"""
+
+
+def extra_request(line, word, inside, fields, text, user, loc):
+    """A wish for a part of a page. fields describes the rows, for the parts that show rows."""
+    change = CHANGE_PROMPT.format(fields=fields, text=', and text: { field: "words" } shows other words in a cell' if text else "") if fields else ""
+    return Request("extra", word, loc, EXTRA_PROMPT.format(
+        line=line, word=word, inside=inside, change=change,
+        user=f"user is the signed-in person as {{ {user} }}, or null." if user else "user is always null, because this app has no accounts.",
+        rows="rows holds the rows now on the screen, which can be one page of them." if fields else "rows is always empty here."),
+        CODE_SCHEMA, json.dumps([line, inside, fields, user]))
+
+
+def extra_problems(code):
+    """What a wish may not do, found without running it."""
+    bad = []
+    m = re.search(BANNED_TSX, code)
+    if m:
+        bad.append(f"the code may not use {m[0]!r}")
+    others = [x for x in re.findall(r"""(?:from|import)\s+["']([^"']+)["']""", code) if x not in ("react", "../lib")]
+    if others or re.search(r"""import\s+(?!type\b)[^;]*?from\s+["']\.\./lib["']""", code):
+        bad.append('the code may only import from react, and types from "../lib"')
+    names = re.findall(r"^export (?:default )?(?:async )?(?:const|let|var|function|class|type|interface) (\w+)", code, re.M)
+    if not names or set(names) - {"css", "change", "Extra"} or len(names) != len(re.findall(r"^\s*export\b", code, re.M)):
+        bad.append("export only css, change and Extra, and at least one of them")
+    if "css" in names:
+        css = re.search(r"^export const css = `([^`]*)`;", code, re.M)
+        if not css:
+            bad.append("css must be written as: export const css = `...`;")
+        else:
+            depth, low = 0, 0
+            for c in css[1]:
+                depth += (c == "{") - (c == "}")
+                low = min(low, depth)
+            if depth or low:
+                bad.append("the braces in the css do not match")
+            m = re.search(r"\$\{|@import|@keyframes|url\(|\\", css[1])
+            if m:
+                bad.append(f"the css may not use {m[0]!r}")
+    if "Extra" in names and "children" not in code:
+        bad.append("Extra must show children")
+    return bad
+
+
 def check(req, value):
     """Return a list of problems with the AI's answer."""
     s = req.schema
@@ -140,6 +215,8 @@ def check(req, value):
             bad.append(f"the code may not use {m[0]!r}")
         if value["code"].count("{") != value["code"].count("}"):
             bad.append("the braces in the code do not match")
+    if req.kind == "extra":
+        bad = extra_problems(value["code"])
     if req.kind == "widget":
         m = re.search(BANNED_TSX, value["code"])
         if m:
@@ -154,6 +231,8 @@ def check(req, value):
 
 def settle(req, answer, say=None):
     """Checks an answer. Returns (what to lock, None) or (None, problems). Calculations have to win their race first."""
+    if req.kind == "extra" and isinstance(answer, dict) and str(answer.get("notes", "")).startswith("CANNOT:"):
+        raise VppError(f"this is not possible with .does(): {answer['notes'][7:].strip()}", req.loc, "ask for something else, or describe a part of your own with widget(...)")
     bad = check(req, answer)
     if bad or req.kind != "compute":
         return (None, bad) if bad else (answer, None)

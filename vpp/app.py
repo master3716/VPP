@@ -72,6 +72,18 @@ class Model:
         return next((f for f in self.fields if f.type == "text"), self.fields[0])
 
 
+INSIDE = {  # what the AI is told about the HTML of a part
+    "page": "the parts of the page, with h1, h2, h3, p, .card, .btn, .btn.quiet, .badge, .input, .muted, .number, table",
+    "form": "form.form, label, .input, .btn, .muted",
+    "stat": ".stat, .number, .muted",
+    "chart": ".card, dl, dt, dd, .bar",
+}
+ROWS_INSIDE = {
+    "table": 'table, thead th[data-field="name"], tbody tr, td[data-field="name"], .badge, .btn',
+    "cards": '.card, .card h3, dl > div[data-field="name"], dt, dd, .badge, .btn',
+    "board": ".lane, .lane h3, .lane .card, .card p, .badge, .input",
+    "ranking": ".podium .card, .standings li, .place, .who, .score, .stepper, .badge, .btn",
+}
 PROSE = {"text", "list", "steps", "line", "note", "quote", "hero", "details"}
 
 
@@ -427,13 +439,27 @@ class App:
         for i, s in enumerate(self.jobs, 1):
             self.ask_rust(s, f"job_{i}", "input is null. Return json!(null).",
                           "This job works for all users. user_id is always None here.")
-        self.widgets = []
+        self.widgets, self.extras = [], []
         for s in walk(self.block("web-ui")):
             if s.head == "widget":
                 r = resolve.Request("widget", s.args[0], s.loc, resolve.WIDGET_PROMPT.format(
                     line=f"widget({json.dumps(s.args[0], ensure_ascii=False)})", word=s.args[0]), resolve.CODE_SCHEMA)
                 self.request(r)
                 self.widgets.append((s, r.id))
+            elif s.mod("does"):
+                self.ask_extra(s)
+
+    def ask_extra(self, s):
+        """A wish for a part of a page. The question holds only what the answer may depend on, so moving the line changes nothing."""
+        word, args = s.mod("does").args[0], ", ".join(a.text if isinstance(a, Name) else json.dumps(a, ensure_ascii=False) for a in s.args)
+        args += "".join(f", {k}: {v}" for k, v in s.kwargs.items())
+        m = self.models.get(s.args[0].text) if s.head in ROWS_INSIDE and s.args and isinstance(s.args[0], Name) else None
+        fields = "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in self.models else 'date, such as 2026-12-31' if x.type == 'date' else x.type}"
+                           f"{', or null' if x.optional else ''})" for x in m.fields) if m else ""
+        r = resolve.extra_request(f"{s.head}({args}).does(...)", word, ROWS_INSIDE.get(s.head) or INSIDE.get(s.head, INSIDE["page"]), fields, s.head in ("table", "cards"),
+                                  ", ".join(["id", *(x.name for x in self.user.fields if x.name != "password")]) if self.user else "", s.mod("does").loc)
+        self.request(r)
+        self.extras.append((s, r.id))
 
     def ask_rust(self, s, fn, io, scope):
         from .backend import schema_sql

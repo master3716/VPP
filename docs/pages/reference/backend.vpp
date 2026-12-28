@@ -143,8 +143,8 @@ with web-ui:
                 line("`.takes()`", "Values the route needs, with their types.")
                 line("`.returns()`", "Values the route answers with, with their types.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. The AI writes it, and the
-                     lockfile keeps it.""")
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
                 line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
@@ -191,8 +191,8 @@ with web-ui:
                 line("`.takes()`", "Values the route needs, with their types.")
                 line("`.returns()`", "Values the route answers with, with their types.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. The AI writes it, and the
-                     lockfile keeps it.""")
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
                 line("`.public()`", "Reading needs no sign-in. public(write) opens changes too.")
             details("What it becomes"):
                 text("This line from `examples/calculator.vpp`:")
@@ -213,8 +213,8 @@ with web-ui:
                 line("`gap`", "A length of time such as 7 days")
             static-table("Add", "What it does"):
                 line("`.does()`",
-                     """Says in plain words what the code must do. The AI writes it, and the
-                     lockfile keeps it.""")
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("""
@@ -259,8 +259,8 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.log()`", "Writes each message to the log.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. The AI writes it, and the
-                     lockfile keeps it.""")
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("""

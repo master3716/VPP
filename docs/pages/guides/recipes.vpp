@@ -21,6 +21,31 @@ with web-ui:
         section("Show only some rows"):
             code("table(Task).filter(status: doing)").lang(vpp)
 
+        section("Add a wish to a page or a table"):
+            text("""
+                Say what you want in `.does()`. It works on pages, tables, cards, boards, forms
+                and every other part that takes `.style()`.
+            """)
+            code("""
+                with web-ui:
+                    page("Tasks", "/tasks")
+                        .private()
+                        .does("greet the person by name at the top"):
+                        form(Task)
+                        table(Task)
+                            .does("mark tasks past their due date as Late, with a red bar")
+            """).lang(vpp)
+            text("""
+                A wish can change how the part looks and add things around it. Where there are
+                rows, it can also hide a row, mark it, or change the words in a cell. The AI writes
+                it once, and like all its code, three agents have to approve it. If a wish
+                asks for something else, such as another order, the build stops and says so.
+            """)
+            text("""
+                Hiding a row only changes the picture. The browser still gets the row, so use
+                `.owned()` or `.admins()` on the server for anything secret.
+            """)
+
         section("Make a form for a route"):
             text("`form` reads what the route takes and builds the fields.")
             code("""
