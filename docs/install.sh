@@ -2,7 +2,7 @@
 # Installs V++ on Linux and Mac:  curl -fsSL https://master3716.github.io/VPP/install.sh | sh
 #
 # It downloads one program into ~/.vpp and puts ~/.vpp/bin on your PATH. No admin rights are needed.
-# Run it again to update. To remove V++, delete ~/.vpp.
+# Run it again to update. To remove V++, delete ~/.vpp. The databases of your apps are in it too, in data.
 #
 #   VPP_VERSION=0.2.0   install this version instead of the newest one
 #   VPP_HOME=/some/dir  install somewhere else
@@ -61,12 +61,6 @@ If your internet works, this version may still be building. Look at $repo/releas
     found=$(command -v vpp || true)
     [ "$found" = "$home/bin/vpp" ] || echo "Note: another vpp comes first on your PATH: $found"
   fi
-  missing=
-  command -v npm >/dev/null 2>&1 || missing="$missing
-  Node.js 22 or newer, for web pages: https://nodejs.org"
-  command -v cargo >/dev/null 2>&1 || missing="$missing
-  Rust, for servers and terminal apps: https://rustup.rs"
-  if [ -n "$missing" ]; then printf '\nV++ also uses these to build apps. You do not have them yet:%s\n' "$missing"; fi
 
   echo
   if [ "$on_path" = no ]; then echo "Open a new terminal, then start a project:"; else echo "Start a project:"; fi

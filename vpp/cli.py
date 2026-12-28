@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agents, agree, compiler, editor, keywords, lsp, project, race, resolve, review, run, update
+from . import __version__, agents, agree, compiler, deps, editor, keywords, lsp, project, race, resolve, review, run, update
 from .parser import VppError, source
 
 def folder_for(a):
@@ -292,6 +292,7 @@ def main(argv=None):
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8")
+    deps.known()
     try:
         if "file" in a and a.fn is not cmd_new:
             a.file = project.find(a.file)

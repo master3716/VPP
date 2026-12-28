@@ -1,7 +1,7 @@
 # Installs V++ on Windows:  irm https://master3716.github.io/VPP/install.ps1 | iex
 #
 # It downloads one program into .vpp in your user folder and puts it on your PATH. No admin rights are needed.
-# Run it again to update. To remove V++, delete that folder.
+# Run it again to update. To remove V++, delete that folder. The databases of your apps are in it too, in data.
 #
 #   $env:VPP_VERSION = "0.2.0"   install this version instead of the newest one
 #   $env:VPP_HOME = "D:\vpp"     install somewhere else
@@ -64,9 +64,5 @@
   $first = (Get-Command vpp -ErrorAction SilentlyContinue).Source
   if ($first -and $first -ne "$bin\vpp.exe") { Write-Host "Note: another vpp comes first on your PATH: $first" }
 
-  $missing = @()
-  if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { $missing += "  Node.js 22 or newer, for web pages: https://nodejs.org" }
-  if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { $missing += "  Rust, for servers and terminal apps: https://rustup.rs" }
-  if ($missing) { Write-Host "`nV++ also uses these to build apps. You do not have them yet:"; $missing | ForEach-Object { Write-Host $_ } }
   Write-Host "`nStart a project:`n`n  vpp init my-app`n  cd my-app`n  vpp run"
 }

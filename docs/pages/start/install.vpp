@@ -20,11 +20,20 @@ with web-ui:
                 admin rights and no Python. Open a new terminal, and try it:
             """)
             code("vpp --version").lang(shell)
-            text("To build apps, V++ also uses:")
-            list(
-                "[Node.js](https://nodejs.org) 22 or newer, for web pages",
-                "[Rust](https://rustup.rs), for servers and terminal apps",
-            )
+            text("""
+                That is all. The first time you build, V++ downloads what is missing into its own
+                folder, `.vpp` in your user folder:
+            """)
+            static-table("Tool", "What it is for", "When you have it already"):
+                line("Node.js", "Web pages", "Yours is used from version 22.13")
+                line("Rust", "Servers and terminal apps", "Yours is used from version 1.88")
+                line("A C compiler", "Parts of the server, and `compute`", "Yours is used")
+                line("PostgreSQL", "The database for `vpp run`", "Set `DATABASE_URL` to use yours")
+            text("""
+                Every download has a fixed version and is checked before it is used. Nothing else on
+                your computer changes. Set `VPP_NO_INSTALL=1` to turn this off. A Mac also needs
+                Apple's command line tools, and V++ opens their installer for you.
+            """)
 
         section("Start a project"):
             code("""
@@ -73,13 +82,14 @@ with web-ui:
         section("Run it"):
             text("""
                 `vpp run` works for web apps, websites and terminal apps. A web app that stores data
-                needs PostgreSQL, and sometimes RabbitMQ:
+                gets its own PostgreSQL database:
             """)
             tabs:
-                tab("With Docker"):
+                tab("Just run it"):
                     text("""
-                        Start Docker, and `vpp run` starts the database and queue for you. Your data
-                        is kept when you stop.
+                        V++ starts the database with your app and stops it at the end. Your data
+                        stays in `.vpp/data`, also when you delete the build. It belongs to the
+                        project's folder, so a moved project starts with an empty database.
                     """)
                     code("vpp run").lang(shell)
                 tab("Your own database"):
@@ -95,6 +105,11 @@ with web-ui:
                         cd build/my-app
                         docker compose up --build
                     """).lang(shell)
+
+            text("""
+                An app with a `queue` also needs RabbitMQ, which runs in Docker. V++ starts Docker
+                when it is installed, and offers to install it on Windows and Mac.
+            """)
 
         section("Set up your editor"):
             text("""

@@ -26,10 +26,11 @@ with web-ui:
                      they disagree on.""")
                 line("there is no main.vpp here",
                      "Go to your project's folder, start one with `vpp init`, or name a script.")
-                line("cargo is not installed",
-                     "Install [Rust](https://rustup.rs), then open a new terminal.")
-                line("npm is not installed",
-                     "Install [Node.js](https://nodejs.org), then open a new terminal.")
+                line("could not download",
+                     """V++ gets missing tools from the internet. Check your connection and any
+                     firewall, or install the tool yourself.""")
+                line("it cannot make programs here",
+                     "Rust found no linker. Install a C compiler, such as gcc.")
                 line("the generated Rust did not compile",
                      """The message names your script line. If it has `.does()`, delete its entry
                      in the lockfile and build again.""")
@@ -53,8 +54,12 @@ with web-ui:
 
         section("While it runs"):
             static-table("What you see", "What to do"):
-                line("Docker is not running",
-                     "Start Docker, or set `DATABASE_URL` to your own PostgreSQL database.")
+                line("PostgreSQL does not run as root",
+                     "Run `vpp` as a normal user, or set `DATABASE_URL` to your own database.")
+                line("PostgreSQL did not start",
+                     "The message shows the end of its log, and where the rest is.")
+                line("Docker did not start",
+                     "An app with a queue needs Docker. Open Docker, then run it again.")
                 line("set DATABASE_URL",
                      """You started the server yourself. Use `vpp run`, or give it the address of
                      your database.""")

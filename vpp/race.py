@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import deps
 from .parser import VppError
 
 LANGS = {"c": "C", "cpp": "C++", "rust": "Rust"}
@@ -142,7 +143,9 @@ def runner_c(lang, fn, takes, returns):
          signature(lang, fn, takes, returns) + ";",
          "static FILE *f;",
          "static void get(void *p, size_t n) { if (n && fread(p, 1, n, f) != n) exit(90); }",
-         "static double now(void) { struct timespec t; timespec_get(&t, TIME_UTC); return (double)t.tv_sec * 1e9 + (double)t.tv_nsec; }",
+         "#ifdef _WIN32", "#define WIN32_LEAN_AND_MEAN", "#define NOMINMAX", "#include <windows.h>",
+         "static double now(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart * 1e9 / (double)f.QuadPart; }", "#else",
+         "static double now(void) { struct timespec t; timespec_get(&t, TIME_UTC); return (double)t.tv_sec * 1e9 + (double)t.tv_nsec; }", "#endif",
          "typedef struct {"]
     ctype = {"int": "int64_t", "number": "double", "bool": "bool", "text": "char", "ints": "int64_t", "numbers": "double"}
     lists = ("text", "ints", "numbers")
@@ -210,8 +213,7 @@ fn main() {{
 def tool(lang):
     if lang == "rust":
         return shutil.which("rustc")
-    names = ("cc", "gcc", "clang") if lang == "c" else ("c++", "g++", "clang++")
-    return next((p for p in map(shutil.which, names) if p), None)
+    return deps.c_names(lang)
 
 
 def compile_version(d, lang, code, fn, takes, returns, careful=False):
@@ -262,6 +264,8 @@ def shown(row, takes):
 def race(versions, fn, takes, returns, loc=None, say=None):
     """versions: {"c": code, ...}. Returns {"language", "code", "race"}."""
     say = say or (lambda *_: None)
+    deps.rust()
+    deps.c()
     asked = cases(takes)
     out, got, lanes = {}, {}, {}
     with tempfile.TemporaryDirectory(prefix="vpp-race-") as t:

@@ -1,6 +1,7 @@
 """Run with: python -m unittest discover tests"""
 import argparse
 import contextlib
+import hashlib
 import http.server
 import io
 import json
@@ -13,11 +14,12 @@ import tempfile
 import textwrap
 import threading
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from vpp import agents, agree, colors, compiler, keywords, library, pick, race, resolve, review
+from vpp import agents, agree, colors, compiler, deps, keywords, library, pg, pick, race, resolve, review
 from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
@@ -346,6 +348,51 @@ class Wishes(Base):
         app = compiler.load(self.script(self.TEXT), pending_ok=True)
         with self.assertRaisesRegex(VppError, "not possible with .does..: it cannot sort"):
             resolve.settle(app.pending[1], {"code": "", "notes": "CANNOT: it cannot sort"})
+
+
+class Tools(Base):
+    def setUp(self):
+        super().setUp()
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+        p = mock.patch.dict(os.environ, {"VPP_HOME": str(self.home)})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_changed_download_is_refused(self):
+        f = self.home / "x"
+        f.write_bytes(b"hello")
+        good = hashlib.sha256(b"hello").hexdigest()
+        self.assertEqual(deps.fetch(f.as_uri(), good, "x"), b"hello")
+        with self.assertRaisesRegex(VppError, "damaged"):
+            deps.fetch(f.as_uri(), good.replace(good[0], "x"), "x")
+
+    def test_files_stay_in_their_folder(self):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("in/a.txt", "a")
+            z.writestr("in/../../b.txt", "b")
+            z.writestr("out/c.txt", "c")
+        deps.unpack(b.getvalue(), self.home / "to", "in/")
+        self.assertEqual([p.name for p in self.home.rglob("*") if p.is_file()], ["a.txt"])
+
+    def test_half_an_installation_is_not_used(self):
+        def broken(d):
+            (d / "part").write_text("x")
+            raise VppError("no internet")
+        with self.assertRaises(VppError):
+            deps.install("thing", "1", broken)
+        self.assertEqual(list((self.home / "tools").iterdir()), [])
+        made = deps.install("thing", "1", lambda d: (d / "all").write_text("x"))
+        self.assertEqual(deps.install("thing", "1", broken), made)  # it is there, so nothing runs
+
+    def test_projects_do_not_share_data(self):
+        self.assertNotEqual(pg.place(self.home / "a" / "app"), pg.place(self.home / "b" / "app"))
+
+    def test_nothing_is_downloaded_when_turned_off(self):
+        with mock.patch.dict(os.environ, {"VPP_NO_INSTALL": "1", "PATH": ""}), mock.patch.object(deps, "_npm", None):
+            with self.assertRaisesRegex(VppError, "Node.js 22.13 or newer is not installed"):
+                deps.npm()
 
 
 class Icons(Base):
@@ -706,7 +753,7 @@ class Race(Base):
     def test_version_that_does_not_compile_is_out(self):
         self.assertIn("does not compile", self.go(cpp=SUM["cpp"].replace("uint64_t t", "nonsense t"))["race"]["out"]["cpp"])
 
-    @unittest.skipUnless(sys.platform == "linux", "needs the memory checker")
+    @unittest.skipUnless(sys.platform == "linux" and not os.environ.get("VPP_BARE"), "needs the memory checker")
     def test_reading_past_the_end_is_caught(self):
         self.assertIn("memory", self.go(c=SUM_C.replace("i < in_values_len", "i <= in_values_len"))["race"]["out"]["c"])
 

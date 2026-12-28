@@ -220,5 +220,4 @@ def init(folder, kind):
     if folder and root.resolve() != Path.cwd():
         print(f"  cd {root}" if " " not in str(root) else f'  cd "{root}"')
     print("  vpp run")
-    if kind == "app":
-        print("\nIt stores data, so start Docker first, or set DATABASE_URL to your own PostgreSQL.")
+    print("\nThe first run downloads what is missing, such as Node.js, Rust or PostgreSQL, so it takes a few minutes.")
