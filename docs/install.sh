@@ -61,12 +61,6 @@ If your internet works, this version may still be building. Look at $repo/releas
     found=$(command -v vpp || true)
     [ "$found" = "$home/bin/vpp" ] || echo "Note: another vpp comes first on your PATH: $found"
   fi
-  missing=
-  command -v npm >/dev/null 2>&1 || missing="$missing
-  Node.js 22 or newer, for web pages: https://nodejs.org"
-  command -v cargo >/dev/null 2>&1 || missing="$missing
-  Rust, for servers and terminal apps: https://rustup.rs"
-  if [ -n "$missing" ]; then printf '\nV++ also uses these to build apps. You do not have them yet:%s\n' "$missing"; fi
 
   echo
   if [ "$on_path" = no ]; then echo "Open a new terminal, then start a project:"; else echo "Start a project:"; fi
