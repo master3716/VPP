@@ -70,7 +70,7 @@ Open words are what make the language more than a UI library. They are also the 
 1. **Parse.** A normal parser turns the script into a structure. No AI is involved.
 2. **Resolve.** The first time an open word appears, the AI turns it into an exact definition.
 3. **Lock.** The definition is saved in a lockfile that travels with the script. Later compiles read it instead of asking the AI again.
-4. **Generate.** The compiler writes the program. Fixed words come from templates in the compiler. Code for `.does()` and `widget()` is written by the AI and locked.
+4. **Generate.** The compiler writes the program. Fixed words come from templates in the compiler. Code for `.does()`, `.edit()` and `widget()` is written by the AI and locked.
 5. **Check.** The AI's answers are checked against a fixed shape and a list of risky calls, and are asked again if they fail. Rust and TypeScript then compile the result. Testing behavior and comparing the finished UI automatically is still to come.
 
 A style is made of a few fields with a short list of allowed values, so there is little room for two answers to differ:
@@ -144,7 +144,7 @@ These were open questions. The prototype had to pick an answer, and each one can
 1. **Vague scripts:** the compiler uses a safe default and lists it in `vpp explain`. Open words are asked once and saved.
 2. **What the lockfile holds:** definitions, and the code the AI wrote. Code from templates is not in it.
 3. **Without the lockfile:** the guarantee does not hold for open words. Three agents that started without one made programs that behaved the same but were not identical.
-4. **Custom logic:** `.does("...")` on the backend, and `widget("...")` and `.does("...")` on the web. On the web, `.does()` can restyle a part, add things around it, and hide, mark or reword rows. It cannot change what the server sends.
+4. **Custom logic:** `.does("...")` on the backend, and `widget("...")`, `.does("...")` and `.edit("...")` on the web and in the terminal. There, `.does()` can restyle a part, add things around it, and hide, mark or reword rows, and in the terminal it can also add keys. `.edit()` gives the AI the source of a ready-made part and keeps the changed copy for that line. Neither can change what the server sends or allows.
 5. **File extension:** `.vpp`.
 
 ## 11. Open questions

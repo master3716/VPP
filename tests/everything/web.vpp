@@ -1,0 +1,26 @@
+# Ready-made parts changed with .edit(). tools/check.py compiles it with the real TypeScript compiler.
+app("Edits")
+
+data User: name, email, password
+data Task:
+    title: text
+    due: date?
+    done: bool
+
+with backend:
+    login(User)
+    crud(Task).owned()
+
+with web-ui:
+    page("Welcome", "/"):
+        form(login).edit("say Welcome back above the fields and call the button Come in")
+        form(register)
+    page("Tasks", "/tasks").private():
+        form(Task)
+        table(Task)
+            .columns(title, due, done)
+            .edit()
+            .delete()
+            .edit("say All done, enjoy your day when there are no rows, and use round buttons")
+            .does("mark tasks that are not done as Open")
+        button("Home").to("/").edit("put an arrow before the text")

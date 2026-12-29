@@ -64,9 +64,6 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.picture()`",
                      "A picture beside the title, with words for people who cannot see it.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("""
@@ -83,10 +80,6 @@ with web-ui:
             """).lang(vpp)
             static-table("Value", "What to write"):
                 line("`title`", "Text in quotes (optional)")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("card"):
             text("A box. With .to() the whole box is a link.")
@@ -102,10 +95,7 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.to()`",
                      """Where it leads: a page path, a section such as /about#team, or a full
-                     address.""")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     address. In tui, the title of a screen or a full address.""")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("""
@@ -128,10 +118,6 @@ with web-ui:
                     badge("One")
                     badge("Two")
                     badge("Three")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("row:").lang(vpp)
@@ -150,10 +136,6 @@ with web-ui:
                 column:
                     badge("One")
                     badge("Two")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("grid"):
             text("Equal columns. Becomes one column on phones.")
@@ -176,10 +158,6 @@ with web-ui:
                         text("Third")
             static-table("Value", "What to write"):
                 line("`columns`", "A whole number")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("grid(3):").lang(vpp)
@@ -202,10 +180,6 @@ with web-ui:
                         text("The first tab.")
                     tab("Table"):
                         text("The second tab.")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("tab"):
             text("One tab. Only inside tabs.")
@@ -226,10 +200,6 @@ with web-ui:
                     text("Now you see it.")
             static-table("Value", "What to write"):
                 line("`title`", "Text in quotes")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("""
@@ -258,10 +228,6 @@ with web-ui:
             """).lang(vpp)
             static-table("Value", "What to write"):
                 line("`text`", "Text in quotes")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("""
@@ -280,10 +246,6 @@ with web-ui:
                 subheading("Done")
             static-table("Value", "What to write"):
                 line("`text`", "Text in quotes")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("text"):
             text("A paragraph. Bold, code and links work inside, written as in Markdown.")
@@ -294,10 +256,6 @@ with web-ui:
                 text("Bold is **bold**, code is `code`, and this is [a link](/start).")
             static-table("Value", "What to write"):
                 line("`text`", "Text in quotes")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("list"):
             text("A bulleted list.")
@@ -308,10 +266,6 @@ with web-ui:
                 list("Fast", "Simple")
             static-table("Value", "What to write"):
                 line("`items`", "Text in quotes, one or more")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("steps"):
             text("A numbered list.")
@@ -322,10 +276,6 @@ with web-ui:
                 steps("Install it", "Run it")
             static-table("Value", "What to write"):
                 line("`items`", "Text in quotes, one or more")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("code"):
             text("A block of code with a copy button.")
@@ -339,9 +289,6 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.lang()`", "Colors the code. Default text.")
                 line("`.title()`", "A title above the element.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("note"):
             text("A highlighted note.")
@@ -354,9 +301,6 @@ with web-ui:
                 line("`text`", "Text in quotes")
             static-table("Add", "What it does"):
                 line("`.kind()`", "What sort of note it is. Default info.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("quote"):
             text("A quotation.")
@@ -369,9 +313,6 @@ with web-ui:
                 line("`text`", "Text in quotes")
             static-table("Add", "What it does"):
                 line("`.by()`", "Who said it.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("badge"):
             text("A small label.")
@@ -382,10 +323,6 @@ with web-ui:
                 badge("New")
             static-table("Value", "What to write"):
                 line("`text`", "Text in quotes")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("image"):
             text("""
@@ -400,9 +337,6 @@ with web-ui:
                 line("`alt`", "Text in quotes")
             static-table("Add", "What it does"):
                 line("`.size()`", "Width in pixels. It never grows wider than the screen.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("link"):
             text("A link.")
@@ -416,10 +350,7 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.to()`",
                      """Where it leads: a page path, a section such as /about#team, or a full
-                     address.""")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     address. In tui, the title of a screen or a full address.""")
 
         section("divider"):
             text("A line.")
@@ -440,10 +371,6 @@ with web-ui:
                     line("Team", "5 a month")
             static-table("Value", "What to write"):
                 line("`titles`", "Text in quotes, one or more")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("line"):
             text("One line of a static-table.")
@@ -470,11 +397,8 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.to()`",
                      """Where it leads: a page path, a section such as /about#team, or a full
-                     address.""")
+                     address. In tui, the title of a screen or a full address.""")
                 line("`.calls()`", "Runs a backend route when clicked.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("button(logout)").lang(vpp)
@@ -503,11 +427,8 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.to()`",
                      """Where it leads: a page path, a section such as /about#team, or a full
-                     address.""")
+                     address. In tui, the title of a screen or a full address.""")
                 line("`.calls()`", "Runs a backend route when clicked.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("form"):
             text("A complete form: form(login), form(register), form(Task) or a form for a route.")
@@ -516,10 +437,6 @@ with web-ui:
             """).lang(vpp)
             static-table("Value", "What to write"):
                 line("`what`", "Text in quotes, or a name")
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("""
@@ -536,7 +453,10 @@ with web-ui:
                 line("`data`", "The name of your data")
             static-table("Add", "What it does"):
                 line("`.columns()`", "Which fields to show, in order. Default all.")
-                line("`.edit()`", "Lets people change rows.")
+                line("`.edit()`",
+                     """Says in plain words what to change inside a ready-made part. The AI gets
+                     the part's own code and changes a copy. Without a sentence, on table and
+                     cards, it lets people change rows.""")
                 line("`.delete()`", "Lets people delete rows.")
                 line("`.search()`",
                      "Lets people search. In crud, name the text fields to search in.")
@@ -559,7 +479,10 @@ with web-ui:
                 line("`data`", "The name of your data")
             static-table("Add", "What it does"):
                 line("`.columns()`", "Which fields to show, in order. Default all.")
-                line("`.edit()`", "Lets people change rows.")
+                line("`.edit()`",
+                     """Says in plain words what to change inside a ready-made part. The AI gets
+                     the part's own code and changes a copy. Without a sentence, on table and
+                     cards, it lets people change rows.""")
                 line("`.delete()`", "Lets people delete rows.")
                 line("`.search()`",
                      "Lets people search. In crud, name the text fields to search in.")
@@ -584,9 +507,6 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.live()`", "Refreshes every 5 seconds.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("board(Task, by: status)").lang(vpp)
@@ -606,9 +526,6 @@ with web-ui:
                 line("`of:`", "The link to the rows that each get a leaderboard.")
             static-table("Add", "What it does"):
                 line("`.live()`", "Refreshes every 5 seconds.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("stat"):
             text("One big number: a count of rows, or a value from a route.")
@@ -622,9 +539,6 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.live()`", "Refreshes every 5 seconds.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("""
@@ -642,9 +556,6 @@ with web-ui:
                 line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
             static-table("Add", "What it does"):
                 line("`.live()`", "Refreshes every 5 seconds.")
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("chart(Task, by: priority)").lang(vpp)
@@ -655,10 +566,6 @@ with web-ui:
         section("people"):
             text("Every account, with a switch that makes it an admin. Only admins see it.")
             code("people()").lang(vpp)
-            static-table("Add", "What it does"):
-                line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
 
         section("widget"):
             text("A part of your own, described in plain words and written by the AI.")

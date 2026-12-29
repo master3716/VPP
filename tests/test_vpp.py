@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from vpp import agents, agree, colors, compiler, deps, keywords, library, pg, pick, race, resolve, review
+from vpp import agents, agree, colors, compiler, deps, keywords, library, parts, pg, pick, race, resolve, review
 from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
@@ -37,7 +37,7 @@ print("Sure!", json.dumps({k: random.choice(v["enum"]) for k, v in s["properties
 FAKE_TEAM = """import json, pathlib, sys
 q = sys.stdin.read()
 if "You are a reviewer" in q:
-    print(json.dumps({"reason": "x", "verdict": "wrong" if "BAD" in q else "pass"}))
+    print(json.dumps({"reason": "x", "verdict": "wrong" if "BAD" in q else "pass", "suggestion": "say it better" if "BAD" in q else ""}))
 else:
     seen = pathlib.Path(__file__).with_name("seen")
     print(json.dumps({"code": "/* GOOD */ Ok(json!(null))" if seen.exists() else "/* BAD */ Ok(json!(null))", "notes": ""}))
@@ -350,6 +350,137 @@ class Wishes(Base):
             resolve.settle(app.pending[1], {"code": "", "notes": "CANNOT: it cannot sort"})
 
 
+class Edits(Base):
+    TEXT = ("data User: email, password\ndata Task:\n    title: text\n    due: date?\nwith backend:\n    login(User)\n    crud(Task).owned()\nwith web-ui:\n"
+            '    page("Tasks", "/"):\n        form(login).edit("say hello")\n        table(Task).edit().edit("no lines")\n')
+
+    def test_an_edit_gets_the_part_and_stays_apart_from_editing_rows(self):
+        p = self.script(self.TEXT)
+        app = compiler.load(p, pending_ok=True)
+        login, table = app.pending
+        self.assertIn("export function AuthForm(", login.prompt)
+        self.assertIn("function FormBox(", login.prompt)
+        self.assertIn("due (date, such as 2026-12-31, or null)", table.prompt)
+        for r in app.pending:
+            code = parts.web(r.part) + ("export const css = `& td { border: 0; }`;\n" if r is table else "")
+            self.assertEqual(resolve.check(r, {"code": code, "notes": ""}), [])
+            app.lock.put(r, {"code": code, "notes": ""}, "test")
+        app.lock.save()
+        app = compiler.load(p)
+        self.assertEqual(len(review.unsealed(app)), 2)
+        page = compiler.generate(app).files["web/src/pages/Page0.tsx"].text()
+        self.assertIn('import { AuthForm as Edit1 } from "../edits/Edit1";', page)
+        self.assertIn("<Edit2 model={taskModel} canEdit ", page)
+        self.assertIn("<Extra by={{ css: css2 }}", page)
+
+    def test_what_an_edit_may_not_do(self):
+        good = parts.web("AuthForm")
+        for old, new, message in (("setUser(await", 'api("/api/tasks/1", "DELETE"); setUser(await', '"/api/tasks/1"'), ('from "../lib"', 'from "../models"', "only import"),
+                                  ("export function AuthForm", "export function Other", "export AuthForm"), ("setUser(await", "const f = api; setUser(await", "asks the server"),
+                                  ("api, ", "api as other, ", "only import"), ("setUser(await", "document.cookie; setUser(await", "document.cookie")):
+            self.assertIn(old, good)
+            self.assertIn(message, " ".join(resolve.edit_problems(good.replace(old, new, 1), "AuthForm")), new)
+
+    def test_edit_needs_a_part_and_a_sentence(self):
+        for text, message in ((self.TEXT.replace('.edit("say hello")', ".edit()"), "needs a sentence"), (self.TEXT.replace('"/"):', '"/").edit("x"):'), "no code of its own"),
+                              (self.TEXT.replace('.edit().edit("no lines")', '.edit("a").edit("b")'), "used twice")):
+            with self.assertRaisesRegex(VppError, message):
+                compiler.load(self.script(text), pending_ok=True)
+
+
+class Suggestions(Base):
+    TEXT = Wishes.TEXT
+
+    def test_reviewers_suggest_a_line(self):
+        p = self.script(self.TEXT)
+        app = compiler.load(p, pending_ok=True)
+        for r in app.pending:
+            app.lock.put(r, {"code": "export const css = ``;", "notes": ""}, "test")
+        app.lock.save()
+        app = compiler.load(p)
+        votes = {review.seal(r, v): [{"reason": "x", "verdict": "wrong", "suggestion": 'mark "late" tasks'}, {"reason": "x", "verdict": "pass", "suggestion": "no"},
+                                     {"reason": "x", "verdict": "unclear", "suggestion": 'mark "late" tasks'}] for r, v in review.written(app)}
+        page, table = review.judge(app, votes)
+        self.assertEqual(table.count("suggestion:"), 1)
+        self.assertIn('14 | .does("mark \\"late\\" tasks")', table)
+        self.assertIn('9 | page("Tasks", "/").does("mark \\"late\\" tasks"):', page)
+        again = compiler.load(p, pending_ok=True).pending
+        self.assertIn("agent 1: x", resolve.AGAIN[again[0].id])  # the next author hears why
+
+    def test_the_author_suggests_what_is_possible(self):
+        app = compiler.load(self.script(self.TEXT), pending_ok=True)
+        with self.assertRaises(VppError) as e:
+            resolve.settle(app.pending[1], {"code": "", "notes": "CANNOT: it cannot sort. TRY: mark late tasks with a label"})
+        self.assertIn("it cannot sort.", str(e.exception))
+        self.assertIn('change it to:  .does("mark late tasks with a label")', str(e.exception))
+
+    def test_answers_that_keep_failing_end_with_a_better_line(self):
+        def ask(r, problems=None):
+            return {"sentence": "mark tasks before today"} if r.kind == "reword" else {"code": "", "notes": ""}
+        ask.label = "test"
+        with self.assertRaises(VppError) as e:
+            compiler.load(self.script(self.TEXT), ask)
+        self.assertIn('.does("mark tasks before today")', str(e.exception))
+
+    def test_code_that_does_not_compile_is_thrown_away(self):
+        p = self.script(self.TEXT)
+        app = compiler.load(p, pending_ok=True)
+        for r in app.pending:
+            app.lock.put(r, {"code": "export const css = ``;", "notes": ""}, "test")
+        app.lock.save()
+        app = compiler.load(p)
+        out = compiler.generate(app)
+        ai = compiler.by_ai(out, "web/src/extras/Extra2.tsx", 2, "no such thing")
+        self.assertEqual(compiler.by_ai(out, "web/src/pages/Page0.tsx", 1, "x"), [])
+        text, = review.broken(app, compiler.NotCompiled("x", ai), None)
+        self.assertIn("V005", text)
+        self.assertIn("no such thing", text)
+        self.assertEqual(len(compiler.load(p, pending_ok=True).pending), 1)
+
+
+class Terminal(Base):
+    TEXT = 'data Task:\n    title: text\n    done: bool\nwith tui:\n    screen("Home"):\n        table(Task).does("mark open ones")\n        stat("All", Task).edit("bigger")\n        widget("a clock")\n'
+    DOES = "use crate::engine::*;\npub fn change(row: &Record, now: NaiveDateTime, theme: &Theme) -> Change { Change::default() }"
+
+    def test_the_ai_can_help_in_a_terminal_too(self):
+        app = compiler.load(self.script(self.TEXT), pending_ok=True)
+        self.assertEqual([r.kind for r in app.pending], ["tui-does", "tui-edit", "tui-widget"])
+        does, edit, widget = app.pending
+        self.assertIn("Task: title (text); done (bool)", does.prompt)
+        self.assertIn("let Item::Stat {", edit.prompt)
+        self.assertNotIn("{{", does.prompt + edit.prompt + widget.prompt)
+        self.assertEqual(does.problems(self.DOES), [])
+        self.assertEqual(edit.problems(parts.terminal("stat")[0]), [])
+
+    def test_what_terminal_code_may_not_do(self):
+        does = compiler.load(self.script(self.TEXT), pending_ok=True).pending[0]
+        for more, message in (("fn f() { std::fs::read(x); }", "std::fs"), ("use std::process::Command;", "process"), ("use crate::parts::*;", "crate::"), ("fn f() { x.unwrap(); }", "unwrap"),
+                              ("fn f() { chrono::Local::now(); }", "time from now"), ("pub fn other() {}", "make only"), ("pub const KEYS: &str = \"x\";", "belong together"),
+                              ("pub const KEYS: &str = \"x\"; pub fn f() {}\npub fn key(k: char) { match k { 'q' => 1 } }", "'q' is taken"), ("#[no_mangle] fn f() {}", "#[")):
+            self.assertIn(message, " ".join(does.problems(self.DOES + "\n" + more)), more)
+
+    def test_buttons_know_where_they_go(self):
+        for line, message in (('button("X").to("Nowhere")', "no screen called"), ('button("X")', r"needs .to\(\) or .runs"), ('link("X").to("javascript:alert(1)")', "no screen called"),
+                              ('row.edit("x"):\n            text("x")', "no code of its own")):
+            with self.assertRaisesRegex(VppError, message):
+                app = compiler.load(self.script('with tui:\n    screen("Home"):\n        ' + line + "\n"), pending_ok=True)
+                compiler.generate(app)
+
+    def test_every_terminal_word_is_in_the_script_that_gets_compiled(self):
+        text = (ROOT / "tests" / "everything" / "terminal.vpp").read_text(encoding="utf-8")
+        for t, n in keywords.KEYWORDS:
+            if t == "tui":
+                self.assertRegex(text, rf"(?m)^\s*{n}\b", n)
+
+
+class Agents(Base):
+    def test_the_guide_for_developers_names_every_file(self):
+        guide = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        for f in (ROOT / "vpp").glob("*.py"):
+            if f.name not in ("__init__.py", "__main__.py", "colors.py", "library.py", "icons.py", "pick.py"):
+                self.assertIn(f.name, guide)
+
+
 class Tools(Base):
     def setUp(self):
         super().setUp()
@@ -615,7 +746,7 @@ class Gate(Base):
     def vote(self, p, *verdicts):
         app = compiler.load(p)
         (r, v), = review.written(app)
-        return review.judge(app, {review.seal(r, v): [{"reason": "because", "verdict": x} for x in verdicts]})
+        return review.judge(app, {review.seal(r, v): [{"reason": "because", "verdict": x, "suggestion": "" if x == "pass" else "count \"open\" tasks"} for x in verdicts]})
 
     def refused(self, p, code):
         with self.assertRaises(review.Refused) as e:

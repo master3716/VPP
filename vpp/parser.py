@@ -64,7 +64,11 @@ class Stmt:
     has_block: bool = False
 
     def mod(self, name):
-        return next((m for m in self.mods if m.name == name), None)
+        return next((m for m in self.mods if m.name == name and not (name == "edit" and m.args)), None)
+
+    def said(self, name):
+        """.does("...") or .edit("..."). On a table, .edit() without a sentence is something else: it lets people change rows."""
+        return next((m for m in self.mods if m.name == name and m.args), None)
 
 
 @dataclass

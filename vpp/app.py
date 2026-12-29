@@ -2,8 +2,9 @@
 import base64
 import json
 import re
+from types import SimpleNamespace
 
-from . import keywords, race, resolve
+from . import keywords, parts, race, resolve
 from .emit import Output
 from .parser import SECONDS, Name, VppError
 
@@ -127,6 +128,9 @@ class App:
                         rules["other"], rules["other-mode"] = (word, m.loc), (other, m.loc)
             self.ui[t] = rules
         self.ask_words()
+        for s in walk(self.block("tui")):
+            if s.head in PROSE - {"text"}:  # a terminal keeps the lines of a text
+                s.args = [fold(x, s.loc) if isinstance(x, str) else x for x in s.args]
         for s in walk(self.block("web-ui")):
             if s.head in PROSE:
                 s.args = [fold(x, s.loc) if isinstance(x, str) else x for x in s.args]
@@ -406,7 +410,7 @@ class App:
                 self.ui[t][rule] = (self.request(make(word, loc)), loc)
                 if word == "plain":
                     self.out.decide(loc, f"Uses the built-in 'plain' {rule}. Change it with UI.{rule}().")
-            if t == "web-ui" and "other" in self.ui[t]:
+            if "other" in self.ui[t]:
                 word, loc = self.ui[t]["other"]
                 self.ui[t]["other"] = (self.request(resolve.palette_request(word, loc)), loc)
         self.styles = {}
@@ -439,25 +443,64 @@ class App:
         for i, s in enumerate(self.jobs, 1):
             self.ask_rust(s, f"job_{i}", "input is null. Return json!(null).",
                           "This job works for all users. user_id is always None here.")
-        self.widgets, self.extras = [], []
+        self.widgets, self.extras, self.edits = [], [], []
         for s in walk(self.block("web-ui")):
             if s.head == "widget":
                 r = resolve.Request("widget", s.args[0], s.loc, resolve.WIDGET_PROMPT.format(
                     line=f"widget({json.dumps(s.args[0], ensure_ascii=False)})", word=s.args[0]), resolve.CODE_SCHEMA)
                 self.request(r)
                 self.widgets.append((s, r.id))
-            elif s.mod("does"):
+            if s.mod("does") and s.head != "widget":
                 self.ask_extra(s)
+            if s.said("edit"):
+                self.ask_edit(s)
 
-    def ask_extra(self, s):
-        """A wish for a part of a page. The question holds only what the answer may depend on, so moving the line changes nothing."""
-        word, args = s.mod("does").args[0], ", ".join(a.text if isinstance(a, Name) else json.dumps(a, ensure_ascii=False) for a in s.args)
+        self.ask_terminal()
+
+    def ask_terminal(self):
+        from . import terminal
+        self.tui = t = SimpleNamespace(styles={}, widgets=[], extras=[], edits=[])
+        for s in walk(self.block("tui")):
+            if s.head == "UI":
+                continue
+            m = s.mod("style")
+            if m:
+                t.styles[m.args[0]] = self.request(resolve.style_request(m.args[0], m.loc))
+            line = self.about(s)[0]
+            asks = ((t.widgets, s.head == "widget" and (lambda: terminal.widget(self, s))), (t.extras, s.said("does") and (lambda: terminal.does(self, s, line))),
+                    (t.edits, s.said("edit") and (lambda: terminal.edit(self, s, line))))
+            for found, make in asks:
+                if make:
+                    r = make()
+                    self.request(r)
+                    found.append((s, r.id))
+
+    def about(self, s, always=False):
+        """(the line as the AI sees it, the fields of its rows). It holds only what an answer may depend on, so moving the line changes nothing."""
+        args = ", ".join(a.text if isinstance(a, Name) else json.dumps(a, ensure_ascii=False) for a in s.args)
         args += "".join(f", {k}: {v}" for k, v in s.kwargs.items())
-        m = self.models.get(s.args[0].text) if s.head in ROWS_INSIDE and s.args and isinstance(s.args[0], Name) else None
+        m = self.models.get(s.args[-1 if s.head == "stat" else 0].text) if (always or s.head in ROWS_INSIDE) and s.args and isinstance(s.args[-1 if s.head == "stat" else 0], Name) else None
         fields = "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in self.models else 'date, such as 2026-12-31' if x.type == 'date' else x.type}"
                            f"{', or null' if x.optional else ''})" for x in m.fields) if m else ""
-        r = resolve.extra_request(f"{s.head}({args}).does(...)", word, ROWS_INSIDE.get(s.head) or INSIDE.get(s.head, INSIDE["page"]), fields, s.head in ("table", "cards"),
-                                  ", ".join(["id", *(x.name for x in self.user.fields if x.name != "password")]) if self.user else "", s.mod("does").loc)
+        return f"{s.head}({args})", fields
+
+    def user_fields(self):
+        return ", ".join(["id", *(x.name for x in self.user.fields if x.name != "password")]) if self.user else ""
+
+    def ask_edit(self, s):
+        line, fields = self.about(s, always=True)
+        about = f"A row has id (number), created_at (ISO text) and: {fields}\n" if fields else ""
+        if s.head == "form" and str(s.args[0]) == "register":
+            about = f"The form asks for: {', '.join(x.name for x in self.user.fields)}. They come in the prop extra.\n" if self.user else ""
+        r = resolve.edit_request(line + ".edit(...)", s.said("edit").args[0], parts.component(s), about, s.said("edit").loc)
+        self.request(r)
+        self.edits.append((s, r.id))
+
+    def ask_extra(self, s):
+        """A wish for a part of a page."""
+        line, fields = self.about(s)
+        r = resolve.extra_request(f"{line}.does(...)", s.mod("does").args[0], ROWS_INSIDE.get(s.head) or INSIDE.get(s.head, INSIDE["page"]), fields, s.head in ("table", "cards"),
+                                  self.user_fields(), s.mod("does").loc)
         self.request(r)
         self.extras.append((s, r.id))
 

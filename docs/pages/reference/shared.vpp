@@ -58,6 +58,13 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.style()`", "Gives this element and everything in it a look, by name.")
                 line("`.align()`", "Aligns the content.")
+                line("`.does()`",
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                line("`.edit()`",
+                     """Says in plain words what to change inside a ready-made part. The AI gets
+                     the part's own code and changes a copy. Without a sentence, on table and
+                     cards, it lets people change rows.""")
 
         section("Built-in styles"):
             text("""

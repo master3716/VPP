@@ -32,7 +32,7 @@ export interface PageInfo {
   view: () => ReactNode;
 }
 export interface Entry { path: string; id: string; title: string; text: string }
-type Look = { look?: string; line?: string };
+export type Look = { look?: string; line?: string };
 
 // ---- talking to the server ----
 export class ApiError extends Error {
@@ -56,9 +56,9 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   if (!res.ok || data === null) throw new ApiError(data?.error ?? `The server answered ${res.status}`, res.status);
   return data as T;
 }
-const changed = (path: string) => window.dispatchEvent(new CustomEvent("vpp:changed", { detail: path }));
+export const changed = (path: string) => window.dispatchEvent(new CustomEvent("vpp:changed", { detail: path }));
 
-function useApi<T>(path: string | null, watch: string, live = false) {
+export function useApi<T>(path: string | null, watch: string, live = false) {
   const [state, set] = useState<{ data?: T; error?: ApiError }>({});
   const [turn, again] = useState(0);
   useEffect(() => {
@@ -78,34 +78,34 @@ function useApi<T>(path: string | null, watch: string, live = false) {
 }
 
 // ---- pages ----
-interface Site {
+export interface Site {
   name: string; pages: PageInfo[]; hash: boolean; auth: boolean; roles?: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; themeIcons?: ReactNode[]; source?: { to: string; label: string; icon: ReactNode }; logo?: string;
 }
-type User = { id: number; email: string } | null | undefined;
+export type User = { id: number; email: string } | null | undefined;
 /** What the signed-in person may change. The server checks every change again, so this only decides which buttons show. */
-type May = { admin: boolean; rows: Record<string, number[]> };
-const nothing: May = { admin: false, rows: {} };
-const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void; may?: May } | null>(null);
-function allowed(may: May | undefined, { guard, api }: Model, action: "create" | "update" | "delete", row?: Row) {
+export type May = { admin: boolean; rows: Record<string, number[]> };
+export const nothing: May = { admin: false, rows: {} };
+export const Ctx = createContext<{ site: Site; path: string; go: (to: string) => void; user: User; setUser: (u: User) => void; may?: May } | null>(null);
+export function allowed(may: May | undefined, { guard, api }: Model, action: "create" | "update" | "delete", row?: Row) {
   if (!guard || may?.admin) return true;
   if (!may) return false;
   if (guard.kind === "admins") return action === "update" && !!row && (may.rows[api] ?? []).includes(row.id);
   if (guard.kind === "follows") return !!row && (may.rows[guard.api!] ?? []).includes(Number(row[guard.field!]));
   return false;
 }
-const useApp = () => useContext(Ctx)!;
+export const useApp = () => useContext(Ctx)!;
 // Static sites keep the page in the part after #, as plain words, so any host can serve them.
-const toHash = (to: string) => {
+export const toHash = (to: string) => {
   const [path, part] = to.split("#");
   return "#" + path.slice(1).replaceAll("/", "--") + (part ? "---" + part : "");
 };
-const fromHash = (hash: string) => {
+export const fromHash = (hash: string) => {
   const [path, part] = hash.replace(/^#\/?/, "").split(/---(.*)/s);
   return "/" + path.replaceAll("--", "/") + (part ? "#" + part : "");
 };
-const isOutside = (to: string) => /^[a-z]+:/i.test(to);
+export const isOutside = (to: string) => /^[a-z]+:/i.test(to);
 
-function A({ to, children, className, current, label }: { to: string; children: ReactNode; className?: string; current?: boolean; label?: string }) {
+export function A({ to, children, className, current, label }: { to: string; children: ReactNode; className?: string; current?: boolean; label?: string }) {
   const { site, go } = useApp();
   if (isOutside(to)) return <a className={className} href={to} target="_blank" rel="noreferrer" title={label} aria-label={label}>{children}</a>;
   return (
@@ -195,7 +195,7 @@ export function Site(site: Site) {
 }
 
 // ---- docs layout ----
-function Outline({ entries, spy }: { entries: Entry[]; spy?: boolean }) {
+export function Outline({ entries, spy }: { entries: Entry[]; spy?: boolean }) {
   const [now, set] = useState(entries[0]?.id);
   const ids = entries.map((e) => e.id).join(" ");
   useEffect(() => {
@@ -217,7 +217,7 @@ function Outline({ entries, spy }: { entries: Entry[]; spy?: boolean }) {
   return <ul ref={list}>{entries.map((e) => <li key={e.id}><A to={`${e.path}#${e.id}`} current={spy && e.id === now}>{e.title}</A></li>)}</ul>;
 }
 
-function find(index: Entry[], text: string) {
+export function find(index: Entry[], text: string) {
   const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return index.filter((e) => !e.id).slice(0, 8);
   const score = (e: Entry) => {
@@ -228,7 +228,7 @@ function find(index: Entry[], text: string) {
   return index.map((e) => ({ e, n: score(e) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 12).map((x) => x.e);
 }
 
-function Search({ index }: { index: Entry[] }) {
+export function Search({ index }: { index: Entry[] }) {
   const { go, site } = useApp();
   const box = useRef<HTMLDialogElement>(null);
   const [text, setText] = useState("");
@@ -270,7 +270,7 @@ function Search({ index }: { index: Entry[] }) {
   </>;
 }
 
-function ThemeSwitch({ second, icons }: { second: "dark" | "light"; icons: ReactNode[] }) {
+export function ThemeSwitch({ second, icons }: { second: "dark" | "light"; icons: ReactNode[] }) {
   const root = document.documentElement;
   const isDark = () => (root.dataset.theme ?? (second === "light" || window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
   const [dark, set] = useState(() => {
@@ -286,9 +286,9 @@ function ThemeSwitch({ second, icons }: { second: "dark" | "light"; icons: React
 }
 
 // ---- layout ----
-const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
-type Box = Look & { children?: ReactNode };
-function Anchor({ id }: { id?: string }) {
+export const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
+export type Box = Look & { children?: ReactNode };
+export function Anchor({ id }: { id?: string }) {
   const { path } = useApp();
   return id ? <A to={`${path}#${id}`} className="anchor"><span aria-hidden>#</span><span className="hide">Link to this section</span></A> : null;
 }
@@ -332,7 +332,7 @@ export function Show({ who, children }: { who: "signed-in" | "signed-out" | "adm
 }
 
 // ---- text ----
-function Rich({ text }: { text: string }) {
+export function Rich({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g);
   return <>{parts.map((p, i) => {
     if (/^\*\*.+\*\*$/.test(p)) return <strong key={i}>{p.slice(2, -2)}</strong>;
@@ -349,9 +349,9 @@ export const List = ({ items, steps, look, line }: Look & { items: string[]; ste
   return steps ? <ol className={look} data-vpp={line}>{li}</ol> : <ul className={look} data-vpp={line}>{li}</ul>;
 };
 // Highlighting: the first pattern that matches wins. c comment, s text, k keyword, f name, n number.
-const word = (s: string) => new RegExp(`\\b(?:${s.replaceAll(" ", "|")})\\b`, "y");
-const TEXT = /"(?:\\.|[^"\\\n])*"/y, NUMBER = /\b\d[\d_.]*\b/y;
-const LANGS: Record<string, [string, RegExp][]> = {
+export const word = (s: string) => new RegExp(`\\b(?:${s.replaceAll(" ", "|")})\\b`, "y");
+export const TEXT = /"(?:\\.|[^"\\\n])*"/y, NUMBER = /\b\d[\d_.]*\b/y;
+export const LANGS: Record<string, [string, RegExp][]> = {
   vpp: [["c", /#.*/y], ["s", /"""[^]*?"""/y], ["s", TEXT], ["k", word("with data app include UI backend web-ui helm tui")], ["f", /[\w-]+(?=\()/y], ["f", /\.[\w-]+/y], ["n", /\b\d+(?:\.\d+)?(?:[a-z]+|%)?/y]],
   shell: [["c", /#.*/y], ["s", TEXT], ["k", /(?<=^|\n)\s*(?:\$ )?[\w./-]+/y], ["n", /(?<=\s)--?[\w-]+/y]],
   rust: [["c", /\/\/.*/y], ["s", TEXT], ["k", word("use pub fn let mut async await move match if else for in loop while return struct enum impl trait mod static const Ok Err Some None Self self true false")], ["f", /\b[a-z_]\w*!?(?=\()/y], ["n", NUMBER]],
@@ -362,7 +362,7 @@ const LANGS: Record<string, [string, RegExp][]> = {
   json: [["k", /"(?:\\.|[^"\\])*"(?=\s*:)/y], ["s", TEXT], ["n", /\b(?:true|false|null)\b|-?\b\d[\d.]*/y]],
   sql: [["c", /--.*/y], ["s", /'[^']*'/y], ["k", word("CREATE TABLE INDEX IF NOT EXISTS SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE PRIMARY KEY REFERENCES DEFAULT NULL CHECK IN ON AND OR UNIQUE CASCADE GENERATED ALWAYS AS IDENTITY")], ["n", NUMBER]],
 };
-function paint(code: string, lang?: string): ReactNode {
+export function paint(code: string, lang?: string): ReactNode {
   const rules = lang ? LANGS[lang] : undefined;
   if (!rules) return code;
   const out: ReactNode[] = [];
@@ -405,8 +405,8 @@ export const StaticTable = ({ head, rows, look, line }: Look & { head: string[];
   <div className={cx("scroll", look)} tabIndex={0} data-vpp={line}><table><thead><tr>{head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>
     <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}><Rich text={c} /></td>)}</tr>)}</tbody></table></div>
 );
-const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
-const Problem = ({ error }: { error?: string }) => (error ? <p className="problem" role="alert">{error}</p> : null);
+export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>;
+export const Problem = ({ error }: { error?: string }) => (error ? <p className="problem" role="alert">{error}</p> : null);
 
 // ---- actions ----
 export function Button({ text, icon, to, calls, look, line }: Look & { text: string; icon?: ReactNode; to?: string; calls?: string }) {
@@ -432,8 +432,8 @@ export function SignOut({ quiet, look, line }: Look & { quiet?: boolean }) {
 }
 
 // ---- forms ----
-type Values = Record<string, string | boolean>;
-const start = (fields: Field[], row?: Row): Values => Object.fromEntries(fields.map((f) => {
+export type Values = Record<string, string | boolean>;
+export const start = (fields: Field[], row?: Row): Values => Object.fromEntries(fields.map((f) => {
   const v = row ? row[f.name] : f.initial;
   if (f.type === "bool") return [f.name, v === true];
   if (f.type === "time" && typeof v === "string") {
@@ -442,7 +442,7 @@ const start = (fields: Field[], row?: Row): Values => Object.fromEntries(fields.
   }
   return [f.name, v === undefined || v === null ? "" : String(v)];
 }));
-const finish = (fields: Field[], v: Values) => Object.fromEntries(fields.map((f) => {
+export const finish = (fields: Field[], v: Values) => Object.fromEntries(fields.map((f) => {
   const x = v[f.name];
   if (typeof x === "boolean") return [f.name, x];
   if (x === "" && f.type !== "password") return [f.name, f.required && ["text", "long", "email", "url"].includes(f.type) ? "" : null];
@@ -456,7 +456,7 @@ const finish = (fields: Field[], v: Values) => Object.fromEntries(fields.map((f)
   return [f.name, x];
 }));
 
-function Input({ field: f, value, set, signUp }: { field: Field; value: string | boolean; set: (v: string | boolean) => void; signUp?: boolean }) {
+export function Input({ field: f, value, set, signUp }: { field: Field; value: string | boolean; set: (v: string | boolean) => void; signUp?: boolean }) {
   const id = useId();
   const links = useApi<{ items: Row[] }>(f.link ? `${f.link.api}?size=100` : null, f.link?.api ?? "-");
   if (f.type === "bool") return <label className="check"><input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} /> {f.label}</label>;
@@ -477,7 +477,7 @@ function Input({ field: f, value, set, signUp }: { field: Field; value: string |
   return <div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>{el}</div>;
 }
 
-function FormBox({ fields, row, submit, action, cancel, signUp, look, line, keep }: Look & {
+export function FormBox({ fields, row, submit, action, cancel, signUp, look, line, keep }: Look & {
   fields: Field[]; row?: Row; submit: (v: Record<string, unknown>) => Promise<string | void>; action: string; cancel?: () => void; signUp?: boolean; keep?: boolean;
 }) {
   const [values, set] = useState(() => start(fields, row));
@@ -533,10 +533,10 @@ export function RouteForm({ path, method, fields, returns, look, line }: Look & 
 }
 
 // ---- rows ----
-const words = (s: string) => { const t = s.replace(/[_-]/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
-const query = (o: Record<string, unknown>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== "" && v !== undefined).map(([k, v]) => [k, String(v)])).toString();
+export const words = (s: string) => { const t = s.replace(/[_-]/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const query = (o: Record<string, unknown>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== "" && v !== undefined).map(([k, v]) => [k, String(v)])).toString();
 
-function Cell({ field: f, row, links, toggle }: { field: Field; row: Row; links: Record<string, Row[] | undefined>; toggle?: () => void }) {
+export function Cell({ field: f, row, links, toggle }: { field: Field; row: Row; links: Record<string, Row[] | undefined>; toggle?: () => void }) {
   const v = row[f.name];
   if (f.type === "bool") return <input type="checkbox" checked={v === true} disabled={!toggle} onChange={toggle} aria-label={f.label} />;
   if (v === null || v === undefined || v === "") return <span className="muted">–</span>;
@@ -547,7 +547,7 @@ function Cell({ field: f, row, links, toggle }: { field: Field; row: Row; links:
   if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer">{String(v)}</a>;
   return <>{String(v)}</>;
 }
-function useLinks(model: Model) {
+export function useLinks(model: Model) {
   const apis = [...new Set(model.fields.flatMap((f) => (f.link ? [f.link.api] : [])))].join(" ");
   const [links, set] = useState<Record<string, Row[]>>({});
   useEffect(() => {
@@ -564,8 +564,8 @@ function useLinks(model: Model) {
 // ---- wishes: what .does() adds to a part of a page ----
 export type Change = { hide?: boolean; className?: string; badge?: string; text?: Record<string, string> };
 export type ExtraProps = { children: ReactNode; rows: Row[]; user: ({ id: number; email: string } & Record<string, unknown>) | null };
-type Wish = { css?: string; change?: (row: Row, now: Date) => Change; default?: (p: ExtraProps) => ReactNode };
-const WishCtx = createContext<{ change?: Wish["change"]; tell: (rows: Row[]) => void } | null>(null);
+export type Wish = { css?: string; change?: (row: Row, now: Date) => Change; default?: (p: ExtraProps) => ReactNode };
+export const WishCtx = createContext<{ change?: Wish["change"]; tell: (rows: Row[]) => void } | null>(null);
 export function Extra({ by, name, rows: data, children }: { by: Wish; name: string; rows?: boolean; children: ReactNode }) {
   const { user } = useApp();
   const [rows, setRows] = useState<Row[]>([]);
@@ -575,7 +575,7 @@ export function Extra({ by, name, rows: data, children }: { by: Wish; name: stri
   return <div className={`extra ${name}`}>{by.css && <style>{`.${name} {${by.css}}`}</style>}{Around ? <Around rows={rows} user={user ?? null}>{part}</Around> : part}</div>;
 }
 /** The rows to show, and what the wish changes in each. Only a wish on the part itself counts, not one on the page around it. */
-function useWish(rows: Row[] | undefined) {
+export function useWish(rows: Row[] | undefined) {
   const wish = useContext(WishCtx);
   const now = new Date();
   const change = (r: Row): Change => { try { return wish?.change?.(r, now) ?? {}; } catch { return {}; } };
@@ -585,9 +585,9 @@ function useWish(rows: Row[] | undefined) {
   useEffect(() => (tell ? () => tell([]) : undefined), [tell]);
   return { change, shown };
 }
-const Mark = ({ text }: { text?: string }) => (text ? <> <span className="badge">{text}</span></> : null);
+export const Mark = ({ text }: { text?: string }) => (text ? <> <span className="badge">{text}</span></> : null);
 
-interface RowsProps extends Look {
+export interface RowsProps extends Look {
   model: Model; columns?: string[]; canEdit?: boolean; canDelete?: boolean; search?: boolean; filter?: Record<string, unknown>; live?: boolean; cards?: boolean;
 }
 export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, live, cards, look, line }: RowsProps) {
@@ -643,7 +643,7 @@ export function Rows({ model, columns, canEdit, canDelete, search, filter = {}, 
     </div>
   );
 }
-function DeleteButton({ name, go }: { name: string; go: () => void }) {
+export function DeleteButton({ name, go }: { name: string; go: () => void }) {
   const [sure, set] = useState(false);
   useEffect(() => { if (!sure) return; const t = window.setTimeout(() => set(false), 4000); return () => window.clearTimeout(t); }, [sure]);
   return <button className="btn quiet danger" onClick={() => (sure ? go() : set(true))} aria-label={sure ? `Really delete ${name}` : `Delete ${name}`}>{sure ? "Really?" : "Delete"}</button>;
@@ -693,10 +693,10 @@ export function Chart({ model, by, live, look, line }: Look & { model: Model; by
 }
 
 // ---- leaderboards ----
-const initials = (s: string) => s.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0]?.toUpperCase() ?? "").join("");
-const hue = (s: string) => [...s].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 360, 7);
-const Face = ({ name }: { name: string }) => <span className="face" style={{ "--hue": hue(name) } as React.CSSProperties} aria-hidden="true">{initials(name)}</span>;
-const place = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
+export const initials = (s: string) => s.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0]?.toUpperCase() ?? "").join("");
+export const hue = (s: string) => [...s].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 360, 7);
+export const Face = ({ name }: { name: string }) => <span className="face" style={{ "--hue": hue(name) } as React.CSSProperties} aria-hidden="true">{initials(name)}</span>;
+export const place = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
 
 export function Ranking({ model, groups, by, of, live, look, line }: Look & { model: Model; groups: Model; by: string; of: string; live?: boolean }) {
   const read = () => Number(new URLSearchParams(window.location.search).get("open")) || 0;
@@ -726,7 +726,7 @@ export function Ranking({ model, groups, by, of, live, look, line }: Look & { mo
     </div>
   );
 }
-function Standings({ model, groups, by, of, live, group, about }: { model: Model; groups: Model; by: string; of: string; live?: boolean; group: Row; about: string }) {
+export function Standings({ model, groups, by, of, live, group, about }: { model: Model; groups: Model; by: string; of: string; live?: boolean; group: Row; about: string }) {
   const { may } = useApp();
   const { data, error: failed } = useApi<{ items: Row[]; total: number }>(`${model.api}?${query({ [of]: group.id, size: 100 })}`, model.api, live);
   const [error, setError] = useState<string>();
@@ -773,8 +773,8 @@ function Standings({ model, groups, by, of, live, group, about }: { model: Model
 }
 
 // ---- admins ----
-type Person = { id: number; name: string; email: string; is_admin: boolean };
-function RowAdmins({ model, id }: { model: Model; id: number }) {
+export type Person = { id: number; name: string; email: string; is_admin: boolean };
+export function RowAdmins({ model, id }: { model: Model; id: number }) {
   const path = `${model.api}/${id}/admins`;
   const people = useApi<Person[]>("/api/auth/people", "/api/auth/people"), own = useApi<number[]>(path, path);
   const [error, setError] = useState<string>();

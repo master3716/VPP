@@ -5,11 +5,20 @@ with web-ui:
         hero("Terminal words",
              "Words under `with tui:`. They become a terminal app. Elements go inside a screen.")
         static-table("Group", "Words"):
-            line("Screens",
-                 """[screen](/tui#screen) [row](/tui#row) [column](/tui#column)
-                 [heading](/tui#heading) [text](/tui#text) [table](/tui#table)
+            line("Screens and layout",
+                 """[screen](/tui#screen) [hero](/tui#hero) [card](/tui#card) [row](/tui#row)
+                 [column](/tui#column) [grid](/tui#grid) [tabs](/tui#tabs) [tab](/tui#tab)
+                 [details](/tui#details)""")
+            line("Text",
+                 """[heading](/tui#heading) [subheading](/tui#subheading) [text](/tui#text)
+                 [list](/tui#list) [steps](/tui#steps) [code](/tui#code) [note](/tui#note)
+                 [quote](/tui#quote) [badge](/tui#badge) [divider](/tui#divider)
+                 [static-table](/tui#static-table) [line](/tui#line)""")
+            line("Actions and data",
+                 """[button](/tui#button) [link](/tui#link) [form](/tui#form) [table](/tui#table)
+                 [cards](/tui#cards) [board](/tui#board) [ranking](/tui#ranking)
                  [stat](/tui#stat) [gauge](/tui#gauge) [chart](/tui#chart)
-                 [command](/tui#command)""")
+                 [command](/tui#command) [widget](/tui#widget)""")
 
         section("screen"):
             text("A screen. Screens become tabs.")
@@ -18,6 +27,10 @@ with web-ui:
             """).lang(vpp)
             static-table("Value", "What to write"):
                 line("`title`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.does()`",
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/todo-tui.vpp`:")
                 code("""
@@ -26,6 +39,23 @@ with web-ui:
                 code("""
                     Screen { title: "Tasks", items: &[
                 """).lang(rust).title("tui/src/main.rs")
+
+        section("hero"):
+            text("A large opening with room for buttons.")
+            code("""
+                hero("Todo", "Get it done"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`title`", "Text in quotes")
+                line("`text`", "Text in quotes (optional)")
+
+        section("card"):
+            text("A box with a border.")
+            code("""
+                card("Today"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`title`", "Text in quotes (optional)")
 
         section("row"):
             text("Side by side.")
@@ -39,6 +69,32 @@ with web-ui:
             text("One under the other.")
             code("column:").lang(vpp)
 
+        section("grid"):
+            text("Equal columns.")
+            code("grid(3):").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`columns`", "A whole number")
+
+        section("tabs"):
+            text("Shows one tab at a time. Left and right change it.")
+            code("tabs:").lang(vpp)
+
+        section("tab"):
+            text("One tab. Only inside tabs.")
+            code("""
+                tab("Board"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`title`", "Text in quotes")
+
+        section("details"):
+            text("Hidden until someone opens it with Enter.")
+            code("""
+                details("More options"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`title`", "Text in quotes")
+
         section("heading"):
             text("A bold line.")
             code("""
@@ -47,17 +103,134 @@ with web-ui:
             static-table("Value", "What to write"):
                 line("`text`", "Text in quotes")
 
-        section("text"):
-            text("Plain text.")
+        section("subheading"):
+            text("A smaller heading.")
             code("""
-                text("Press a to add a task")
+                subheading("Done")
             """).lang(vpp)
             static-table("Value", "What to write"):
                 line("`text`", "Text in quotes")
 
+        section("text"):
+            text("Text. Bold, code and links work inside, written as in Markdown.")
+            code("""
+                text("Press **a** to add a task")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+
+        section("list"):
+            text("A bulleted list.")
+            code("""
+                list("Fast", "Simple")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`items`", "Text in quotes, one or more")
+
+        section("steps"):
+            text("A numbered list.")
+            code("""
+                steps("Install it", "Run it")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`items`", "Text in quotes, one or more")
+
+        section("code"):
+            text("A block of code.")
+            code("""
+                code("cargo test").title("Try it")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`code`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.title()`", "A title above the element.")
+
+        section("note"):
+            text("A highlighted note.")
+            code("""
+                note("Save your work").kind(warning)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.kind()`", "What sort of note it is. Default info.")
+
+        section("quote"):
+            text("A quotation.")
+            code("""
+                quote("It just works").by("A user")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.by()`", "Who said it.")
+
+        section("badge"):
+            text("A small label.")
+            code("""
+                badge("New")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+
+        section("divider"):
+            text("A line.")
+            code("divider()").lang(vpp)
+
+        section("static-table"):
+            text("A table you fill in yourself.")
+            code("""
+                static-table("Key", "What it does"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`titles`", "Text in quotes, one or more")
+
+        section("line"):
+            text("One line of a static-table.")
+            code("""
+                line("a", "Adds a task")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`cells`", "Text in quotes, one or more")
+
+        section("button"):
+            text("""
+                A button. Tab goes to it, and Enter presses it. It opens a screen or an address, or
+                runs a command.
+            """)
+            code("""
+                button("Run the tests").runs("cargo test")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.to()`",
+                     """Where it leads: a page path, a section such as /about#team, or a full
+                     address. In tui, the title of a screen or a full address.""")
+                line("`.runs()`",
+                     "Runs a command on the user's computer when pressed, and shows its output.")
+
+        section("link"):
+            text("A link to a screen or to an address, which opens in the browser.")
+            code("""
+                link("Read more").to("https://example.com")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`text`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.to()`",
+                     """Where it leads: a page path, a section such as /about#team, or a full
+                     address. In tui, the title of a screen or a full address.""")
+
+        section("form"):
+            text("A form that adds a row, right on the screen.")
+            code("form(Task)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+
         section("table"):
             text("""
-                Rows you can add, edit, delete and filter. They are saved in a file on the computer.
+                Rows you can add, edit, delete and search. They are saved in a file on the computer.
             """)
             code("table(Task).columns(title, done).sort(-created)").lang(vpp)
             static-table("Value", "What to write"):
@@ -65,12 +238,54 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.columns()`", "Which fields to show, in order. Default all.")
                 line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.does()`",
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                line("`.edit()`",
+                     """Says in plain words what to change inside a ready-made part. The AI gets
+                     the part's own code and changes a copy. Without a sentence, on table and
+                     cards, it lets people change rows.""")
             details("What it becomes"):
                 text("This line from `examples/todo-tui.vpp`:")
                 code("table(Task).columns(done, title, priority, due).sort(-priority)").lang(vpp)
                 code("""
-                    Item::Table { data: 0, columns: &["done", "title", "priority", "due"], sort: "priority", desc: true },
+                    Item::Table { id: 0, data: 0, columns: &["done", "title", "priority", "due"], sort: "priority", desc: true, filter: &[] },
                 """).lang(rust).title("tui/src/main.rs")
+
+        section("cards"):
+            text("The same rows as cards.")
+            code("cards(Task).columns(title, due)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.columns()`", "Which fields to show, in order. Default all.")
+                line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.does()`",
+                     """Says in plain words what the code must do. In web-ui, what you want
+                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                line("`.edit()`",
+                     """Says in plain words what to change inside a ready-made part. The AI gets
+                     the part's own code and changes a copy. Without a sentence, on table and
+                     cards, it lets people change rows.""")
+
+        section("board"):
+            text("Columns you move rows between with < and >, one for each choice.")
+            code("board(Task, by: status)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+
+        section("ranking"):
+            text("Leaderboards: one for each linked row. + and - change the points.")
+            code("ranking(Score, by: points, of: table)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
+                line("`of:`", "The link to the rows that each get a leaderboard.")
 
         section("stat"):
             text("A count of rows.")
@@ -141,3 +356,13 @@ with web-ui:
                 code("""
                     Item::Command { title: "Clock", run: "date", seconds: 1 },
                 """).lang(rust).title("tui/src/main.rs")
+
+        section("widget"):
+            text("""
+                Something of your own, described in words. The AI writes it, and it can answer keys.
+            """)
+            code("""
+                widget("a pomodoro timer of 25 minutes")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`what`", "Text in quotes")

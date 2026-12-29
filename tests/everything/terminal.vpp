@@ -1,0 +1,63 @@
+# Every word of a terminal app. tools/check.py compiles it with the real Rust compiler.
+app("Show")
+
+data Task:
+    title: text
+    done: bool
+    status: todo | doing | done = todo
+    priority: low | normal | high = normal
+    due: date?
+data Club: name
+data Player:
+    name: text
+    points: int = 0
+    club: Club
+
+with tui:
+    UI.palette("midnight", light: "plain")
+    UI.style("friendly")
+    screen("Tasks").does("greet me with good morning, good afternoon or good evening at the top"):
+        column:
+            text("What is there to do?")
+        row:
+            stat("Open", Task).filter(done: false)
+            stat("Urgent", Task).filter(done: false, priority: high).edit("show the number in the danger color when it is above zero, with an exclamation mark")
+            gauge("Done", Task).filter(done: true)
+        table(Task)
+            .columns(done, title, priority, due)
+            .does("mark tasks past their due date as Late in the danger color, let me press p to raise the priority of a task, and show under the table how many are not done")
+    screen("Board"):
+        board(Task, by: status)
+        cards(Task).columns(title, priority, due).filter(done: false)
+    screen("Clubs"):
+        ranking(Player, by: points, of: club)
+        form(Club)
+        form(Player)
+    screen("Words"):
+        hero("Show **me**", "Every word of a terminal app on one long screen that has to scroll"):
+            button("To the tasks").to("Tasks")
+        card("A card").style("brutalist"):
+            text("Bold is **bold**, code is `code`, and this is [a link](https://example.com). This text is long enough that it has to go over to another line.")
+            list("Fast", "Simple")
+            steps("Install it", "Run it")
+        grid(2):
+            note("Save your work").kind(warning)
+            quote("It just works").by("A user")
+            code("cargo test\ncargo run").title("Try it")
+            static-table("Key", "What"):
+                line("a", "Adds a **task**")
+                line("q", "Quits")
+        tabs:
+            tab("One"):
+                heading("First").align(center)
+                badge("New")
+            tab("Two"):
+                subheading("Second")
+                divider()
+        details("More options"):
+            text("Now you see it.")
+            button("Say hi").runs("echo hello from a command")
+        link("Read more").to("https://example.com")
+        chart(Task, by: priority)
+        widget("a counter that goes up with the up arrow and down with the down arrow")
+        command("echo tick").title("Clock").every(1 second)

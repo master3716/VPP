@@ -51,6 +51,9 @@ with web-ui:
                 line("V004",
                      "Agents got different programs",
                      "This is a bug in V++ or your setup. Please report it")
+                line("V005",
+                     "The AI's code does not compile, also not on the second try.",
+                     "Use the suggested line, or build again for new code.")
 
         section("While it runs"):
             static-table("What you see", "What to do"):

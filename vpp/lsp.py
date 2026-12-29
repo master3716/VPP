@@ -24,7 +24,7 @@ WITH = {"backend": "A server.", "web-ui": "A web app or a website.", "helm": "A 
 KIND = {"keyword": 14, "snippet": 15, "method": 2, "class": 7, "field": 5, "value": 12, "file": 17, "color": 16}
 DUMMY = {"style": library.STYLES["plain"], "rust": {"code": "Ok(json!(null))", "notes": ""},
          "widget": {"code": "export default function Widget() { return null; }", "notes": ""},
-         "extra": {"code": "export const css = ``;", "notes": ""},
+         "extra": {"code": "export const css = ``;", "notes": ""}, "edit": {"code": "", "notes": ""}, "tui-does": {"code": "", "notes": ""}, "tui-edit": {"code": "", "notes": ""}, "tui-widget": {"code": "", "notes": ""},
          "compute": {"language": "rust", "code": "", "notes": "", "race": {"inputs": 0, "times_ns": {}, "out": {}}}}
 
 

@@ -92,10 +92,21 @@ def cmd_run(a):
 
 
 def cmd_build(a):
-    app, passed = review.gate(a.file, ask(a), a.agents)
-    compiler.write(app.out, folder_for(a))
-    app.lock.save()
-    for what, where in compiler.build(app, folder_for(a)):
+    for last in (False, True):  # AI-written code that does not compile gets one more try
+        app, passed = review.gate(a.file, ask(a), a.agents)
+        compiler.write(app.out, folder_for(a))
+        app.lock.save()
+        try:
+            done = compiler.build(app, folder_for(a))
+            break
+        except compiler.NotCompiled as e:
+            messages = review.broken(app, e, ask(a))
+            if not messages:
+                raise
+            if last or not ask(a):
+                raise review.Refused(messages)
+            print("Code from the AI does not compile. Asking for new code…", flush=True)
+    for what, where in done:
         print(f"{what}: {where}")
     review.write_pass(folder_for(a), passed)
     print(f"fingerprint {passed['fingerprint']}")

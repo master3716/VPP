@@ -20,9 +20,10 @@ CODES = {
     "V002": "agents found a mistake in code written by the AI",
     "V003": "this sentence can mean more than one thing",
     "V004": "agents got different programs from the same script",
+    "V005": "code written by the AI does not compile",
 }
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reason", "verdict"],
-          "properties": {"reason": {"type": "string"}, "verdict": {"type": "string", "enum": ["pass", "wrong", "unclear"]}}}
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reason", "verdict", "suggestion"],
+          "properties": {"reason": {"type": "string"}, "verdict": {"type": "string", "enum": ["pass", "wrong", "unclear"]}, "suggestion": {"type": "string"}}}
 PROMPT = """You are a reviewer inside the compiler of V++, a programming language. Another AI wrote the code below from one sentence.
 Your vote decides if the program may ship. Check the code yourself. Do not trust the author's notes.
 
@@ -48,10 +49,12 @@ Vote:
   author was given, can read or write outside its memory, reads or changes another user's rows when it should not, or can crash or give a wrong result on data
   that the tables allow. Give the input and the wrong result in "reason".
 - "unclear" if two careful people could read the sentence differently and get different results on ordinary data, and
-  nothing in the question settles it. Give both readings in "reason", and say how to reword the sentence.
+  nothing in the question settles it. Give both readings in "reason".
 - "pass" otherwise. Style, speed and taste are never a reason to fail. Neither is a rare edge case with one sensible
   answer that the code already gives.
-Write "reason" first, in one to three plain sentences, then vote."""
+Write "reason" first, in one to three plain sentences, then vote. If you do not vote "pass", write in "suggestion" a better
+sentence for the user to put in the script: the same purpose, in the same language, in plain words, at most 40 words, and exact enough
+that the next author cannot get this wrong. If it was unclear, use the reading that is most likely. No code. For "pass", leave it empty."""
 
 
 def seal(req, value):
@@ -87,8 +90,8 @@ def question(r, v):
         f"(This {race.LANGS[v['language']]} version won. The other two are not used, so review only this one.)\n" + v["code"], notes=v["notes"] or "none"), SCHEMA)
 
 
-def fail(code, loc, app, notes, hint):
-    """A mistake, shown the way Rust shows one."""
+def fail(code, loc, app, notes, hint, better=()):
+    """A mistake, shown the way Rust shows one. better holds (request, sentence) pairs: other words for the line, ready to paste."""
     line = ""
     root = app.prog.path.resolve().parent
     for p in [app.prog.path.resolve(), *root.rglob("*.vpp")]:
@@ -101,6 +104,9 @@ def fail(code, loc, app, notes, hint):
         pad = " " * len(n)
         out += [f"{pad}--> {loc}", f"{pad} |", f"{n} | {line}", f"{pad} |"]
         out += [f"{pad} = {x}" for x in notes] + [f"{pad} = help: {hint}"]
+        for i, (r, sentence) in enumerate(better):
+            new, old = resolve.reworded(r, sentence), resolve.reworded(r, r.word)
+            out += [f"{pad} = {'or' if i else 'suggestion'}:", f"{pad} |", f"{n} | {line.replace(old, new) if old in line else new}"]
     else:
         out += [f"  = {x}" for x in notes] + [f"  = help: {hint}"]
     return "\n".join(out)
@@ -124,19 +130,43 @@ def judge(app, votes):
     for r, v in unsealed(app):
         got = votes.get(seal(r, v), [])
         kinds = [a["verdict"] for a in got]
+        better, seen = [], {r.word.strip()}
+        for a in got:  # agents who found different problems can have different ideas
+            new = " ".join(str(a.get("suggestion", "")).split()) if a["verdict"] != "pass" else ""
+            if new and new not in seen and len(better) < 2:
+                seen.add(new)
+                better.append((r, new))
         reasons = [f"agent {i}: {a['reason'].strip()}" for i, a in enumerate(got, 1) if a["verdict"] != "pass"]
         if "wrong" in kinds:
-            del app.lock.words[r.id]
-            app.lock.used.discard(r.id)
-            messages.append(fail("V002", r.loc, app, reasons, "the code was thrown away. Build or run 'vpp ask' again for new code"))
+            throw_away(app, r, reasons)
+            messages.append(fail("V002", r.loc, app, reasons, "the code was thrown away. Say it more exactly, or build again for new code", better))
         elif "unclear" in kinds:
-            messages.append(fail("V003", r.loc, app, reasons, "reword the line so that it can only mean one thing"))
+            messages.append(fail("V003", r.loc, app, reasons, "reword the line so that it can only mean one thing", better))
         elif len(got) >= REVIEWERS:
             app.lock.words[r.id]["review"] = {"seal": seal(r, v), "passed": len(got)}
         else:
             messages.append(fail("V001", r.loc, app, [f"{len(got)} of {REVIEWERS} agents have approved it"], "run 'vpp review'"))
     app.lock.save()
     return messages
+
+
+def throw_away(app, r, why):
+    del app.lock.words[r.id]
+    app.lock.used.discard(r.id)
+    resolve.AGAIN[r.id] = why
+
+
+def broken(app, e, ask):
+    """The real compiler refused code that the AI wrote. Throws that code away and returns the messages, or None if it is not the AI's fault."""
+    messages = []
+    for r, _ in written(app):
+        why = [text for loc, text in e.by_ai if str(loc) == str(r.loc)][:4]
+        if why:
+            throw_away(app, r, why)
+            new = resolve.reword(r, why, ask)
+            messages.append(fail("V005", r.loc, app, why, "the code was thrown away. Say it in another way, or build again for new code", [(r, new)] if new else ()))
+    app.lock.save()
+    return messages or None
 
 
 def answer(req, ask):

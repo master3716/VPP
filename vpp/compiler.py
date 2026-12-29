@@ -72,6 +72,19 @@ def write(out, folder):
     m.write_text(json.dumps(out.source_map(), indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
+class NotCompiled(VppError):
+    """by_ai holds (script line, message) for each mistake that is in code the AI wrote."""
+
+    def __init__(self, msg, by_ai):
+        self.by_ai = by_ai
+        super().__init__(msg)
+
+
+def by_ai(out, path, line, message):
+    f = out.files.get(path)
+    return [(f.lines[line - 1][1][0], message)] if f and 1 <= line <= len(f.lines) and f.lines[line - 1][2] == "written by the AI" else []
+
+
 def source_of(out, path, line):
     f = out.files.get(path)
     if f and 1 <= line <= len(f.lines):
@@ -85,7 +98,7 @@ def cargo(app, folder, part):
                        stdout=subprocess.PIPE, text=True, encoding="utf-8")
     if r.returncode == 0:
         return
-    msgs = []
+    msgs, ai = [], []
     for ln in r.stdout.splitlines():
         try:
             d = json.loads(ln)
@@ -101,8 +114,9 @@ def cargo(app, folder, part):
             sp = next((s for s in m["spans"] if s["is_primary"]), m["spans"][0])
             path = f"{part}/{sp['file_name']}".replace("\\", "/")
             where = source_of(app.out, path, sp["line_start"])
+            ai += by_ai(app.out, path, sp["line_start"], m["message"] + "".join(f" ({s['label']})" for s in m["spans"] if s.get("label"))[:300])
             msgs.append(f"{where[0] if where else '?'}: {m['message']}\n    in {path}:{sp['line_start']}")
-    raise VppError("the generated Rust did not compile\n  " + "\n  ".join(msgs[:8] or ["see the messages above"]))
+    raise NotCompiled("the generated Rust did not compile\n  " + "\n  ".join(msgs[:8] or ["see the messages above"]), ai)
 
 
 def npm(app, folder):
@@ -116,11 +130,12 @@ def npm(app, folder):
     r = subprocess.run([*exe, "run", "build"], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                        encoding="utf-8")
     if r.returncode:
-        msgs = []
+        msgs, ai = [], []
         for m in re.finditer(r"(src/\S+?)[(:](\d+)[,:]\d+\)?[^:]*: (.+)", r.stdout):
             where = source_of(app.out, "web/" + m[1], int(m[2]))
+            ai += by_ai(app.out, "web/" + m[1], int(m[2]), m[3])
             msgs.append(f"{where[0] if where else '?'}: {m[3]}\n    in web/{m[1]}:{m[2]}")
-        raise VppError("the generated TypeScript did not compile\n  " + "\n  ".join(msgs[:8] or [r.stdout[-1500:]]))
+        raise NotCompiled("the generated TypeScript did not compile\n  " + "\n  ".join(msgs[:8] or [r.stdout[-1500:]]), ai)
 
 
 def single_file(folder):

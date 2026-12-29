@@ -39,11 +39,62 @@ with web-ui:
                 A wish can change how the part looks and add things around it. Where there are
                 rows, it can also hide a row, mark it, or change the words in a cell. The AI writes
                 it once, and like all its code, three agents have to approve it. If a wish
-                asks for something else, such as another order, the build stops and says so.
+                asks for something else, such as another order, the build stops, says why, and
+                suggests a line that would work.
             """)
             text("""
                 Hiding a row only changes the picture. The browser still gets the row, so use
                 `.owned()` or `.admins()` on the server for anything secret.
+            """)
+
+        section("Change a ready-made part"):
+            text("""
+                `.does()` adds something around a part. To change the part itself, use `.edit()`.
+                The AI gets the part's own code and changes a copy of it, for that line only.
+            """)
+            code("""
+                with web-ui:
+                    page("Sign in", "/"):
+                        form(login)
+                            .edit("say Welcome back above the fields, and call the button Come in")
+                    page("Tasks", "/tasks").private():
+                        table(Task)
+                            .edit()
+                            .edit("when there are no rows, say All done, enjoy your day")
+            """).lang(vpp)
+            text("""
+                On `table` and `cards`, `.edit()` without a sentence still lets people change rows.
+                You can use both, and `.does()` too.
+            """)
+            text("""
+                An edited part can only ask the server for what it asked for before, so who may do
+                what stays the same. When a new V++ improves a part, your change is written again
+                on top of it, and reviewed again.
+            """)
+
+        section("Shape a terminal app"):
+            text("""
+                Terminal apps have the same words as pages where they make sense, and the same
+                `.does()`, `.edit()` and `widget()`. Here `.does()` can also add keys.
+            """)
+            code("""
+                with tui:
+                    screen("Tasks"):
+                        table(Task)
+                            .does("mark late tasks, and let me press p to raise the priority")
+                    screen("Board"):
+                        board(Task, by: status)
+                    screen("Tools"):
+                        button("Run the tests").runs("cargo test")
+                        stat("Open", Task)
+                            .filter(done: false)
+                            .edit("show the number in the danger color when it is above zero")
+                        widget("a pomodoro timer of 25 minutes")
+            """).lang(vpp)
+            text("""
+                Tab goes from part to part, and a screen that is too long scrolls. Pictures,
+                accounts and other people's data need a web app, because a terminal app keeps its
+                rows on your computer.
             """)
 
         section("Make a form for a route"):

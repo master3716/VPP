@@ -3,7 +3,7 @@ import json
 import re
 
 from . import app as A
-from . import backend, library
+from . import backend, library, parts
 from .icons import ICONS
 from .parser import Name, VppError
 
@@ -131,6 +131,12 @@ class Web:
             f.w(app.values[rid]["code"].strip("\n"), m.loc, "written by the AI")
             if app.values[rid]["notes"]:
                 out.decide(m.loc, f"The AI's note: {app.values[rid]['notes']}")
+        for i, (s, rid) in enumerate(app.edits, 1):
+            f, m = out.file(f"web/src/edits/Edit{i}.tsx"), s.said("edit")
+            f.w(f"// @vpp {m.loc} {s.head} .edit({js(m.args[0])}). Changed by the AI and kept by the lockfile.", m.loc)
+            f.w(app.values[rid]["code"].strip("\n"), m.loc, "written by the AI")
+            if app.values[rid]["notes"]:
+                out.decide(m.loc, f"The AI's note: {app.values[rid]['notes']}")
         self.main()
         if self.icons:
             self.icon_file()
@@ -231,6 +237,9 @@ class Web:
                 f.w(f'import {n[7:]} from "../widgets/{n[7:]}";', s.loc)
             if n.startswith("extra:"):
                 f.w(f'import * as {n[6:]} from "../extras/{n[6:]}";', s.loc)
+            if n.startswith("edit:"):
+                _, number, tag, css = n.split(":")
+                f.w(f'import {{ {tag} as Edit{number}{f", css as css{number}" if css else ""} }} from "../edits/Edit{number}";', s.loc)
         f.w(f"\nexport default function Page{i}() {{\n  return (\n    <>", s.loc)
         for text, loc in body:
             f.w(text, loc)
@@ -299,6 +308,28 @@ class Web:
 
     def element(self, s, depth, out):
         """Writes one element, and everything in it, as TSX."""
+        if s.said("edit"):
+            i = 1 + next(i for i, (e, _) in enumerate(self.app.edits) if e is s)
+            if "export const css" in self.app.values[self.app.edits[i - 1][1]]["code"]:
+                self.used.add("Extra")
+                loc, pad = s.said("edit").loc, "  " * depth
+                out.append((f'{pad}<Extra by={{{{ css: css{i} }}}} name="e-{i}">', loc))
+                self.parted(s, depth + 1, out)
+                return out.append((f"{pad}</Extra>", loc))
+        self.parted(s, depth, out)
+
+    def tag(self, s, name):
+        """The component that draws an element: the library's, or this element's changed copy."""
+        if not s.said("edit"):
+            self.used.add(name)
+            return name
+        if name != parts.component(s):
+            raise VppError(f"compiler bug: {s.head} is drawn by {name}", s.loc)
+        i = 1 + next(i for i, (e, _) in enumerate(self.app.edits) if e is s)
+        self.used.add(f"edit:{i}:{name}:{'css' if 'export const css' in self.app.values[self.app.edits[i - 1][1]]['code'] else ''}")
+        return f"Edit{i}"
+
+    def parted(self, s, depth, out):
         if s.mod("does"):
             self.wish(s, depth, out, lambda: self.draw(s, depth + 1, out))
         else:
@@ -309,11 +340,13 @@ class Web:
         at = f'{self.look(s)} line="{s.loc}"'
 
         def one(tag, props=""):
-            self.used.add(tag)
-            out.append((f"{pad}<{tag}{' ' + props if props else ''}{at} />", s.loc))
+            out.append((f"{pad}<{self.tag(s, tag)}{' ' + props if props else ''}{at} />", s.loc))
 
         def box(tag, props="", mark=True):
-            self.used.add(tag)
+            if mark:
+                tag = self.tag(s, tag)
+            else:
+                self.used.add(tag)
             out.append((f"{pad}<{tag}{' ' + props if props else ''}{at if mark else ''}>", s.loc))
             for c in s.block:
                 self.element(c, depth + 1, out)
@@ -346,8 +379,7 @@ class Web:
                 raise VppError("show(admin) needs login(...).admins() in the backend", s.loc)
             box("Show", f'who="{s.args[0].text}"', mark=False)
         elif h == "tabs":
-            self.used.add("Tabs")
-            out.append((f"{pad}<Tabs{at} tabs={{[", s.loc))
+            out.append((f"{pad}<{self.tag(s, 'Tabs')}{at} tabs={{[", s.loc))
             for c in s.block:
                 if c.head != "tab":
                     raise VppError("tabs can only hold tab lines", c.loc)
@@ -380,8 +412,7 @@ class Web:
         elif h == "divider":
             out.append((f"{pad}<hr />", s.loc))
         elif h == "static-table":
-            self.used.add("StaticTable")
-            out.append((f"{pad}<StaticTable head={{{js(s.args)}}}{at} rows={{[", s.loc))
+            out.append((f"{pad}<{self.tag(s, 'StaticTable')} head={{{js(s.args)}}}{at} rows={{[", s.loc))
             for c in s.block:
                 if c.head != "line":
                     raise VppError("static-table can only hold line", c.loc)

@@ -31,6 +31,9 @@ with web-ui:
                    |
                    = agent 1: "Old" could mean created more than some number of days ago, or past the due date...
                    = help: reword the line so that it can only mean one thing
+                   = suggestion:
+                   |
+                15 | every(1 day).does("delete tasks that were made more than 30 days ago")
 
                 error: not shipped because of 1 error above. Nothing was built.
             """)

@@ -27,6 +27,8 @@ class Mod:
 
 STYLED = ("style", "align")
 ROWS = ("columns", "edit", "delete", "search", "filter", "live") + STYLED
+LAYOUT = STYLED + ("does",)  # in a terminal app these only place what is in them, so there is nothing to edit
+TUI = LAYOUT + ("edit",)
 WORKLOAD = ("env", "secret", "resources", "run", "needs")
 
 MODS = {
@@ -59,10 +61,11 @@ MODS = {
     "title": Mod("text:str", "A title above the element."),
     "kind": Mod("kind:info|success|warning", "What sort of note it is. Default info."),
     "by": Mod("who:str", "Who said it."),
-    "to": Mod("path:str", "Where it leads: a page path, a section such as /about#team, or a full address."),
+    "to": Mod("path:str", "Where it leads: a page path, a section such as /about#team, or a full address. In tui, the title of a screen or a full address."),
+    "runs": Mod("command:str", "Runs a command on the user's computer when pressed, and shows its output."),
     "calls": Mod("path:str", "Runs a backend route when clicked."),
     "columns": Mod("*fields:name", "Which fields to show, in order. Default all."),
-    "edit": Mod("", "Lets people change rows."),
+    "edit": Mod("what:str?", "Says in plain words what to change inside a ready-made part. The AI gets the part's own code and changes a copy. Without a sentence, on table and cards, it lets people change rows."),
     "delete": Mod("", "Lets people delete rows."),
     "filter": Mod("", "Shows only rows that match. Works on choice and bool fields.", "*"),
     "live": Mod("", "Refreshes every 5 seconds."),
@@ -183,26 +186,52 @@ _K = [
     Keyword("helm", "postgres", "", "Runs PostgreSQL in the cluster.", "postgres().storage(20gb)", ("storage",)),
     Keyword("helm", "rabbitmq", "", "Runs RabbitMQ in the cluster.", "rabbitmq().storage(5gb)", ("storage",)),
 
-    Keyword("tui", "screen", "title:str", "A screen. Screens become tabs.", 'screen("Tasks"):', (), "required"),
-    Keyword("tui", "row", "", "Side by side.", "row:", (), "required"),
-    Keyword("tui", "column", "", "One under the other.", "column:", (), "required"),
-    Keyword("tui", "heading", "text:str", "A bold line.", 'heading("Today")'),
-    Keyword("tui", "text", "text:str", "Plain text.", 'text("Press a to add a task")'),
+    Keyword("tui", "screen", "title:str", "A screen. Screens become tabs.", 'screen("Tasks"):', ("does",), "required"),
+    Keyword("tui", "hero", "title:str text:str?", "A large opening with room for buttons.", 'hero("Todo", "Get it done"):', TUI, "optional"),
+    Keyword("tui", "card", "title:str?", "A box with a border.", 'card("Today"):', LAYOUT, "required"),
+    Keyword("tui", "row", "", "Side by side.", "row:", LAYOUT, "required"),
+    Keyword("tui", "column", "", "One under the other.", "column:", LAYOUT, "required"),
+    Keyword("tui", "grid", "columns:int", "Equal columns.", "grid(3):", LAYOUT, "required"),
+    Keyword("tui", "tabs", "", "Shows one tab at a time. Left and right change it.", "tabs:", LAYOUT, "required"),
+    Keyword("tui", "tab", "title:str", "One tab. Only inside tabs.", 'tab("Board"):', (), "required"),
+    Keyword("tui", "details", "title:str", "Hidden until someone opens it with Enter.", 'details("More options"):', LAYOUT, "required"),
+    Keyword("tui", "heading", "text:str", "A bold line.", 'heading("Today")', TUI),
+    Keyword("tui", "subheading", "text:str", "A smaller heading.", 'subheading("Done")', TUI),
+    Keyword("tui", "text", "text:str", "Text. Bold, code and links work inside, written as in Markdown.", 'text("Press **a** to add a task")', TUI),
+    Keyword("tui", "list", "*items:str", "A bulleted list.", 'list("Fast", "Simple")', TUI),
+    Keyword("tui", "steps", "*items:str", "A numbered list.", 'steps("Install it", "Run it")', TUI),
+    Keyword("tui", "code", "code:str", "A block of code.", 'code("cargo test").title("Try it")', ("title",) + TUI),
+    Keyword("tui", "note", "text:str", "A highlighted note.", 'note("Save your work").kind(warning)', ("kind",) + TUI),
+    Keyword("tui", "quote", "text:str", "A quotation.", 'quote("It just works").by("A user")', ("by",) + TUI),
+    Keyword("tui", "badge", "text:str", "A small label.", 'badge("New")', TUI),
+    Keyword("tui", "divider", "", "A line.", "divider()"),
+    Keyword("tui", "static-table", "*titles:str", "A table you fill in yourself.", 'static-table("Key", "What it does"):', TUI, "required"),
+    Keyword("tui", "line", "*cells:str", "One line of a static-table.", 'line("a", "Adds a task")'),
+    Keyword("tui", "button", "text:str", "A button. Tab goes to it, and Enter presses it. It opens a screen or an address, or runs a command.",
+            'button("Run the tests").runs("cargo test")', ("to", "runs") + TUI),
+    Keyword("tui", "link", "text:str", "A link to a screen or to an address, which opens in the browser.", 'link("Read more").to("https://example.com")', ("to",) + TUI),
+    Keyword("tui", "form", "data:data", "A form that adds a row, right on the screen.", "form(Task)", TUI),
     Keyword("tui", "table", "data:data",
-            "Rows you can add, edit, delete and filter. They are saved in a file on the computer.",
-            "table(Task).columns(title, done).sort(-created)", ("columns", "sort")),
+            "Rows you can add, edit, delete and search. They are saved in a file on the computer.",
+            "table(Task).columns(title, done).sort(-created)", ("columns", "sort", "filter") + TUI),
+    Keyword("tui", "cards", "data:data", "The same rows as cards.", "cards(Task).columns(title, due)", ("columns", "sort", "filter") + TUI),
+    Keyword("tui", "board", "data:data", "Columns you move rows between with < and >, one for each choice.", "board(Task, by: status)", ("filter",) + TUI, kwargs="by"),
+    Keyword("tui", "ranking", "data:data", "Leaderboards: one for each linked row. + and - change the points.",
+            "ranking(Score, by: points, of: table)", TUI, kwargs="by of"),
     Keyword("tui", "stat", "label:str data:data", "A count of rows.", 'stat("Open", Task).filter(done: false)',
-            ("filter",)),
+            ("filter",) + TUI),
     Keyword("tui", "gauge", "label:str data:data", "How much of the total matches the filter.",
-            'gauge("Done", Task).filter(done: true)', ("filter",)),
+            'gauge("Done", Task).filter(done: true)', ("filter",) + TUI),
     Keyword("tui", "chart", "data:data", "A bar chart that counts rows for each choice.",
-            "chart(Task, by: priority)", (), kwargs="by"),
+            "chart(Task, by: priority)", TUI, kwargs="by"),
     Keyword("tui", "command", "command:str", "Runs a command again and again and shows its output.",
-            'command("uptime").every(5 seconds)', ("every", "title")),
+            'command("uptime").every(5 seconds)', ("every", "title") + TUI),
+    Keyword("tui", "widget", "what:str", "Something of your own, described in words. The AI writes it, and it can answer keys.",
+            'widget("a pomodoro timer of 25 minutes")', STYLED),
 ]
 for _k in _K:  # everything on a page that has a look also takes a wish
     if _k.target == "web-ui" and "style" in _k.mods and _k.name != "widget":
-        _k.mods = (*_k.mods, "does")
+        _k.mods = (*_k.mods, "does", *(("edit",) if "edit" not in _k.mods else ()))
 KEYWORDS = {(k.target, k.name): k for k in _K}
 
 UI_RULES = {
@@ -303,8 +332,8 @@ def check_stmt(s, target, prog):
             r = UI_RULES.get(m.name)
             if not r:
                 raise VppError(f"unknown rule UI.{m.name}", m.loc, suggest(m.name, UI_RULES))
-            if target == "tui" and m.name not in ("palette", "style"):
-                raise VppError(f"UI.{m.name} only works on the web", m.loc)
+            if target == "tui" and (m.name not in ("palette", "style", "layout") or m.args and str(m.args[0]) == "docs"):
+                raise VppError(f"UI.{m.name} only works on the web" if m.name != "layout" else "UI.layout(docs) only works on the web", m.loc, "use top or side" if m.name == "layout" else None)
             check_args(f"UI.{m.name}", r.sig, r.kwargs, m, m.loc, prog)
         return
     k = KEYWORDS.get((target, s.head))
@@ -320,12 +349,17 @@ def check_stmt(s, target, prog):
         raise VppError(f"{s.head} needs lines under it", s.loc, "end the line with ':'")
     seen = set()
     for m in s.mods:
+        if m.name == "edit" and m.name not in k.mods and "does" in k.mods:
+            raise VppError(f"{s.head} has no code of its own to edit", m.loc, "use .edit() on a part inside it, or .does() to add something around it")
         if m.name not in k.mods:
             raise VppError(f"{s.head} has no .{m.name}", m.loc,
                            suggest(m.name, k.mods) or (f"it has {', '.join('.' + x for x in k.mods)}" if k.mods else None))
-        if m.name in seen:
+        key = (m.name, m.name == "edit" and not m.args)
+        if key in seen:
             raise VppError(f".{m.name} is used twice", m.loc)
-        seen.add(m.name)
+        if key[1] and s.head not in ("table", "cards"):
+            raise VppError(".edit needs a sentence that says what to change", m.loc, '.edit("put the button on the right")')
+        seen.add(key)
         spec = MODS[m.name]
         check_args(f".{m.name}", spec.sig, spec.kwargs, m, m.loc, prog)
     for c in s.block:

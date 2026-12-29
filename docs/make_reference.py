@@ -29,7 +29,9 @@ PAGES = {
     "helm": ("Helm", "/helm", "Words under `with helm:`. They become a Helm chart for Kubernetes.", [
         ("Chart", ["chart", "service", "cronjob", "postgres", "rabbitmq"])]),
     "tui": ("Terminal", "/tui", "Words under `with tui:`. They become a terminal app. Elements go inside a screen.", [
-        ("Screens", ["screen", "row", "column", "heading", "text", "table", "stat", "gauge", "chart", "command"])]),
+        ("Screens and layout", ["screen", "hero", "card", "row", "column", "grid", "tabs", "tab", "details"]),
+        ("Text", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "divider", "static-table", "line"]),
+        ("Actions and data", ["button", "link", "form", "table", "cards", "board", "ranking", "stat", "gauge", "chart", "command", "widget"])]),
 }
 # Elements that can be shown for real on a page without a backend.
 LIVE = {
@@ -139,7 +141,7 @@ for target, (title, path, intro, groups) in PAGES.items():
             if rows:
                 out.append('            static-table("Value", "What to write"):')
                 out += [f"                line({q(f'`{a}`')}, {q(w[:1].upper() + w[1:])})" for a, w in rows]
-            own = [m for m in k.mods if m not in ("style", "align")]
+            own = [m for m in k.mods if m not in ("style", "align") and not (m in ("does", "edit") and target != "backend" and n not in ("page", "screen", "table", "cards"))]
             if own:
                 out.append('            static-table("Add", "What it does"):')
                 for m in own:
@@ -166,7 +168,7 @@ out += ['                line("`a | b | c`", "One of these choices.")', '       
         '            static-table("Rule", "What it does"):']
 out += [f"                line({q(f'`UI.{n}()`')}, {q(m.summary)})" for n, m in UI_RULES.items()]
 out += ['        section("Looks for one element"):', '            text("Most web elements take these.")', '            static-table("Add", "What it does"):']
-out += [f"                line({q(f'`.{n}()`')}, {q(MODS[n].summary)})" for n in ("style", "align")]
+out += [f"                line({q(f'`.{n}()`')}, {q(MODS[n].summary)})" for n in ("style", "align", "does", "edit")]
 out += ['        section("Built-in styles"):', '            text("These need no AI and mean the same thing in every script. Each button below wears its own.")', "            row:"]
 out += [f'                button({q(s)}).to("/shared#built-in-styles").style({q(s)})' for s in STYLES]
 out += ['        section("Icons"):', '            text("Use these names in `icon-button`. The names are in the same order as the icons.")']
