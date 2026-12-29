@@ -82,6 +82,7 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 - Every change that a user can see goes into `docs/pages/`, in the same commit. Then `python tools/check.py --fix`.
 - Never edit `docs/pages/reference/`, `docs/index.html` or `*.lock` by hand.
 - Short sentences and simple words. Show the code first. Say what does not work.
+- What `.does()`, `.edit()` and `widget()` can do is explained once, in `docs/pages/guides/your-own-words.vpp`. Link to it instead of repeating it.
 - `README.md` sells, `docs/` teaches, `SPEC.md` says why, and this file says how. Keep the brand: dark purple, and Vee the monkey.
 
 ## Releases

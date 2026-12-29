@@ -82,8 +82,20 @@ with web-ui:
             """).lang(vpp)
             text("""
                 Three agents must approve code from the AI before the app builds. If your sentence
-                can mean two things, the build stops and tells you. [How the gate works](/gate)
+                can mean two things, the build stops and suggests a better one. [How the gate
+                works](/gate)
             """)
+            text("""
+                Sentences work on pages too. `.does()` adds around a part, and `.edit()` changes the
+                part itself:
+            """)
+            code("""
+                with web-ui:
+                    page("All tasks", "/all").private():
+                        form(Task).edit("call the button Add it to my list")
+                        table(Task).does("mark tasks past their due date as Late")
+            """).lang(vpp)
+            text("[Which one to use](/words)")
 
         section("6. Ship it"):
             text("One more block makes a Helm chart for Kubernetes, with the app and its database.")
@@ -108,5 +120,9 @@ with web-ui:
             grid(2):
                 card("Recipes").to("/recipes"):
                     text("Add search, queues, timed jobs and more.")
+                card("Say it in words").to("/words"):
+                    text("Get more out of .does(), .edit() and widget().")
+                card("Terminal apps").to("/terminal"):
+                    text("Make a program for the terminal from the same data.")
                 card("Prove it is the same").to("/agree"):
                     text("Have several agents build your app and compare.")

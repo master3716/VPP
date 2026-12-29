@@ -29,8 +29,8 @@ with web-ui:
                 line("`title`", "Text in quotes")
             static-table("Add", "What it does"):
                 line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     """Says in plain words what the code must do. On a page or in a terminal,
+                     what to add around the part. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/todo-tui.vpp`:")
                 code("""
@@ -240,8 +240,8 @@ with web-ui:
                 line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     """Says in plain words what the code must do. On a page or in a terminal,
+                     what to add around the part. The AI writes it, and the lockfile keeps it.""")
                 line("`.edit()`",
                      """Says in plain words what to change inside a ready-made part. The AI gets
                      the part's own code and changes a copy. Without a sentence, on table and
@@ -263,8 +263,8 @@ with web-ui:
                 line("`.sort()`", "Order of rows. A minus sign puts the largest or newest first.")
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     """Says in plain words what the code must do. On a page or in a terminal,
+                     what to add around the part. The AI writes it, and the lockfile keeps it.""")
                 line("`.edit()`",
                      """Says in plain words what to change inside a ready-made part. The AI gets
                      the part's own code and changes a copy. Without a sentence, on table and

@@ -1,0 +1,37 @@
+with web-ui:
+    page("Work on V++", "/develop").group("More"):
+        hero("Work on V++", "For people, and for coding agents, who want to change the language itself.")
+
+        section("Start"):
+            code("""
+                git clone https://github.com/master3716/VPP
+                cd VPP
+                python -m vpp run examples/todo-tui.vpp
+            """).lang(shell)
+            text("""
+                You need Python 3.10 or newer, and nothing else. The compiler uses only what comes
+                with Python.
+            """)
+
+        section("Let an agent do it"):
+            text("""
+                Open the folder in your coding agent and say what you want. It finds the rules in
+                `AGENTS.md`: the ideas behind V++, what each file does, what is easy to break, and
+                how to add a word.
+            """)
+            code("Read AGENTS.md, then add a word for a progress bar to web-ui.")
+
+        section("Check your change"):
+            code("""
+                python tools/check.py --fast    # tests, about a minute
+                python tools/check.py           # also with the real compilers
+                python tools/check.py --fix     # also write the made pages of this website
+            """).lang(shell)
+            text("GitHub runs the same check on every push.")
+
+        section("Change these docs"):
+            text("""
+                This website is a V++ script. Each page is a file in `docs/pages`, and the menu is
+                in `docs/main.vpp`. The reference comes from the compiler's own table of words, so
+                change a word in `vpp/keywords.py`.
+            """)

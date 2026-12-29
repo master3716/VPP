@@ -51,7 +51,7 @@ MODS = {
     "method": Mod("verb:get|post", "HTTP method. Default get, or post when the route takes values."),
     "takes": Mod("", "Values the route needs, with their types.", "*"),
     "returns": Mod("", "Values the route answers with, with their types.", "*"),
-    "does": Mod("what:str", "Says in plain words what the code must do. In web-ui, what you want changed or added there. The AI writes it, and the lockfile keeps it."),
+    "does": Mod("what:str", "Says in plain words what the code must do. On a page or in a terminal, what to add around the part. The AI writes it, and the lockfile keeps it."),
     "on": Mod("event:create|update|delete data:data", "Sends the row when this happens."),
     "log": Mod("", "Writes each message to the log."),
     "private": Mod("who:admin?", "Only signed-in users can open the page. private(admin) opens it to admins only."),

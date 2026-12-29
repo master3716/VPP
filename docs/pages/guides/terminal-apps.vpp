@@ -1,0 +1,85 @@
+with web-ui:
+    page("Terminal apps", "/terminal").group("Guides"):
+        hero("Terminal apps", "One fast program, with the same words that you use for pages.")
+        image("images/terminal-board.png",
+              "A terminal app with three numbers, a board with three columns, a leaderboard and two buttons")
+        code("""
+            app("Studio")
+
+            data Task:
+                title: text
+                status: todo | doing | done = todo
+
+            with tui:
+                UI.palette("dark purple")
+                screen("Today"):
+                    row:
+                        stat("To do", Task).filter(status: todo)
+                        gauge("Done", Task).filter(status: done)
+                    board(Task, by: status)
+                    button("Run the tests").runs("cargo test")
+        """).lang(vpp).title("The core of this app")
+        text("Start your own with `vpp init --kind tui`, then `vpp run`.")
+
+        section("Keys"):
+            text("Tab goes to the next part, and the bottom line shows what you can press there.")
+            static-table("Key", "What it does"):
+                line("Tab", "Goes to the next part")
+                line("Up and down", "Move between rows")
+                line("Left and right", "Change the column, tab or leaderboard, or else the screen")
+                line("1 to 9", "Open a screen")
+                line("a, e, d", "Add, edit and delete a row")
+                line("Space", "Ticks a row")
+                line("/", "Searches")
+                line("< and >", "Move a card on a board")
+                line("+ and -", "Change points in a ranking")
+                line("Enter", "Presses a button, or opens a link, a form or details")
+                line("Page up and page down", "Scroll")
+                line("t", "Switches between light and dark, if the app has both")
+                line("? and q", "Help, and quit")
+
+        section("Add your own keys"):
+            code("""
+                with tui:
+                    screen("Tasks"):
+                        table(Task).does("let me press p to raise the priority of a task")
+            """).lang(vpp)
+            text("""
+                The new key shows up in the bottom line and in the help. Keys from the table above
+                are taken. [More about sentences](/words)
+            """)
+
+        section("Give it a look"):
+            code("""
+                with tui:
+                    UI.palette("midnight", light: "plain")    # t switches between them
+                    UI.style("friendly")
+                    UI.layout(side)                           # the menu on the left
+                    screen("Today"):
+                        card("Now").style("brutalist"):
+                            text("This card has a thick border.")
+            """).lang(vpp)
+            text("""
+                A terminal has one font, so a style sets the corners, the borders, the space and
+                capital letters.
+            """)
+
+        section("Run commands"):
+            code("""
+                with tui:
+                    screen("Project"):
+                        command("git status --short").title("Changes").every(10 seconds)
+                        button("Run the tests").runs("cargo test")
+            """).lang(vpp)
+            note("""These run on the computer of whoever uses the app. `vpp explain` lists them
+                 all.""").kind(warning)
+
+        section("Where the rows are"):
+            text("""
+                In one file on the computer, in the data folder of the user. Set `VPP_DATA` to use
+                another folder.
+            """)
+            text("""
+                So a terminal app cannot use the accounts or the database of a web app, even in the
+                same script. It also has no pictures. [All terminal words](/tui)
+            """)

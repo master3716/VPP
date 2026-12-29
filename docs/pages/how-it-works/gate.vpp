@@ -18,8 +18,13 @@ with web-ui:
                      "4 separate compiles, compared byte for byte",
                      "Every build")
             text("""
-                Scripts without `.does()` or `widget()` have no AI-written code, so only the second
-                check runs. It takes seconds and needs no AI.
+                Scripts without a sentence in `.does()`, `.edit()` or `widget()` have no AI-written
+                code, so only the second check runs. It takes seconds and needs no AI.
+            """)
+            text("""
+                After that, the real compilers check the program. If code from the AI does not
+                compile, it is thrown away, written again with the compiler's message, and reviewed
+                again.
             """)
 
         section("When it says no"):
@@ -38,6 +43,7 @@ with web-ui:
                 error: not shipped because of 1 error above. Nothing was built.
             """)
             text("""
+                The suggestion comes from the reviewers. Paste it, or write your own. For example,
                 `delete tasks that are done and were made more than 30 days ago` passes. [All error
                 codes](/problems#when-the-gate-says-no)
             """)

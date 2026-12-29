@@ -638,8 +638,9 @@ class Docs(Base):
         parts = [c if c.startswith(("app", "with")) else "with web-ui:\n    " + c.replace("\n", "\n    ")
                  for page, _, c in self.blocks() if page == "/tutorial"]
         app = compiler.load(self.script("\n\n".join(parts)), pending_ok=True)
-        self.assertEqual([r.kind for r in app.pending], ["rust"])
-        app.values[app.pending[0].id] = {"code": "Ok(json!({}))", "notes": ""}
+        self.assertEqual([r.kind for r in app.pending], ["rust", "edit", "extra"])
+        for r in app.pending:
+            app.values[r.id] = {"code": "Ok(json!({}))", "notes": ""}
         self.assertIn("helm/templates/app.yaml", compiler.generate(app).files)
 
     def test_code_in_the_guides_is_valid(self):

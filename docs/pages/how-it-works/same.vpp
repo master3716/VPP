@@ -7,7 +7,7 @@ with web-ui:
             steps(
                 "**Read.** A normal parser reads the script. No AI is involved.",
                 """**Resolve.** The AI is asked about each word the language does not know, such
-                as a palette name or a `.does()` line.""",
+                as a palette name, or a sentence in `.does()` or `.edit()`.""",
                 "**Lock.** Its answers are checked and saved next to the script, in `app.vpp.lock`.",
                 "**Generate.** The compiler writes the program from the script and the lockfile.",
                 """**Agree.** Agents must approve the AI's code and get the same program, or the
@@ -20,7 +20,7 @@ with web-ui:
             static-table("", "Fixed words", "Open words"):
                 line("Examples",
                      "`button`, `crud`, `.limit()`",
-                     "`.style(\"90s arcade\")`, `.does(\"...\")`")
+                     "`.style(\"90s arcade\")`, `.does(\"...\")`, `.edit(\"...\")`, `widget(\"...\")`")
                 line("Who decides", "The language", "The AI, once")
                 line("Can it change?",
                      "Never, within one version of V++",

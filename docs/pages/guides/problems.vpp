@@ -32,8 +32,16 @@ with web-ui:
                 line("it cannot make programs here",
                      "Rust found no linker. Install a C compiler, such as gcc.")
                 line("the generated Rust did not compile",
-                     """The message names your script line. If it has `.does()`, delete its entry
-                     in the lockfile and build again.""")
+                     """The message names your script line. This is a bug in V++, because code from
+                     the AI gets error V005 instead. Please report it.""")
+                line("this is not possible with .does()",
+                     """The AI says why, and suggests a line that works. You can also describe a
+                     part of your own with `widget()`. [What each can do](/words)""")
+                line("failed the checks",
+                     """The AI broke a rule three times, such as calling an address that the part
+                     does not use. Use the suggested line, or a stronger model.""")
+                line("has no code of its own to edit",
+                     "Put `.edit()` on a part inside the page or screen, or use `.does()`.")
                 line("already holds other files", "Choose an empty folder with `--out`.")
 
         section("When the gate says no"):
@@ -44,16 +52,16 @@ with web-ui:
                      reviewers](/gate#choose-the-reviewers)""")
                 line("V002",
                      "Agents found a mistake in the code",
-                     "Build again. The bad code is already thrown away")
+                     "Use the suggested line, or build again. The bad code is already thrown away")
                 line("V003",
                      "Your sentence can mean more than one thing",
-                     "Reword it. The message shows both readings")
+                     "Use the suggested line, or reword it yourself. The message shows both readings")
                 line("V004",
                      "Agents got different programs",
                      "This is a bug in V++ or your setup. Please report it")
                 line("V005",
-                     "The AI's code does not compile, also not on the second try.",
-                     "Use the suggested line, or build again for new code.")
+                     "Code from the AI does not compile, also not on the second try",
+                     "Use the suggested line, or build again for new code")
 
         section("While it runs"):
             static-table("What you see", "What to do"):

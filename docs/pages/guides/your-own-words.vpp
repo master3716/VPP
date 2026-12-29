@@ -1,0 +1,76 @@
+with web-ui:
+    page("Say it in words", "/words").group("Guides"):
+        hero("Say it in words",
+             """When no word of the language does what you want, write a sentence. The AI turns it
+             into code once, and the lockfile keeps it.""")
+
+        section("Which one do I need?"):
+            static-table("You want to", "Write", "Works in"):
+                line("Add something around a part, or mark its rows",
+                     "`.does()`",
+                     "Web and terminal")
+                line("Change a ready-made part itself",
+                     "`.edit()`",
+                     "Web and terminal")
+                line("Make a part that does not exist", "`widget()`", "Web and terminal")
+                line("Do something on the server",
+                     "`.does()` on `route`, `compute`, `every` or `consume`",
+                     "Backend")
+            code("""
+                with web-ui:
+                    page("Welcome", "/"):
+                        form(login).edit("call the button Come in")
+                        form(register).does("show a short tip about safe passwords under it")
+                        widget("a tip calculator")
+            """).lang(vpp)
+
+        section("What .does() can do"):
+            list(
+                "Change the colors and the look of the part.",
+                "Add things above and below it, such as a greeting or a count.",
+                """On `table`, `cards`, `board` and `ranking`: hide a row, mark it with a label, or
+                change the words in a cell.""",
+                "In a terminal app: answer new keys, such as p to raise the priority.",
+            )
+            text("It also works on a whole page or screen.")
+
+        section("What .edit() can do"):
+            text("""
+                The AI gets the real code of the part and changes a copy, for that line only. So it
+                can change what is inside: words, order, fields and messages.
+            """)
+            text("""
+                It works on parts, not on a whole page or screen. In a terminal app it changes what
+                a part shows, and not what its keys do.
+            """)
+            note("""On `table` and `cards`, `.edit()` without a sentence lets people change rows.
+                 You can use both on one line.""")
+
+        section("What neither can do"):
+            text("""
+                The server stays as it is. A sentence on a page cannot open data to other people or
+                call a new address. Hiding a row is only for the eyes, so use `.owned()` or
+                `.admins()` for anything secret.
+            """)
+
+        section("Write a good sentence"):
+            static-table("Instead of", "Write"):
+                line("mark old tasks", "mark tasks whose due date is before today as Late")
+                line("make it nicer", "put the button on the right and make the title larger")
+                line("show some numbers", "show under the table how many tasks are not done")
+            text("""
+                Say what you want to see, not how to build it. Name your fields the way they are in
+                `data`.
+            """)
+
+        section("When it does not work"):
+            text("""
+                The build stops, says why and suggests a line that you can paste. This happens when
+                a sentence asks for something impossible, when it can mean two things, when
+                reviewers find a mistake, or when the code does not compile twice.
+            """)
+            code("""
+                error: app.vpp:12: this is not possible with .does(): it cannot change the order of the rows.
+                    hint: change it to:  .does("mark the three newest tasks as New")
+            """)
+            text("To get other code for the same sentence, delete its entry in the lockfile.")

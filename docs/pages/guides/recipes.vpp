@@ -71,31 +71,7 @@ with web-ui:
                 what stays the same. When a new V++ improves a part, your change is written again
                 on top of it, and reviewed again.
             """)
-
-        section("Shape a terminal app"):
-            text("""
-                Terminal apps have the same words as pages where they make sense, and the same
-                `.does()`, `.edit()` and `widget()`. Here `.does()` can also add keys.
-            """)
-            code("""
-                with tui:
-                    screen("Tasks"):
-                        table(Task)
-                            .does("mark late tasks, and let me press p to raise the priority")
-                    screen("Board"):
-                        board(Task, by: status)
-                    screen("Tools"):
-                        button("Run the tests").runs("cargo test")
-                        stat("Open", Task)
-                            .filter(done: false)
-                            .edit("show the number in the danger color when it is above zero")
-                        widget("a pomodoro timer of 25 minutes")
-            """).lang(vpp)
-            text("""
-                Tab goes from part to part, and a screen that is too long scrolls. Pictures,
-                accounts and other people's data need a web app, because a terminal app keeps its
-                rows on your computer.
-            """)
+            text("[More about .does(), .edit() and widget()](/words)")
 
         section("Make a form for a route"):
             text("`form` reads what the route takes and builds the fields.")

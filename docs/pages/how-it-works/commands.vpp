@@ -20,7 +20,7 @@ with web-ui:
             line("`vpp editor`", "Installs the plugin for VS Code or Neovim.")
             line("`vpp update`", "Gets the newest version of V++.")
             line("`vpp lsp`", "Runs the language server. Editors start it for you.")
-            line("`vpp compiler`", "Shows or changes the agent and model that do the AI's part.")
+            line("`vpp compiler`", "Shows or changes the agent and model that do the AI's part. `vpp compiler test` tries it.")
             line("`vpp ask`", "Prints the open questions, for an agent.")
             line("`vpp answer`", "Checks and locks an agent's answers.")
             line("`vpp keywords`", "Lists the language in your terminal.")

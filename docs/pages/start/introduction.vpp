@@ -29,10 +29,14 @@ with web-ui:
                     text("The whole language on one page.")
                 card("Recipes").to("/recipes"):
                     text("Short answers to \"how do I\" questions.")
+                card("Say it in words").to("/words"):
+                    text("Describe a change, and the AI writes it once.")
                 card("Your editor").to("/editors"):
                     text("Errors, completion and docs in VS Code and Neovim.")
                 card("The race").to("/race"):
                     text("C, C++ or Rust? The fastest one wins.")
+                card("Terminal apps").to("/terminal"):
+                    text("Boards, forms and leaderboards, without a browser.")
                 card("Reference").to("/backend"):
                     text("Every word, with examples and the code it becomes.")
 
@@ -47,8 +51,8 @@ with web-ui:
                     text("Plain files for any web host. This website is one.")
                 card("Helm charts").to("/helm"):
                     text("Services, scheduled jobs, databases and queues for Kubernetes.")
-                card("Terminal apps").to("/tui"):
-                    text("Tables, forms, charts and live command output.")
+                card("Terminal apps").to("/terminal"):
+                    text("Tables, boards, forms, charts, buttons and live command output.")
 
         section("Which language does it generate?"):
             text("""

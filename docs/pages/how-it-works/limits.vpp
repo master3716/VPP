@@ -1,6 +1,6 @@
 with web-ui:
     page("What does not work yet", "/limits").group("How it works"):
-        hero("What does not work yet", "This is version 0.2. These are the gaps to know about.")
+        hero("What does not work yet", "This is version 0.3. These are the gaps to know about.")
             .picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
         list(
             """**Changing data later.** Tables are created when they are missing, but an existing
@@ -14,8 +14,12 @@ with web-ui:
             """**Choosing the language.** Only `compute` picks its language by racing. Servers
             and terminal apps are always Rust, and pages are always React.""",
             "**Databases in Kubernetes.** The chart runs one copy, without backups.",
-            """**AI code.** Three agents review code from `.does()` and `widget()`, but they read
-            it and do not run it. Test what matters to you.""",
+            """**AI code.** Three agents review code from `.does()`, `.edit()` and `widget()`, but
+            they read it and do not run it. Test what matters to you.""",
+            """**Terminal apps are for one person.** They keep their rows in a file on the
+            computer, and cannot use the accounts or the database of a web app.""",
+            """**Queues need Docker.** `vpp run` brings its own PostgreSQL, but RabbitMQ runs in
+            Docker.""",
             """**Fixed words use templates.** The AI writes the open words. The code for fixed
             words comes from the compiler itself.""",
         )

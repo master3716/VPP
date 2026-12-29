@@ -50,7 +50,7 @@ You write `Task` once. The database, the server and the pages all follow it. Wor
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/terminal.png" alt="A to-do app in the terminal"><br><sub>A terminal app from <a href="examples/todo-tui.vpp">25 lines</a></sub></td>
+<td width="50%"><img src="docs/images/terminal-board.png" alt="A terminal app with a board, a leaderboard and buttons"><br><sub>A terminal app. <a href="https://master3716.github.io/VPP/#/terminal">How to make one</a></sub></td>
 <td width="50%"><img src="docs/images/tasks.png" alt="A table of tasks with a pixel-style button and a chart"><br><sub>The arcade button is <code>.style("90s arcade")</code></sub></td>
 </tr>
 </table>
@@ -256,7 +256,7 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 
 **[Read the docs](https://master3716.github.io/VPP/)**
 
-They have a tutorial, a cheat sheet, recipes and a reference that shows the real code each word becomes. The site is [written in V++](docs/main.vpp), with one file for each page, and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
+They have a tutorial, a cheat sheet, recipes, guides to [plain-word changes](https://master3716.github.io/VPP/#/words) and [terminal apps](https://master3716.github.io/VPP/#/terminal), and a reference that shows the real code each word becomes. The site is [written in V++](docs/main.vpp), with one file for each page, and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
 
 ## Status
 

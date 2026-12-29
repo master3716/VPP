@@ -38,8 +38,8 @@ with web-ui:
                 line("`.group()`", "Puts the page under this title in the menu.")
                 line("`.hidden()`", "Leaves the page out of the menu.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     """Says in plain words what the code must do. On a page or in a terminal,
+                     what to add around the part. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("""
@@ -463,8 +463,8 @@ with web-ui:
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.live()`", "Refreshes every 5 seconds.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     """Says in plain words what the code must do. On a page or in a terminal,
+                     what to add around the part. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("table(Task).columns(title, project, priority, due, status).search().edit().delete()").lang(vpp)
@@ -489,8 +489,8 @@ with web-ui:
                 line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
                 line("`.live()`", "Refreshes every 5 seconds.")
                 line("`.does()`",
-                     """Says in plain words what the code must do. In web-ui, what you want
-                     changed or added there. The AI writes it, and the lockfile keeps it.""")
+                     """Says in plain words what the code must do. On a page or in a terminal,
+                     what to add around the part. The AI writes it, and the lockfile keeps it.""")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("cards(Project).edit().delete()").lang(vpp)

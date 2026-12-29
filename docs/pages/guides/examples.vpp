@@ -59,7 +59,7 @@ with web-ui:
                         postgres().storage(50gb)
                 """).lang(vpp)
             tab("Terminal app"):
-                text("From `examples/todo-tui.vpp`.")
+                text("From `examples/todo-tui.vpp`. [All about terminal apps](/terminal)")
                 code("""
                     with tui:
                         UI.palette("midnight")
