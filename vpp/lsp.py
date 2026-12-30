@@ -73,6 +73,8 @@ class Doc:
             return  # a file that is only included by others has no targets
         try:
             app = App(prog)
+            for w in app.warnings:
+                self.add(w, 2)
             lock = resolve.Lock(compiler.lock_path(main))
             app.lock = lock
             app.values, app.pending = resolve.resolve(app.requests, lock, pending_ok=True)

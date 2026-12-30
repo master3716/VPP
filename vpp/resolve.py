@@ -24,6 +24,7 @@ class Request:
         h = hashlib.sha256(json.dumps([kind, word, context]).encode()).hexdigest()[:12]
         self.id = f"{kind}:{h}"
         self.source = self.old_id = None  # only for edits
+        self.beside = None  # what other lines next to this one make
 
     def as_dict(self):
         return {"id": self.id, "kind": self.kind, "word": self.word, "line": str(self.loc),
@@ -154,6 +155,7 @@ Rules:
   var(--primary) var(--on-primary) var(--accent) var(--danger) var(--success). Use var(--radius) for corners.
 - Text must stay easy to read. Never let color alone carry a meaning: add a word or a sign too. It must work at 320px wide.
 - Do what the wish asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences.
+- You cannot save anything. Never draw a form or a button that looks as if it adds, changes or deletes rows. That is what the line form(...) is for.
 - If these exports cannot do all of the wish, do not do a part of it. """ + CANNOT
 
 CHANGE_PROMPT = """3. export function change(row: Row, now: Date): Change {{ ... }}
@@ -161,6 +163,19 @@ CHANGE_PROMPT = """3. export function change(row: Row, now: Date): Change {{ ...
    for your css, badge: "Late" shows a small label next to the title{text}.
    A row has id (number), created_at (ISO text) and: {fields}
 """
+
+
+NEIGHBORS = """
+
+WHAT IS ALREADY THERE
+The script has these lines {where}. The compiler makes every one of them:
+<<<
+{lines}
+>>>
+- Never make again what another line already makes, not even with another look or other words. People would get it twice.
+- If the sentence asks for something that another line already makes, that part of the sentence is done. Do the rest, and name that line in "notes".
+- If nothing is left to do, answer with "notes" as "CANNOT: line N already makes this. TRY: " and a sentence for what is still missing, or no sentence.
+- Only make a second one if the sentence clearly asks for another one."""
 
 
 def extra_request(line, word, inside, fields, text, user, loc):

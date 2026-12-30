@@ -75,7 +75,8 @@ with web-ui:
         section("How approval is kept"):
             text("""
                 An approval is a seal in the lockfile. It covers one sentence and one exact piece of
-                code. Change either, and the seal no longer counts.
+                code. Change either, and the seal no longer counts. The agents also look again, but
+                nothing is written again, when a new line next to it could do the same thing.
             """)
             text("""
                 A build that passes gets a file called `vpp-passed.json`. The `Dockerfile` and the

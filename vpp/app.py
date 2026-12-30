@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from . import keywords, parts, race, resolve
 from .emit import Output
-from .parser import ListOf, Name, SECONDS, VppError
+from .parser import ListOf, Name, Quantity, SECONDS, VppError
 
 RESERVED = {"is_admin", "id", "created_at", "owner_id", "password_hash", "page", "size", "q"}
 RUST_WORDS = set("as async await box break const continue dyn else enum extern false final fn for if impl in let loop "
@@ -82,6 +82,9 @@ INSIDE = {  # what the AI is told about the HTML of a part
     "progress": ".progress, progress, .muted",
 }
 ITEMS = ("text", "int", "number", "email", "url", "date")  # what a list can hold
+LOOKS = ("style", "align", "size", "live")  # what a line looks like, and not what it does
+STILL = ("page", "screen", "tabs", "tab", "details", "show", "text", "heading", "subheading", "divider", "list", "steps", "code", "note", "quote", "badge", "image", "static-table", "line", "section", "row", "column", "grid", "card", "mail", "cors", "port")
+TWINS = ("form", "table", "cards", "board", "ranking", "people", "stat", "chart", "progress", "calendar", "gauge", "widget")
 ROWS_INSIDE = {
     "table": 'table, thead th[data-field="name"], tbody tr, td[data-field="name"], .badge, .btn',
     "cards": '.card, .card h3, dl > div[data-field="name"], dt, dd, .badge, .btn',
@@ -180,6 +183,65 @@ class App:
         if r.id not in [x.id for x in self.requests]:
             self.requests.append(r)
         return r.id
+
+    # ---- the same thing twice ----
+    def written_line(self, s):
+        """A line the way another agent needs to see it: what it makes, not how it looks."""
+        def say(v):
+            return v.text if isinstance(v, Name) else str(v) if isinstance(v, (ListOf, Quantity)) else json.dumps(v, ensure_ascii=False, default=str)
+
+        def call(name, args, kwargs):
+            return f"{name}({', '.join([*map(say, args), *(f'{k}: {say(v)}' for k, v in kwargs.items())])})"
+        return call(s.head, s.args, s.kwargs) + "".join("." + call(m.name, m.args, m.kwargs) for m in s.mods if m.name not in LOOKS)
+
+    def show_neighbors(self):
+        """Tells the author and the reviewers of each piece of AI code what the other lines make, so that nothing is made twice.
+
+        It is not part of the question's id. An answer stays, and only its approval is looked at again when a new line comes next to it."""
+        asked = [(s, i, "web-ui", "page") for s, i in self.widgets + self.extras + self.edits]
+        asked += [(s, i, "tui", "screen") for s, i in self.tui.widgets + self.tui.extras + self.tui.edits]
+        asked += [(s, self.code[id(s)][0], "backend", None) for s in self.block("backend") if id(s) in self.code and s.head != "compute"]
+        seen = {}
+        for s, rid, target, unit in asked:
+            tops = self.block(target)
+            if unit:
+                tops = [t for t in tops if t.head not in (unit, "UI", "server")] + [t for t in tops if t.head == unit and any(x is s for x in walk([t]))]
+            lines, beside = seen.setdefault(rid, ([], set()))
+
+            def add(stmts, depth):
+                for x in stmts:
+                    text = self.written_line(x)
+                    if x is s:
+                        text += "   <- the line you work on"
+                    elif x.head not in STILL or x.said("does") or x.said("edit"):
+                        beside.add(text)
+                    line = f"{x.loc}: {'  ' * depth}{text}"
+                    if line not in lines:
+                        lines.append(line)
+                    add(x.block, depth + 1)
+            add(tops, 0)
+        for r in self.requests:
+            if r.id in seen:
+                lines, beside = seen[r.id]
+                r.beside = sorted(beside)
+                if beside:
+                    r.prompt += resolve.NEIGHBORS.format(where="in this backend" if r.kind == "rust" else "on this page or screen", lines="\n".join(lines))
+
+    def find_twins(self):
+        """The same line twice in one place is nearly always a mistake. It is a warning, because scripts that work must keep working."""
+        def look(stmts, where, seen):
+            for s in stmts:
+                key = (where, self.written_line(s))
+                if s.head in TWINS:
+                    if key in seen:
+                        self.warnings.append(VppError(f"{seen[key]} already makes this {s.head}, so it is here twice", s.loc, "take one of the two lines out"))
+                    seen.setdefault(key, s.loc)
+                inside = s.head in ("show", "tab", "details")  # people do not see all of these at once
+                look(s.block, (*where, self.written_line(s), str(s.loc)) if inside else where, seen)
+        for target, unit in (("web-ui", "page"), ("tui", "screen")):
+            for top in self.block(target):
+                if top.head == unit:
+                    look(top.block, (), {})
 
     # ---- data ----
     def check_data(self):
@@ -526,6 +588,9 @@ class App:
 
         self.ask_terminal()
         self.ask_tests()
+        self.show_neighbors()
+        self.warnings = []
+        self.find_twins()
 
     def ask_tests(self):
         from . import testing

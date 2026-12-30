@@ -36,8 +36,14 @@ def cmd_new(a):
     print(f"Vee made {p}, with one empty page. Next: vpp run {p}")
 
 
+def warn(app):
+    for w in app.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+
+
 def cmd_check(a):
     app = compiler.load(a.file, pending_ok=True)
+    warn(app)
     if app.pending:
         print(f"{a.file} is well formed. {len(app.pending)} open word(s) still need the AI:")
         say_open(app)
@@ -78,6 +84,7 @@ def cmd_answer(a):
 
 def compiled(a):
     app = compiler.load(a.file, ask(a))
+    warn(app)
     out = compiler.generate(app)
     compiler.write(out, folder_for(a))
     app.lock.save()
@@ -109,6 +116,7 @@ def cmd_build(a):
                 raise review.Refused(messages)
             print("Code from the AI does not compile. Asking for new code…", flush=True)
     run_tests(app, folder_for(a))
+    warn(app)
     for what, where in done:
         print(f"{what}: {where}")
     review.write_pass(folder_for(a), passed)

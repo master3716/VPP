@@ -53,6 +53,17 @@ with web-ui:
                 `.admins()` for anything secret.
             """)
 
+        section("Nothing is made twice"):
+            text("""
+                The AI sees the other lines of the page, screen or backend, and does not make again
+                what one of them already makes. The three reviewers check that too. When you add a
+                line later, they look again at the code next to it.
+            """)
+            text("""
+                You get a warning when the same line is on a page twice, such as two times
+                `form(Task)`.
+            """)
+
         section("Write a good sentence"):
             static-table("Instead of", "Write"):
                 line("mark old tasks", "mark tasks whose due date is before today as Late")
@@ -73,4 +84,6 @@ with web-ui:
                 error: app.vpp:12: this is not possible with .does(): it cannot change the order of the rows.
                     hint: change it to:  .does("mark the three newest tasks as New")
             """)
-            text("To get other code for the same sentence, delete its entry in the lockfile.")
+            text("To get other code for the same sentence, run this with its line, and build:")
+            code("vpp again app.vpp 12").lang(shell)
+            text("Use it also if a program from before 0.4.3 shows something twice.")

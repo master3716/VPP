@@ -673,6 +673,52 @@ class Backups(Base):
         self.assertEqual(len(list(saved.glob("*.dump"))), 2)
 
 
+class NothingTwice(Base):
+    PAGE = ('app("X")\ndata Task:\n    title: text\nwith backend:\n    crud(Task)\nwith web-ui:\n    page("Home", "/"):\n'
+            '        table(Task).does("add a card above it")\n{}    page("Other", "/other"):\n        form(Task).align(center)\n')
+
+    def load(self, more=""):
+        return compiler.load(self.script(self.PAGE.format(more)), pending_ok=True)
+
+    def test_the_ai_sees_the_other_lines(self):
+        alone, both = self.load().pending[0], self.load('        card("New"):\n            form(Task)\n').pending[0]
+        self.assertEqual(alone.id, both.id)  # nobody is asked again
+        self.assertNotIn("ALREADY THERE", alone.prompt)
+        self.assertEqual(alone.beside, [])
+        self.assertIn('card("New")\n', both.prompt)
+        self.assertRegex(both.prompt, r"app.vpp:10: +form\(Task\)\n")
+        self.assertEqual(both.beside, ["form(Task)"])
+        self.assertNotIn("/other", both.prompt)
+
+    def test_a_new_line_is_reviewed_again_but_not_written_again(self):
+        def approve(app):
+            got = [{"reason": "ok", "verdict": "pass", "suggestion": ""}] * 3
+            self.assertEqual(review.judge(app, {review.seal(r, v): got for r, v in review.unsealed(app)}), [])
+        app = self.load()
+        r = app.pending[0]
+        app.lock.put(r, {"code": "export const css = `& .btn { color: var(--text) }`;", "notes": ""}, "me")
+        app.lock.save()
+        approve(self.load())
+        self.assertEqual(review.unsealed(self.load()), [])
+        self.assertEqual(review.unsealed(self.load('        text("Hello")\n')), [])
+        more = self.load("        form(Task)\n")
+        self.assertEqual((more.pending, len(review.unsealed(more))), ([], 1))
+        approve(more)
+        self.assertEqual(review.unsealed(self.load("        form(Task)\n")), [])
+        self.assertEqual(review.unsealed(self.load()), [])  # a line less makes nothing twice
+        old = self.load()
+        del old.lock.words[r.id]["review"]["beside"]
+        old.lock.save()
+        self.assertEqual(review.unsealed(self.load("        form(Task)\n")), [])  # approved by an older V++
+
+    def test_the_same_line_twice(self):
+        def said(more):
+            return [(w.loc.line, w.msg) for w in self.load(more).warnings]
+        self.assertEqual(said('        form(Task)\n        card("New"):\n            form(Task).style("quiet")\n'), [(11, "app.vpp:9 already makes this form, so it is here twice")])
+        self.assertEqual(said('        form(Task)\n        table(Task).edit()\n        text("a")\n        text("a")\n'), [])
+        self.assertEqual(said('        tabs():\n            tab("A"):\n                form(Task)\n            tab("B"):\n                form(Task)\n'), [])
+
+
 class Lists(Base):
     DATA = 'app("X")\ndata Task:\n    title: text\n    '
 
