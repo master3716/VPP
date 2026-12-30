@@ -117,3 +117,20 @@ kbd { font: 600 .8rem var(--font); border: 1px solid var(--border); border-radiu
 .thumb { display: block; max-width: 100%; width: 6rem; height: 4.5rem; object-fit: cover; border-radius: var(--radius); border: var(--line) solid var(--border); }
 .upload { gap: .5rem; }
 .upload p { margin: 0; align-items: center; }
+.progress { gap: .4rem; }
+.progress p { margin: 0; }
+.progress progress { width: 100%; height: .7rem; accent-color: var(--primary); }
+.month-bar strong { flex: 1; font-size: 1.15rem; }
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; } .month > * { box-shadow: 0 0 0 1px var(--border); }
+.month .week { background: var(--surface); text-align: center; padding: .3rem 0; font-size: .85rem; }
+.day { background: var(--surface); min-height: 5.5rem; padding: .3rem; display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.day time { font-size: .85rem; color: var(--muted); }
+.day .weekday { display: none; }
+.day.today time { color: var(--primary); font-weight: 700; }
+.event { background: var(--raised); border-radius: calc(var(--radius) / 2); padding: .1rem .35rem; font-size: .85rem; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .month { grid-template-columns: 1fr; }
+  .month .week, .day.free:not(.today) { display: none; }
+  .day { min-height: 0; grid-column-start: auto !important; }
+  .day .weekday { display: inline; }
+}

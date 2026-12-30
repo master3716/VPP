@@ -32,7 +32,7 @@ The server lines of the script:
 Steps, one on each line:
     as("dana")                                  # what follows is done by this person. Accounts are made for you.{admin}
     sign-out()                                  # what follows is done by a visitor
-    add(Task, title: "Milk", done: true)        # adds a row through the server. Fields you leave out get a fitting value
+    add(Task, title: "Milk", done: true)        # adds a row through the server. Required fields you leave out get a fitting value, optional ones stay empty
     add(Task, title: "Milk").age(31 days)       # the same, and the row was made 31 days ago
     change(Task, done: true).where(title: "Milk")
     remove(Task, title: "Milk")
@@ -42,11 +42,12 @@ Steps, one on each line:
     expect(Task, title: "Milk")                 # this person sees at least one such row
     expect(Task, done: true).count(2)           # exactly two such rows
     expect(Task, title: "Milk").none()          # no such row
-{mail}    add, change, remove and call can end in .refused(), when the server must say no.
+{mail}    expect(Task).none()                         # without values, it is about every row that this person sees
+    add, change, remove and call can end in .refused(), when the server must say no.
 
 Rules:
 - Each test starts empty, signed out. {login}
-- A date or time can be written as 3 days, for three days from now, or 3 days ago. A link is the title of the row it links to. A file is its name, such as "cat.png".
+- A date or time can be written as 3 days, for three days from now, or 3 days ago. Today is 0 days. Days are in UTC. A choice is written without quotes, such as status: done. A link is the title of the row it links to. A file is its name, such as "cat.png".
 - Prove the sentence, and also the other side of it: what must stay, or who must still be allowed. At most 25 steps.
 - Use only these steps, and no comments. Put any decision you had to make in "notes", in one or two sentences.
 - If these steps cannot test the sentence, do not test a part of it. """ + resolve.CANNOT
@@ -78,7 +79,7 @@ def fields_of(app):
 def request(app, s):
     data, lines = fields_of(app), lines_of(app)
     r = resolve.Request("test", s.args[0], s.loc, PROMPT.format(
-        word=json.dumps(s.args[0], ensure_ascii=False), data=data, lines=lines, mail='    expect-mail("dana").says("is done")          # this person got an email with these words. .none() for no such email\n' if app.mail else "",
+        word=json.dumps(s.args[0], ensure_ascii=False), data=data, lines=lines, mail='    expect-mail("dana").says("is done")          # this person got an email with these words in its subject or text. .none() for no such email, also without .says()\n' if app.mail else "",
         admin=" The first person is an admin." if app.admins else "", login="Most things need as(...) first." if app.login else "This app has no accounts, so do not use as()."),
         resolve.CODE_SCHEMA, json.dumps([data, lines]))
     r.shown = "test()"

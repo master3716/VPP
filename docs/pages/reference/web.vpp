@@ -20,8 +20,10 @@ with web-ui:
             line("Actions and data",
                  """[button](/web-ui#button) [icon-button](/web-ui#icon-button)
                  [form](/web-ui#form) [table](/web-ui#table) [cards](/web-ui#cards)
-                 [board](/web-ui#board) [ranking](/web-ui#ranking) [stat](/web-ui#stat)
-                 [chart](/web-ui#chart) [people](/web-ui#people) [widget](/web-ui#widget)""")
+                 [board](/web-ui#board) [ranking](/web-ui#ranking)
+                 [calendar](/web-ui#calendar) [stat](/web-ui#stat)
+                 [progress](/web-ui#progress) [chart](/web-ui#chart) [people](/web-ui#people)
+                 [widget](/web-ui#widget)""")
 
         section("page"):
             text("A page at its own address. Pages fill the menu.")
@@ -527,6 +529,16 @@ with web-ui:
             static-table("Add", "What it does"):
                 line("`.live()`", "Refreshes every 5 seconds.")
 
+        section("calendar"):
+            text("A month with rows on their days. The field holds a date or a time.")
+            code("calendar(Task, by: due)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`by:`", "The field to go by: one with choices, or the points of a ranking.")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.live()`", "Refreshes every 5 seconds.")
+
         section("stat"):
             text("One big number: a count of rows, or a value from a route.")
             code("""
@@ -547,6 +559,18 @@ with web-ui:
                 code("""
                     <Stat label={"Open"} route={"/api/progress"} value={"open"} line="tasks.vpp:49" />
                 """).lang(tsx).title("web/src/pages/Page2.tsx")
+
+        section("progress"):
+            text("A bar that shows how much of the total matches the filter.")
+            code("""
+                progress("Done", Task).filter(done: true)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`label`", "Text in quotes")
+                line("`data`", "The name of your data")
+            static-table("Add", "What it does"):
+                line("`.filter()`", "Shows only rows that match. Works on choice and bool fields.")
+                line("`.live()`", "Refreshes every 5 seconds.")
 
         section("chart"):
             text("A bar chart that counts rows for each choice.")

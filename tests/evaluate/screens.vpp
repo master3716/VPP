@@ -1,0 +1,19 @@
+app("Screens")
+data Task:
+    title: text
+    status: todo | doing | done = todo
+    due: date?
+    minutes: int = 0
+    urgent: bool
+with tui:
+    screen("Tasks").does("one line at the top with the number of tasks that are due today, or No tasks for today"):
+        table(Task).does("color tasks that are past their due date and not done in the danger color, with the badge late, and let me press p to set a task to done")
+        table(Task).edit("put a line of dashes under the names of the columns")
+        board(Task, by: status).edit("show how many cards each column has after its name")
+    screen("Overview"):
+        stat("Open", Task).filter(status: todo).edit("show the label on the left and the number on the right of the same line")
+        gauge("Done", Task).filter(status: done).edit("show the percentage as text after the bar")
+        text("Press **a** to add a task").does("add a line under it with the total of the minutes of all tasks as hours and minutes, such as 2 h 5 min")
+        widget("a pomodoro timer of 25 minutes. Space starts and pauses it, and r resets it")
+        widget("the days of this month in rows of 7, starting on Monday, with today marked")
+        chart(Task, by: status).edit("show the count inside brackets after each name")

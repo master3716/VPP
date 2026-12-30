@@ -459,6 +459,19 @@ class Web:
                 raise VppError(f"ranking needs a link to other data, and {of.name} is not one", s.loc)
             groups = self.model(of.type, s)[1].replace("model=", "groups=")
             one("Ranking", f'{p} {groups} by="{by.name}" of="{of.name}"' + (" live" if s.mod("live") else ""))
+        elif h == "progress":
+            m, p = self.model(s.args[1].text, s)
+            if not s.mod("filter"):
+                raise VppError("progress needs .filter() to know which rows count", s.loc, 'progress("Done", Task).filter(done: true)')
+            one("Progress", f"label={{{js(s.args[0])}}} {p}{self.filter(s, m)}" + (" live" if s.mod("live") else ""))
+        elif h == "calendar":
+            m, p = self.model(s.args[0].text, s)
+            if "by" not in s.kwargs:
+                raise VppError("calendar needs by", s.loc, f"calendar({m.name}, by: due)")
+            x = m.field(str(s.kwargs["by"]), s.loc, "calendar")
+            if x.type not in ("date", "time"):
+                raise VppError(f"calendar needs a date or a time, and {x.name} is not one", s.loc)
+            one("Calendar", f'{p} by="{x.name}"{self.filter(s, m)}' + (" live" if s.mod("live") else ""))
         elif h == "people":
             if not app.admins:
                 raise VppError("people needs login(...).admins() in the backend", s.loc)

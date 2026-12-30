@@ -79,11 +79,13 @@ INSIDE = {  # what the AI is told about the HTML of a part
     "form": "form.form, label, .input, .btn, .muted",
     "stat": ".stat, .number, .muted",
     "chart": ".card, dl, dt, dd, .bar",
+    "progress": ".progress, progress, .muted",
 }
 ROWS_INSIDE = {
     "table": 'table, thead th[data-field="name"], tbody tr, td[data-field="name"], .badge, .btn',
     "cards": '.card, .card h3, dl > div[data-field="name"], dt, dd, .badge, .btn',
     "board": ".lane, .lane h3, .lane .card, .card p, .badge, .input",
+    "calendar": ".month, .day, .day time, .event, .btn",
     "ranking": ".podium .card, .standings li, .place, .who, .score, .stepper, .badge, .btn",
 }
 PROSE = {"text", "list", "steps", "line", "note", "quote", "hero", "details"}
@@ -529,7 +531,7 @@ class App:
         """(the line as the AI sees it, the fields of its rows). It holds only what an answer may depend on, so moving the line changes nothing."""
         args = ", ".join(a.text if isinstance(a, Name) else json.dumps(a, ensure_ascii=False) for a in s.args)
         args += "".join(f", {k}: {v}" for k, v in s.kwargs.items())
-        m = self.models.get(s.args[-1 if s.head == "stat" else 0].text) if (always or s.head in ROWS_INSIDE) and s.args and isinstance(s.args[-1 if s.head == "stat" else 0], Name) else None
+        m = self.models.get(s.args[-1 if s.head in ("stat", "progress") else 0].text) if (always or s.head in ROWS_INSIDE) and s.args and isinstance(s.args[-1 if s.head in ("stat", "progress") else 0], Name) else None
         fields = "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in self.models else 'date, such as 2026-12-31' if x.type == 'date' else x.type}"
                            f"{', or null' if x.optional else ''})" for x in m.fields) if m else ""
         return f"{s.head}({args})", fields
@@ -554,6 +556,12 @@ class App:
         self.request(r)
         self.extras.append((s, r.id))
 
+    def message(self, s):
+        """What the author of a consume line can expect in input. It is only help, so it is not a part of the question's id."""
+        sent = sorted({m.name for p, _, m in self.publishes if s.head == "consume" and p.args[0] == s.args[0]})
+        return "".join(f"\n- The message is one {n} row as flat JSON, after the change: {{\"id\": 1, " + ", ".join(f'"{f.name}": ...' for f in self.models[n].fields) + ", \"created_at\": ...}" for n in sent) + (
+            "\n- A message whose handler returns an error goes to a separate queue, and is not tried again." if s.head == "consume" else "")
+
     def ask_rust(self, s, fn, io, scope):
         from .backend import schema_sql
         tables = schema_sql(self)
@@ -563,6 +571,6 @@ class App:
         word = s.mod("does").args[0]
         line = f"{s.head}({json.dumps(s.args[0]) if isinstance(s.args[0], str) else '...'}) ... .does(...)"
         r = resolve.Request("rust", word, s.loc, resolve.RUST_PROMPT.format(
-            line=line, word=word, fn=fn, io=io, publish=publish, tables=tables, scope=scope),
+            line=line, word=word, fn=fn, io=io, publish=publish, tables=tables, scope=scope, more=self.message(s)),
             resolve.CODE_SCHEMA, context=json.dumps([io, scope, tables, publish]))
         self.code[id(s)] = (self.request(r), fn)

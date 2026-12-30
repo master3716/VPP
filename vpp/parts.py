@@ -11,7 +11,7 @@ WEB = {"section": "Section", "card": "Card", "details": "Details", "row": "RowBo
        "tabs": "Tabs", "heading": "Heading", "subheading": "Heading", "text": "Text", "badge": "Badge", "list": "List", "steps": "List",
        "code": "Code", "note": "Note", "quote": "Quote", "image": "Picture", "link": "Link", "static-table": "StaticTable",
        "icon-button": "Button", "table": "Rows", "cards": "Rows", "board": "Board", "ranking": "Ranking", "people": "People",
-       "stat": "Stat", "chart": "Chart"}
+       "stat": "Stat", "chart": "Chart", "progress": "Progress", "calendar": "Calendar"}
 
 
 def component(s):

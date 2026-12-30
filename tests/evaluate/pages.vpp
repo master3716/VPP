@@ -1,0 +1,28 @@
+app("Pages")
+data User: name, email, password
+data Task:
+    title: text
+    notes: long?
+    status: todo | doing | done = todo
+    due: date?
+    points: int = 0
+with backend:
+    login(User)
+    crud(Task).owned().search(title)
+with web-ui:
+    page("Home", "/").does("greet the signed-in person by name at the top, with Good morning, Good afternoon or Good evening by the hour. Show nothing to visitors"):
+        form(login).edit("say Welcome back above the fields, and call the button Come in")
+        form(register).does("show a short tip under it: a long password is better than a complicated one")
+        widget("a tip calculator: the bill, a slider from 0 to 30 percent, the number of people, and what each person pays with 2 decimals")
+        widget("a pomodoro timer of 25 minutes with start, pause and reset, that shows the minutes and seconds left")
+    page("Tasks", "/tasks").private():
+        table(Task).edit().search().does("mark tasks that are past their due date and not done with the badge Late and a red bar at the start of the row")
+        table(Task).edit("when there are no rows, say All done, enjoy your day")
+        cards(Task).does("hide tasks that are done, and say under the cards how many are hidden")
+        board(Task, by: status).edit("show the points of each task after its title, in brackets")
+        stat("Open", Task).filter(status: todo).edit("show the label above the number")
+        chart(Task, by: status).edit("show the percentage of all tasks after each number")
+        form(Task).does("add a line above it that says how many tasks there are now")
+        button("Start").to("/").edit("put an arrow to the right after the text")
+        widget("a color picker with three sliders for red, green and blue, that shows the color and its hex code")
+        widget("a word counter: a text box, and under it the number of words and characters")

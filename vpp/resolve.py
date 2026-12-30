@@ -80,15 +80,19 @@ What it must do: {word}
 Available:
 - app.db is an sqlx::PgPool (PostgreSQL). Use sqlx::query("...").bind(x).fetch_one(&app.db).await? and
   sqlx::query_as::<_, (i64, String)>(...). COUNT(*) is i64. SUM of a double precision column is Option<f64>.
+  SUM of a BIGINT and AVG are NUMERIC, so cast them: SUM(x)::BIGINT, AVG(x)::DOUBLE PRECISION. Both are NULL without rows.
 - chrono::Utc, serde_json::json!, tracing::info!
-- Bad input: return Err(AppError::bad("message for the user"))
+- Bad input: return Err(AppError::bad("message for the user")). It takes a &str or a String.
 {publish}
 Tables:
 {tables}
 
 Rules:
 - Return only the statements inside the function body, ending in Ok(serde_json::json!(...)).
-- Pass every value with .bind(). Never build SQL from strings.
+- Pass every value with .bind(). Fixed words and numbers may stand in the SQL. Never build SQL from strings.
+- now() and CURRENT_DATE are in UTC, so "today" is the day in UTC.
+- Two rows can have the same name, unless the tables say UNIQUE.
+- Rows that you change with SQL do not send the messages of publish lines.{more}
 - Tables with an owner_id column belong to users. {scope}
 - No unsafe, no files, no processes, no environment variables, no unwrap or expect on input.
 - Write what the line asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences.

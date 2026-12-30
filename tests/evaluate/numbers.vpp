@@ -1,0 +1,13 @@
+app("Numbers")
+with backend:
+    compute("/api/median").takes(values: numbers).returns(median: number).does("the median of the values. For an even count, the mean of the two in the middle. For no values, 0")
+    compute("/api/primes").takes(limit: int).returns(count: int).does("how many prime numbers are smaller than or equal to limit. Below 2, the answer is 0. Above 10000000, use 10000000")
+    compute("/api/loan").takes(amount: number, percent: number, months: int).returns(monthly: number).does("the monthly payment for a loan of amount at a yearly interest of percent, paid back in equal parts over months. With 0 percent, amount divided by months. When months is below 1, the answer is 0")
+    compute("/api/runs").takes(values: ints).returns(longest: int).does("the length of the longest run of numbers next to each other where each is bigger than the one before it. For no values, 0")
+with tests:
+    test("hand: numbers"):
+        call("/api/primes", limit: 100).returns(count: 25)
+        call("/api/primes", limit: 1).returns(count: 0)
+        call("/api/loan", amount: 1200, percent: 0, months: 12).returns(monthly: 100)
+        call("/api/loan", amount: 1000, percent: 12, months: 2).returns(monthly: 507.5124378109453)
+        call("/api/loan", amount: 1000, percent: 12, months: 0).returns(monthly: 0)

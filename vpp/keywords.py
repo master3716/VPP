@@ -184,6 +184,10 @@ _K = [
             'stat("Open", Task).filter(done: false)', ("filter", "live") + STYLED),
     Keyword("web-ui", "chart", "data:data", "A bar chart that counts rows for each choice.",
             "chart(Task, by: priority)", ("live",) + STYLED, kwargs="by"),
+    Keyword("web-ui", "progress", "label:str data:data", "A bar that shows how much of the total matches the filter.",
+            'progress("Done", Task).filter(done: true)', ("filter", "live") + STYLED),
+    Keyword("web-ui", "calendar", "data:data", "A month with rows on their days. The field holds a date or a time.",
+            "calendar(Task, by: due)", ("filter", "live") + STYLED, kwargs="by"),
     Keyword("web-ui", "widget", "what:str", "A part of your own, described in plain words and written by the AI.",
             'widget("a tip calculator with a slider")', STYLED),
 

@@ -715,6 +715,56 @@ export function Stat({ label, model, filter = {}, route, value, live, look, line
   const { data, error } = useApi<Record<string, unknown>>(route ?? `${model!.api}?${query({ ...filter, size: 1 })}`, model?.api ?? "", live);
   return <div className={cx("stat", look)} data-vpp={line}><span className="number">{error ? "–" : data ? String(data[value ?? "total"]) : "…"}</span><span className="muted">{error ? error.message : label}</span></div>;
 }
+export function Progress({ label, model, filter = {}, live, look, line }: Look & { label: string; model: Model; filter?: Record<string, unknown>; live?: boolean }) {
+  const all = useApi<{ total: number }>(`${model.api}?size=1`, model.api, live).data?.total;
+  const part = useApi<{ total: number }>(`${model.api}?size=1&${query(filter)}`, model.api, live).data?.total;
+  const known = all !== undefined && part !== undefined;
+  return <div className={cx("progress stack", look)} data-vpp={line}>
+    <p>{label} <span className="muted">{known ? `${part} of ${all}` : "…"}</span></p>
+    <progress max={Math.max(all ?? 1, 1)} value={part ?? 0} aria-label={label} />
+  </div>;
+}
+export const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export function Calendar({ model, by, filter = {}, live, look, line }: Look & { model: Model; by: string; filter?: Record<string, unknown>; live?: boolean }) {
+  const [month, set] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const next = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+  const timed = model.fields.find((f) => f.name === by)?.type === "time";
+  const edge = (d: Date) => (timed ? d.toISOString() : dayOf(d));
+  const { data, error } = useApi<{ items: Row[]; total: number }>(`${model.api}?size=100&${query({ ...filter, [`${by}_from`]: edge(month), [`${by}_to`]: edge(next) })}`, model.api, live);
+  const days: Record<string, Row[]> = {};
+  const { change, shown } = useWish(data?.items);
+  for (const r of [...(shown ?? [])].sort((a, b) => String(a[by]).localeCompare(String(b[by])) || a.id - b.id)) (days[timed ? dayOf(new Date(String(r[by]))) : String(r[by])] ??= []).push(r);
+  const first = (month.getDay() + 7 - weekStart()) % 7;
+  const names = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i + weekStart()).toLocaleDateString(undefined, { weekday: "short" }));
+  const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(), today = dayOf(new Date());
+  const go = (n: number) => set(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  return <div className={cx("stack", look)} data-vpp={line}>
+    <div className="row month-bar">
+      <strong aria-live="polite">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</strong>
+      <button type="button" className="btn quiet" aria-label="Month before" onClick={() => go(-1)}>‹</button>
+      <button type="button" className="btn quiet" aria-label="Month after" onClick={() => go(1)}>›</button>
+    </div>
+    <Problem error={error?.message} />
+    <div className="month">
+      {names.map((n) => <span key={n} className="muted week" aria-hidden="true">{n}</span>)}
+      {Array.from({ length: count }, (_, i) => {
+        const d = new Date(month.getFullYear(), month.getMonth(), i + 1), key = dayOf(d), here = days[key] ?? [];
+        return <div key={key} className={cx("day", key === today && "today", !here.length && "free")} style={i ? undefined : { gridColumnStart: first + 1 }}>
+          <time dateTime={key}><span className="weekday">{names[(first + i) % 7]} </span>{i + 1}</time>
+          {here.map((r) => <span key={r.id} className={cx("event", change(r).className)}>{timed && <span className="muted">{new Date(String(r[by])).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} </span>}{change(r).text?.[model.title] ?? String(r[model.title])}<Mark text={change(r).badge} /></span>)}
+        </div>;
+      })}
+    </div>
+    {data && data.total > data.items.length && <p className="muted">Showing 100 of {data.total} in this month.</p>}
+  </div>;
+}
+/** 0 is Sunday. Browsers that do not know how the visitor's country does it start on Monday. */
+export function weekStart() {
+  try {
+    const l = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
+  } catch { return 1; }
+}
 export function Chart({ model, by, live, look, line }: Look & { model: Model; by: string; live?: boolean }) {
   const field = model.fields.find((f) => f.name === by)!;
   const { data, error } = useApi<{ value: string | null; count: number }[]>(`${model.api}/by/${by}`, model.api, live);

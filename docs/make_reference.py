@@ -25,7 +25,7 @@ PAGES = {
         ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
         ("Text and pictures", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "image",
                                "link", "divider", "static-table", "line"]),
-        ("Actions and data", ["button", "icon-button", "form", "table", "cards", "board", "ranking", "stat", "chart", "people", "widget"])]),
+        ("Actions and data", ["button", "icon-button", "form", "table", "cards", "board", "ranking", "calendar", "stat", "progress", "chart", "people", "widget"])]),
     "helm": ("Helm", "/helm", "Words under `with helm:`. They become a Helm chart for Kubernetes.", [
         ("Chart", ["chart", "service", "cronjob", "postgres", "rabbitmq"])]),
     "tui": ("Terminal", "/tui", "Words under `with tui:`. They become a terminal app. Elements go inside a screen.", [

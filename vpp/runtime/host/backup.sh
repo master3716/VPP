@@ -10,9 +10,9 @@ gap=@@GAP@@
 
 # Writes to a .part first and reads it back, so a file called .dump is always whole.
 save() {
-  file="/backups/$1$(date -u +%Y-%m-%d-%H%M%S)"
-  pg_dump --format=custom --file="$file.part" && pg_restore --list "$file.part" > /dev/null && mv "$file.part" "$file.dump" || { rm -f "$file.part"; echo "error: the backup failed" >&2; return 1; }
-  echo "saved $(basename "$file.dump"), $(du -h "$file.dump" | cut -f1)"
+  made="/backups/$1$(date -u +%Y-%m-%d-%H%M%S)"
+  pg_dump --format=custom --file="$made.part" && pg_restore --list "$made.part" > /dev/null && mv "$made.part" "$made.dump" || { rm -f "$made.part"; echo "error: the backup failed" >&2; return 1; }
+  echo "saved $(basename "$made.dump"), $(du -h "$made.dump" | cut -f1)"
 }
 
 # Keeps the newest $2 files whose names start with $1.

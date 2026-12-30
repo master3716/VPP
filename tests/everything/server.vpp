@@ -32,6 +32,9 @@ with web-ui:
         show(signed-in):
             form(Task)
             table(Task).edit().delete()
+            progress("Done", Task).filter(status: done)
+            calendar(Task, by: due)
+            calendar(Task, by: at).filter(status: todo).live()
             form(Photo)
             cards(Photo).edit().delete()
     page("Join", "/join"):

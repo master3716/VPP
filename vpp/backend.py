@@ -395,6 +395,11 @@ def actions(m):
     return [a.text for a in only.args] if only else ["list", "create", "update", "delete"]
 
 
+def calendars(app, m):
+    """Dates that a calendar on the web goes by. The list can then be asked for one month."""
+    return sorted({str(s.kwargs["by"]) for s in A.walk(app.block("web-ui")) if s.head == "calendar" and s.args[0].text == m.name and "by" in s.kwargs})
+
+
 def charts(app, m):
     """Fields that a chart on the web groups by."""
     return sorted({s.kwargs["by"].text for s in A.walk(app.block("web-ui"))
@@ -469,6 +474,9 @@ def crud(app, f, m):
             f.w("    q: Option<String>,", c.mod("search").loc)
         for x in flt:
             f.w(f"    {ident(x.name)}: Option<{rust_type(x)}>,", x.loc)
+        spans = [m.field(n, c.loc, "calendar") for n in calendars(app, m)]
+        for x in spans:
+            f.w(f"    {x.name}_from: Option<{rust_type(x)}>,\n    {x.name}_to: Option<{rust_type(x)}>,", x.loc)
         f.w("}\n", c.loc)
         where, binds = [], []
         if own_read:
@@ -482,6 +490,10 @@ def crud(app, f, m):
             binds.append((f"&query.{ident(x.name)}", x.loc))
             n, ty = len(binds), "bigint" if x.type in app.models else SQL[x.type].lower()
             where.append(f'(${n}::{ty} IS NULL OR "{x.name}" = ${n})')
+        for x in spans:
+            for end, op in (("from", ">="), ("to", "<")):
+                binds.append((f"&query.{x.name}_{end}", x.loc))
+                where.append(f'(${len(binds)}::{SQL[x.type].lower()} IS NULL OR "{x.name}" {op} ${len(binds)})')
         w = (" WHERE " + " AND ".join(where)) if where else ""
         if c.mod("sort"):
             name, desc = app.sort_column(m, c.mod("sort"))
