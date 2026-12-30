@@ -100,6 +100,13 @@ def docker():
     saved = sorted((OUT / "host/backups").glob("before-*.dump")) if os.access(OUT / "host/backups", os.R_OK) else []
     names = [x.name for x in saved] or sh("sudo", "ls", OUT / "host/backups").split()
     first = next(n for n in names if n.startswith("before-"))
+    for _ in range(30):  # the first try can meet the tables while they are made. The next one is a minute later
+        names = sh("sudo", "ls", OUT / "host/backups").split()
+        if any(n.startswith("2") for n in names):
+            break
+        time.sleep(5)
+    else:
+        sh("docker", "compose", "logs", "backup", cwd=OUT / "host")
     check("the timer made one too", any(n.startswith("2") for n in names), names)
     check("the note is gone", p("DELETE", "/api/notes/1")[0] == 204 and p("GET", "/api/notes")[1]["items"] == [])
     sh("sudo", "sh", "host/restore.sh", OUT / "host/backups" / first, "--yes")

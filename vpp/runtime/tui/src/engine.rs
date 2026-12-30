@@ -25,12 +25,12 @@ use ratatui::{
 };
 pub use serde_json::{json, Map, Value};
 
-use crate::parts;
+use crate::{parts, remote::Remote};
 
 pub type Record = Map<String, Value>;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Kind { Text, Long, Int, Number, Bool, Date, Time, Email, Url, Choice, Link(usize) }
+pub enum Kind { Text, Long, Int, Number, Bool, Date, Time, Email, Url, File, Choice, Link(usize) }
 
 pub struct Field {
     pub name: &'static str,
@@ -90,7 +90,9 @@ pub struct Screen { pub title: &'static str, pub items: &'static [Item] }
 pub struct Shape { pub round: bool, pub thick: bool, pub upper: bool, pub lower: bool, pub roomy: bool }
 #[derive(Clone, Copy)]
 pub struct Theme { pub text: Color, pub muted: Color, pub primary: Color, pub on_primary: Color, pub accent: Color, pub danger: Color, pub border: Color, pub background: Color, pub shape: Shape }
-pub struct Spec { pub name: &'static str, pub file: &'static str, pub side: bool, pub theme: Theme, pub other: Option<Theme>, pub parts: usize, pub data: &'static [Data], pub screens: &'static [Screen] }
+/// Where the rows are, when they are not in a file on this computer.
+pub struct Server { pub address: &'static str, pub login: bool, pub apis: &'static [&'static str] }
+pub struct Spec { pub name: &'static str, pub file: &'static str, pub server: Option<Server>, pub side: bool, pub theme: Theme, pub other: Option<Theme>, pub parts: usize, pub data: &'static [Data], pub screens: &'static [Screen] }
 
 // ---- what the AI writes for .does(), .edit() and widget() ----
 /// What a wish changes in one row. Nothing by default.
@@ -286,6 +288,7 @@ impl<'a> Cx<'a> {
             let raw = form.map(|f| f.values[i].as_str()).unwrap_or(x.initial);
             let value = match x.kind {
                 Kind::Bool => if raw == "true" { "[x]".into() } else { "[ ]".into() },
+                Kind::File => raw.split_once('/').map_or(raw, |(_, name)| name).to_string(),
                 Kind::Choice => format!("< {} >", if raw.is_empty() { "none" } else { raw }),
                 Kind::Link(o) => format!("< {} >", self.rows[o].iter().find(|r| plain(&r["id"]) == *raw).map(|r| self.cell(self.data[o].field(self.data[o].title), r)).unwrap_or("none".into())),
                 _ => format!("{raw}{}", if on { "_" } else { "" }),
@@ -301,12 +304,14 @@ fn cell(data: &[Data], rows: &[Vec<Record>], f: &Field, r: &Record) -> String {
     let v = r.get(f.name).unwrap_or(&Value::Null);
     match f.kind {
         Kind::Link(d) => rows[d].iter().find(|x| x["id"] == *v).map(|x| { let t = &data[d]; show(x.get(t.title).unwrap_or(&Value::Null)) }).unwrap_or_default(),
+        Kind::File => show(v).split_once('/').map(|(_, name)| name.to_string()).unwrap_or_default(),
         _ => show(v),
     }
 }
 
 // ---- the app ----
-enum Mode { Look, Find, Edit(Form), Delete(usize, u64), Help, Output(&'static str, Arc<Mutex<Option<String>>>, u16) }
+struct SignIn { email: String, password: String, second: bool, error: String }
+enum Mode { SignIn(SignIn), Look, Find, Edit(Form), Delete(usize, u64), Help, Output(&'static str, Arc<Mutex<Option<String>>>, u16) }
 #[derive(Clone, Copy, Default)]
 struct At { row: usize, column: usize, open: bool }
 /// A part the keyboard can be on.
@@ -319,6 +324,7 @@ struct Env { theme: Theme, align: Alignment, wish: Option<&'static Wish>, edit: 
 struct App {
     spec: &'static Spec,
     path: PathBuf,
+    remote: Option<Remote>,
     rows: Vec<Vec<Record>>,
     next: u64,
     screen: usize,
@@ -334,7 +340,7 @@ struct App {
     other: bool,
 }
 
-fn data_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
     var("VPP_DATA").or_else(|| var("APPDATA")).or_else(|| var("XDG_DATA_HOME"))
         .or_else(|| var("HOME").map(|h| h.join(".local/share"))).unwrap_or_else(|| PathBuf::from("."))
@@ -388,7 +394,8 @@ fn open(address: &str) -> bool {
 
 pub fn run(spec: &'static Spec) -> io::Result<()> {
     let path = data_dir().join(spec.file);
-    let (rows, next) = load(spec, &path)?;
+    let remote = Remote::new(spec);
+    let (rows, next) = if remote.is_some() { (spec.data.iter().map(|_| vec![]).collect(), 1) } else { load(spec, &path)? };
     let mut found: Vec<(&'static str, u64)> = vec![];
     let mut widgets: Vec<Option<RefCell<Box<dyn Part>>>> = (0..spec.parts).map(|_| None).collect();
     for s in spec.screens {
@@ -408,10 +415,11 @@ pub fn run(spec: &'static Spec) -> io::Result<()> {
         });
         (run, slot)
     }).collect();
-    let mut app = App { spec, path, rows, next, screen: 0, focus: 0, at: vec![At::default(); spec.parts], widgets, find: String::new(), mode: Mode::Look, message: String::new(), outputs, scroll: 0, follow: true, other: false };
+    let mut app = App { spec, path, remote, rows, next, screen: 0, focus: 0, at: vec![At::default(); spec.parts], widgets, find: String::new(), mode: Mode::Look, message: String::new(), outputs, scroll: 0, follow: true, other: false };
     app.enter(0);
     let mut term = ratatui::init();
     let result = loop {
+        app.sync();
         if let Err(e) = term.draw(|f| app.draw(f)) { break Err(e); }
         match event::poll(Duration::from_millis(250)) {
             Ok(false) => continue,
@@ -469,7 +477,30 @@ impl App {
 
     fn enter(&mut self, n: usize) { self.screen = n; self.focus = 0; self.scroll = 0; self.follow = true; self.find.clear(); self.message.clear(); }
 
+    /// Takes over what the server sent, and asks for a sign-in when it wants one.
+    fn sync(&mut self) {
+        let Some(r) = &mut self.remote else { return };
+        match r.fresh() {
+            Some(Ok(rows)) => { self.rows = rows; if self.message.starts_with("Cannot reach") { self.message.clear(); } }
+            Some(Err(e)) => self.message = e,
+            None => {}
+        }
+        if r.needs_sign_in() && !matches!(self.mode, Mode::SignIn(_)) {
+            self.rows.iter_mut().for_each(Vec::clear);
+            self.mode = Mode::SignIn(SignIn { email: String::new(), password: String::new(), second: false, error: String::new() });
+        }
+    }
+    /// Keeps a row, here or on the server. Every change goes through here.
+    fn put(&mut self, data: usize, id: Option<u64>, mut row: Record) -> Result<(), String> {
+        if let Some(r) = &mut self.remote { row = r.put(data, id, &row)?; }
+        else { row.insert("id".into(), json!(id.unwrap_or(self.next))); if id.is_none() { self.next += 1; } }
+        match self.rows[data].iter_mut().find(|r| r["id"] == row["id"]) { Some(r) => *r = row, None => self.rows[data].push(row) }
+        self.save();
+        Ok(())
+    }
+
     fn save(&mut self) {
+        if self.remote.is_some() { return; }
         let rows: Map<String, Value> = self.spec.data.iter().zip(&self.rows).map(|(d, r)| (d.name.to_string(), json!(r))).collect();
         let text = serde_json::to_string_pretty(&json!({ "next": self.next, "rows": rows })).unwrap_or_default();
         let go = || -> io::Result<()> {
@@ -527,6 +558,7 @@ impl App {
             Kind::Time => if chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").is_ok() { Ok(json!(t)) } else { no("a time such as 2027-01-31 18:30") },
             Kind::Email => if t.contains('@') && !t.contains(' ') { Ok(json!(t)) } else { no("an email address") },
             Kind::Url => if t.starts_with("http://") || t.starts_with("https://") { Ok(json!(t)) } else { no("a web address") },
+            Kind::File => Ok(json!(t)),
             Kind::Link(_) => t.parse::<u64>().map(|n| json!(n)).or_else(|_| no("one of the rows")),
             _ => Ok(json!(t)),
         }
@@ -542,25 +574,21 @@ impl App {
                 Err(e) => { if let Mode::Edit(form) = &mut self.mode { form.error = e; form.at = i; } return; }
             }
         }
-        match id {
-            Some(id) => {
-                row.insert("id".into(), json!(id));
-                if let Some(r) = self.rows[data].iter_mut().find(|r| r["id"] == id) { *r = row; }
-            }
-            None => { row.insert("id".into(), json!(self.next)); self.next += 1; self.rows[data].push(row); }
+        if let Err(e) = self.put(data, id, row) {
+            if let Mode::Edit(form) = &mut self.mode { form.error = e; }
+            return;
         }
         self.message = "Saved".into();
         self.mode = Mode::Look;
-        self.save();
     }
 
     /// Changes one field of a row, checked like something typed in a form.
     fn set(&mut self, data: usize, id: u64, field: &str, value: &Value) -> Result<(), String> {
         let f = self.spec.data[data].fields.iter().find(|f| f.name == field).ok_or(format!("There is no field {field}"))?;
         let v = self.allowed(f, &plain(value))?;
-        if let Some(r) = self.rows[data].iter_mut().find(|r| r["id"] == id) { r.insert(f.name.into(), v); }
-        self.save();
-        Ok(())
+        let Some(mut row) = self.rows[data].iter().find(|r| r["id"] == id).cloned() else { return Ok(()) };
+        row.insert(f.name.into(), v);
+        self.put(data, Some(id), row)
     }
     fn allowed(&self, f: &Field, text: &str) -> Result<Value, String> {
         let v = self.parse(f, text)?;
@@ -581,11 +609,7 @@ impl App {
                 Act::Add(name, given) => self.spec.data.iter().position(|d| d.name == name).ok_or(format!("There is no data called {name}")).and_then(|d| {
                     let mut row = Record::new();
                     for f in self.spec.data[d].fields { row.insert(f.name.into(), self.allowed(f, &given.get(f.name).map(plain).unwrap_or(f.initial.to_string()))?); }
-                    row.insert("id".into(), json!(self.next));
-                    self.next += 1;
-                    self.rows[d].push(row);
-                    self.save();
-                    Ok(())
+                    self.put(d, None, row)
                 }),
             };
             if let Err(e) = done { self.message = e; return; }
@@ -620,6 +644,23 @@ impl App {
     fn key(&mut self, k: KeyEvent) -> bool {
         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') { return true; }
         match &mut self.mode {
+            Mode::SignIn(s) => {
+                let now = if s.second { &mut s.password } else { &mut s.email };
+                match k.code {
+                    KeyCode::Esc => return true,
+                    KeyCode::Tab | KeyCode::BackTab | KeyCode::Down | KeyCode::Up => s.second = !s.second,
+                    KeyCode::Backspace => { now.pop(); }
+                    KeyCode::Char(c) => now.push(c),
+                    KeyCode::Enter if !s.second => s.second = true,
+                    KeyCode::Enter => if let Some(r) = &mut self.remote {
+                        match r.sign_in(s.email.trim(), &s.password) {
+                            Ok(rows) => { self.rows = rows; self.mode = Mode::Look; self.message.clear(); }
+                            Err(e) => { s.error = e; s.password.clear(); }
+                        }
+                    },
+                    _ => {}
+                }
+            }
             Mode::Help => { self.mode = Mode::Look; }
             Mode::Output(_, _, scroll) => match k.code {
                 KeyCode::Down | KeyCode::PageDown => *scroll = scroll.saturating_add(1),
@@ -639,7 +680,8 @@ impl App {
                 if k.code == KeyCode::Char('y') {
                     let used = self.spec.data.iter().zip(&self.rows).any(|(d, rows)| d.fields.iter()
                         .any(|f| f.kind == Kind::Link(data) && rows.iter().any(|r| r.get(f.name).and_then(Value::as_u64) == Some(id))));
-                    if used { self.message = "Other rows use this one, so it was not deleted".into(); return false; }
+                    if used && self.remote.is_none() { self.message = "Other rows use this one, so it was not deleted".into(); return false; }
+                    if let Some(Err(e)) = self.remote.as_mut().map(|r| r.delete(data, id)) { self.message = e; return false; }
                     self.rows[data].retain(|r| r["id"] != id);
                     self.message = "Deleted".into();
                     self.save();
@@ -666,6 +708,7 @@ impl App {
                         }
                     }
                     _ if matches!(f.kind, Kind::Bool | Kind::Choice | Kind::Link(_)) => {}
+                    _ if f.kind == Kind::File => {}
                     KeyCode::Backspace => { form.values[at].pop(); }
                     KeyCode::Char(c) => form.values[at].push(c),
                     _ => {}
@@ -696,6 +739,7 @@ impl App {
             (KeyCode::Char('q'), _) => return true,
             (KeyCode::Esc, _) => self.find.clear(),
             (KeyCode::Char('?'), _) => self.mode = Mode::Help,
+            (KeyCode::Char('S'), _) if self.spec.server.as_ref().is_some_and(|s| s.login) => if let Some(r) = &mut self.remote { r.sign_out(); },
             (KeyCode::Char('t'), _) if self.spec.other.is_some() => self.other = !self.other,
             (KeyCode::PageDown, _) => { self.scroll = self.scroll.saturating_add(8); self.follow = false; }
             (KeyCode::PageUp, _) => { self.scroll = self.scroll.saturating_sub(8); self.follow = false; }
@@ -753,11 +797,8 @@ impl App {
             },
             (KeyCode::Char(' '), Some(_)) if data.is_some() => if let Some((d, id)) = self.current() {
                 if let Some(f) = self.spec.data[d].fields.iter().find(|f| f.kind == Kind::Bool) {
-                    if let Some(r) = self.rows[d].iter_mut().find(|r| r["id"] == id) {
-                        let v = r.get(f.name) == Some(&Value::Bool(true));
-                        r.insert(f.name.into(), json!(!v));
-                    }
-                    self.save();
+                    let v = self.rows[d].iter().find(|r| r["id"] == id).and_then(|r| r.get(f.name)) == Some(&Value::Bool(true));
+                    if let Err(e) = self.set(d, id, f.name, &json!(!v)) { self.message = e; }
                 }
             },
             (KeyCode::Char(c), _) => self.wished(c, &spot),
@@ -836,6 +877,14 @@ impl App {
                 let title = format!(" {} {} ", if form.id.is_some() { "Edit" } else { "Add" }, self.spec.data[form.data].name.to_lowercase());
                 parts::popup(&cx, middle(area, 64, lines.len() as u16 + 2), lines, title, f.buffer_mut());
             }
+            Mode::SignIn(s) => {
+                let t = self.theme();
+                let field = |name: &str, value: String, on: bool| Line::from(vec![Span::styled(format!("{}{name:<10}", if on { "> " } else { "  " }), if on { cx.strong(t.primary) } else { Style::new().fg(t.muted) }), Span::raw(format!("{value}{}", if on { "_" } else { "" }))]);
+                let at = self.remote.as_ref().map(|r| r.address().to_string()).unwrap_or_default();
+                let mut lines = vec![field("Email", s.email.clone(), !s.second), field("Password", "•".repeat(s.password.chars().count()), s.second), Line::default()];
+                lines.extend(if s.error.is_empty() { wrap(Line::styled(format!("Your account at {at}. No account yet? Make one there."), Style::new().fg(t.muted)), 58) } else { wrap(Line::styled(s.error.clone(), Style::new().fg(t.danger)), 58) });
+                parts::popup(&cx, middle(area, 62, lines.len() as u16 + 2), lines, " Sign in ".into(), f.buffer_mut());
+            }
             Mode::Help => {
                 let mut text = vec!["←/→ or 1-9   change screen", "Tab          next part", "↑/↓          move", "PgUp/PgDn    scroll", "a            add", "e or Enter   edit, press, open", "space        tick or untick", "d            delete", "/            find"];
                 let mut seen = (false, false);
@@ -843,6 +892,7 @@ impl App {
                 if seen.0 { text.push("< and >      move a card"); }
                 if seen.1 { text.push("+ and -      change points"); }
                 if self.spec.other.is_some() { text.push("t            light or dark"); }
+                if self.spec.server.as_ref().is_some_and(|s| s.login) { text.push("S            sign out"); }
                 let mut own = vec![];
                 walk(items, &mut |i| if let Item::With { wish: Some(w), .. } = i { if !w.keys.is_empty() && !own.contains(&w.keys) { own.push(w.keys); } });
                 text.extend(own);
@@ -863,6 +913,7 @@ impl App {
     fn help(&self, tall: bool) -> String {
         match &self.mode {
             Mode::Find => return format!(" Find: {}_   Enter keep   Esc clear", self.find),
+            Mode::SignIn(_) => return " Tab next field   Enter sign in   Esc quit".into(),
             Mode::Edit(_) => return " Tab next field   ←/→ change a choice   Enter save   Esc cancel".into(),
             Mode::Delete(..) => return " Delete this row?   y yes   any other key no".into(),
             _ if !self.message.is_empty() => return format!(" {}", self.message),

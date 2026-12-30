@@ -31,6 +31,9 @@ with web-ui:
                 line("`time`", "A day and a time.")
                 line("`email`", "An email address. A field called email gets this by itself.")
                 line("`url`", "A web address.")
+                line("`file`", "A file that people upload, up to 10 MB. Others download it.")
+                line("`image`",
+                     "The same for a picture: PNG, JPEG, GIF or WebP. Tables and cards show it.")
                 line("`password`", "A password, stored only as a hash. Only for login data.")
                 line("`ints`", "Many whole numbers. Only for compute.")
                 line("`numbers`", "Many numbers. Only for compute.")

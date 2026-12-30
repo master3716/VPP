@@ -36,6 +36,14 @@ with web-ui:
             cards(Photo).edit().delete()
     page("Join", "/join"):
         form(register)
+with tui:
+    server("https://try.example.com")
+    screen("Tasks"):
+        table(Task)
+    screen("Photos"):
+        table(Photo).columns(title, picture)
+    screen("Board"):
+        board(Task, by: status)
 with tests:
     test("old done tasks go"):
         as("Dana")

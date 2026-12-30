@@ -201,6 +201,8 @@ _K = [
     Keyword("host", "domain", "name:str", "Where people open the app. It gets HTTPS by itself.", 'domain("tasks.example.com")'),
     Keyword("host", "backup", "gap:duration", "Saves the database this often. Uploaded files are in it too.", "backup(1 day).keep(14)", ("keep",)),
 
+    Keyword("tui", "server", "address:str", "Keeps the rows on the server of this script, so the website and the terminal show the same. People sign in with their account.",
+            'server("https://tasks.example.com")'),
     Keyword("tui", "screen", "title:str", "A screen. Screens become tabs.", 'screen("Tasks"):', ("does",), "required"),
     Keyword("tui", "hero", "title:str text:str?", "A large opening with room for buttons.", 'hero("Todo", "Get it done"):', TUI, "optional"),
     Keyword("tui", "card", "title:str?", "A box with a border.", 'card("Today"):', LAYOUT, "required"),

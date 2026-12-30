@@ -6,17 +6,19 @@ with web-ui:
             """**Links to users.** A field cannot link to the login data. Use `.owned()` to give
             each user their own rows.""",
             "**Accounts.** Google is the only other service people can sign in with.",
-            "**Files.** There are no uploads.",
+            """**Files.** They are kept in the database, up to 10 MB each. That suits pictures and
+            documents, not videos.""",
             """**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the
             message is lost. The log says so.""",
             """**Choosing the language.** Only `compute` picks its language by racing. Servers
             and terminal apps are always Rust, and pages are always React.""",
-            "**Databases in Kubernetes.** The chart runs one copy, without backups.",
+            """**Databases.** The database runs as one copy, on one server and in Kubernetes.
+            Backups stay on the same server or cluster until you copy them.""",
             """**AI code.** Three agents review code from `.does()`, `.edit()` and `widget()`, but
             they read it and do not run it. Write a [test](/testing) for what matters. Tests
             cover servers, and not pages or terminal apps.""",
-            """**Terminal apps are for one person.** They keep their rows in a file on the
-            computer, and cannot use the accounts or the database of a web app.""",
+            """**Terminal apps.** With `server`, they need a connection, and show the newest
+            5000 rows. They cannot upload files.""",
             """**Fixed words use templates.** The AI writes the open words. The code for fixed
             words comes from the compiler itself.""",
         )

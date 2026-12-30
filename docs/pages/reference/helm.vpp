@@ -116,9 +116,11 @@ with web-ui:
 
         section("postgres"):
             text("Runs PostgreSQL in the cluster.")
-            code("postgres().storage(20gb)").lang(vpp)
+            code("postgres().storage(20gb).backup(1 day).keep(14)").lang(vpp)
             static-table("Add", "What it does"):
                 line("`.storage()`", "Disk size. Default 5gb.")
+                line("`.backup()`", "Saves the database this often, on a disk of its own.")
+                line("`.keep()`", "How many backups to keep. Default 7.")
             details("What it becomes"):
                 text("This line from `examples/tasks.vpp`:")
                 code("postgres().storage(20gb)").lang(vpp)

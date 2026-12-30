@@ -6,9 +6,9 @@ with web-ui:
              "Words under `with tui:`. They become a terminal app. Elements go inside a screen.")
         static-table("Group", "Words"):
             line("Screens and layout",
-                 """[screen](/tui#screen) [hero](/tui#hero) [card](/tui#card) [row](/tui#row)
-                 [column](/tui#column) [grid](/tui#grid) [tabs](/tui#tabs) [tab](/tui#tab)
-                 [details](/tui#details)""")
+                 """[screen](/tui#screen) [server](/tui#server) [hero](/tui#hero)
+                 [card](/tui#card) [row](/tui#row) [column](/tui#column) [grid](/tui#grid)
+                 [tabs](/tui#tabs) [tab](/tui#tab) [details](/tui#details)""")
             line("Text",
                  """[heading](/tui#heading) [subheading](/tui#subheading) [text](/tui#text)
                  [list](/tui#list) [steps](/tui#steps) [code](/tui#code) [note](/tui#note)
@@ -39,6 +39,17 @@ with web-ui:
                 code("""
                     Screen { title: "Tasks", items: &[
                 """).lang(rust).title("tui/src/main.rs")
+
+        section("server"):
+            text("""
+                Keeps the rows on the server of this script, so the website and the terminal show
+                the same. People sign in with their account.
+            """)
+            code("""
+                server("https://tasks.example.com")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`address`", "Text in quotes")
 
         section("hero"):
             text("A large opening with room for buttons.")

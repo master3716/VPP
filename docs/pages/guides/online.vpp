@@ -1,0 +1,81 @@
+with web-ui:
+    page("Put it online", "/online").group("Guides"):
+        hero("Put it online", "One server, your own domain, HTTPS and backups.")
+
+        section("Say where"):
+            code("""
+                data User: name, email, password
+                data Task: title, done: bool
+
+                with backend:
+                    login(User)
+                    crud(Task).owned()
+
+                with web-ui:
+                    page("Tasks", "/").private():
+                        form(Task)
+                        table(Task)
+
+                with host:
+                    domain("tasks.example.com")
+                    backup(1 day).keep(14)
+            """).lang(vpp)
+
+        section("Start it"):
+            steps("Rent a small Linux server, with at least 2 GB of memory. Install [Docker](https://docs.docker.com/engine/install) on it.",
+                  "Where you bought your domain, point it at the address of the server.",
+                  "Build the app on your computer, and copy it over.",
+                  "Run `start.sh` on the server.")
+            code("""
+                vpp build
+                rsync -a --exclude node_modules --exclude target build/my-app/ me@my-server:my-app/
+                ssh me@my-server my-app/host/start.sh
+            """).lang(shell)
+            text("""
+                The first start takes some minutes. It makes random passwords and gets an HTTPS
+                certificate by itself. If the app needs something that only you have, such as a mail
+                server, it says what to fill in, and where.
+            """)
+            text("""
+                To update the app, do the same again. It makes a backup first. If the new version
+                does not start, you see why.
+            """)
+
+        section("Backups"):
+            text("""
+                They are files in `host/backups` on the server. Uploaded files are in them too. To
+                go back to one:
+            """)
+            code("./host/restore.sh host/backups/2026-12-30-030000.dump").lang(shell)
+            text("It saves the data of now first, so you can also undo this.")
+            note("""A backup on the same server does not help when the server is gone. Copy the
+                 folder to another place now and then, and keep a copy of `host/.env`.""").kind(warning)
+
+        section("With Kubernetes"):
+            text("Use a Helm chart in place of `with host:`.")
+            code("""
+                data User: name, email, password
+                data Task: title, done: bool
+
+                with backend:
+                    login(User)
+                    crud(Task).owned()
+
+                with helm:
+                    service(app, "ghcr.io/me/tasks:1.0.0")
+                        .replicas(2)
+                        .ingress("tasks.example.com", tls: yes)
+                    postgres().storage(20gb).backup(1 day).keep(14)
+            """).lang(vpp)
+            code("""
+                ./helm/install.sh
+                ./helm/restore.sh                               # lists the backups
+                ./helm/restore.sh 2026-12-30-030000.dump        # puts one back
+            """).lang(shell)
+
+        section("What is tested"):
+            text("""
+                Every change to this part of V++ puts an app online both ways, loses its data and
+                gets it back from a backup. This runs on Linux with Docker, and in a small
+                Kubernetes cluster.
+            """)

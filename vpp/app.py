@@ -511,7 +511,7 @@ class App:
         from . import terminal
         self.tui = t = SimpleNamespace(styles={}, widgets=[], extras=[], edits=[])
         for s in walk(self.block("tui")):
-            if s.head == "UI":
+            if s.head in ("UI", "server"):
                 continue
             m = s.mod("style")
             if m:

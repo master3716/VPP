@@ -4,6 +4,7 @@ import http.server
 import os
 import re
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
@@ -132,6 +133,35 @@ def server(app, folder, port):
             finish(stops)
 
 
+def together(app, folder, port):
+    """The terminal app with its server, both on this computer. The server's log goes to a file, because the screen is taken."""
+    env = dict(os.environ)
+    stops = services(app, folder, env)
+    env["PORT"] = str(port or env.get("PORT") or app.port)
+    env.setdefault("APP_URL", f"http://localhost:{env['PORT']}")
+    env.setdefault("MAIL_PRINT", "1")
+    env["WEB_DIR"] = str((Path(folder) / "web" / "dist").resolve())
+    log = Path(folder) / "server.log"
+    try:
+        with open(log, "wb") as f:
+            s = subprocess.Popen([str(exe(folder, "backend", "server").resolve())], cwd=folder, env=env, stdout=f, stderr=subprocess.STDOUT)
+        for _ in range(100):
+            with socket.socket() as t:
+                if s.poll() is not None or t.connect_ex(("127.0.0.1", int(env["PORT"]))) == 0:
+                    break
+            time.sleep(.1)
+        if s.poll() is not None:
+            raise VppError("the server stopped:\n" + log.read_text(encoding="utf-8", errors="replace")[-1500:])
+        try:
+            return wait([str(exe(folder, "tui", "tui").resolve())], env={**os.environ, "VPP_SERVER": env["APP_URL"]})
+        finally:
+            s.terminate()
+            s.wait(10)
+            print(f"The website of this app was at {env['APP_URL']}, and its log is in {log}")
+    finally:
+        finish(stops)
+
+
 def website(folder, port):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(Path(folder) / "web" / "dist"))
     try:
@@ -155,6 +185,8 @@ def run(app, folder, target=None, port=None):
         raise VppError(f"this script has no {target} part", hint="it has " + " and ".join(can))
     if len(can) > 1 and not target:
         raise VppError("this script makes a web app and a terminal app", hint="add --only web or --only tui")
+    if (target or can[0]) == "tui" and app.one(app.block("tui"), "server"):
+        return together(app, folder, port)
     if (target or can[0]) == "tui":
         return wait([str(exe(folder, "tui", "tui").resolve())])
     return server(app, folder, port) if "backend" in t else website(folder, port)

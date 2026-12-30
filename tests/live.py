@@ -235,6 +235,77 @@ def files():
         ok("loose files go, and files that any row names stay", left == ["c\u05d0t b.png", "evil.png"], left)
 
 
+def terminal():
+    """The terminal app and the website of one script show the same rows."""
+    if os.name == "nt":
+        return
+    import pty
+    import select
+    app = everything_app()
+    compiler.cargo(app, CACHE / "app", "tui")
+    home = CACHE / "home"
+    shutil.rmtree(home, ignore_errors=True)
+
+    class Screen:
+        def __init__(self, port):
+            self.pid, self.fd = pty.fork()
+            if not self.pid:
+                import fcntl
+                import struct
+                import termios
+                fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 110, 0, 0))
+                os.environ.update(TERM="xterm-256color", VPP_DATA=str(home), VPP_SERVER=f"http://127.0.0.1:{port}")
+                program = str(Path(os.environ.get("CARGO_TARGET_DIR") or CACHE / "app/tui/target") / "release/tui")
+                os.execv(program, [program])
+
+        def __call__(self, keys="", wait=1.0):
+            """Presses keys, and returns the text that was drawn since."""
+            for k in keys if isinstance(keys, list) else [keys]:
+                os.write(self.fd, k.encode())
+                time.sleep(.08)
+            out, end = b"", time.time() + wait
+            while time.time() < end:
+                if select.select([self.fd], [], [], .1)[0]:
+                    try:
+                        out += os.read(self.fd, 65536)
+                    except OSError:
+                        break
+            return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "|", out.decode("utf-8", "replace"))
+
+        def close(self):
+            os.write(self.fd, b"\x03")
+            os.waitpid(self.pid, 0)
+    with testing.Session(app, CACHE / "app") as s:
+        web = Browser(s.port)
+        web("POST", "/api/auth/register", {"name": "Dana", "email": "dana@x.com", "password": "password1"})
+        s.db.run("UPDATE users SET email_ok = true")
+        web("POST", "/api/auth/login", {"email": "dana@x.com", "password": "password1"})
+        web("POST", "/api/tasks", {"title": "Milk", "at": "2027-01-02T03:04:00Z"})
+        t = Screen(s.port)
+        ok("it asks for a sign-in", "Password" in t())
+        said = t(["dana@x.com", "\t", "wrong", "\r"])
+        ok("a wrong password is refused", "Wrong" in said, said)
+        said = t(["password1", "\r"], 2)
+        ok("the rows of the website show up", "Milk" in said, said)
+        ok("only its user can read the session", oct((home / "try.session").stat().st_mode)[-3:] == "600" and not (home / "try.json").exists())
+        said = t(["a", "Bread", "\r"], 2)
+        ok("a new row reaches the server", sorted(r["title"] for r in web("GET", "/api/tasks")[1]["items"]) == ["Bread", "Milk"], said)
+        t(["\x1b[B", "e", "\x7f", "x", "\r"], 2)  # the last row is Milk
+        row = [r for r in web("GET", "/api/tasks")[1]["items"] if r["title"] == "Milx"]
+        ok("a change keeps the other fields, also a time", row and row[0]["at"] == "2027-01-02T03:04:00Z", row)
+        web("POST", "/api/tasks", {"title": "Eggs"})
+        said = t("", 7)
+        ok("a change on the website shows by itself", "Eggs" in said, said)
+        t(["d", "y"], 1.5)
+        ok("a deleted row is gone from the server", len(web("GET", "/api/tasks")[1]["items"]) == 2)
+        t.close()
+        t = Screen(s.port)
+        ok("the next start needs no sign-in", re.search("Milx|Eggs", t("", 2)))
+        s.db.run("DELETE FROM sessions")
+        ok("when the session ends, it asks again and hides the rows", "Password" in t("", 7))
+        t.close()
+
+
 def accounts():
     """Passwords, links in emails and Google, the way a browser and an attacker use them."""
     app = everything_app()
@@ -305,7 +376,7 @@ def accounts():
 
 if __name__ == "__main__":
     deps.known()
-    for part in sys.argv[1:] or ("data", "everything", "accounts", "files"):
-        {"data": data, "everything": everything, "accounts": accounts, "files": files}[part]()
+    for part in sys.argv[1:] or ("data", "everything", "accounts", "files", "terminal"):
+        {"data": data, "everything": everything, "accounts": accounts, "files": files, "terminal": terminal}[part]()
     print("\nFAILED" if bad else "\nLive servers behave.")
     sys.exit(bool(bad))

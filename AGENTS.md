@@ -37,7 +37,7 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/resolve.py` | Questions for the web and server, checks on answers, the lockfile, suggestions |
 | `vpp/terminal.py` | The same for terminal apps |
 | `vpp/parts.py` | Cuts the source of one ready-made part out of the runtime, for `.edit()` |
-| `vpp/web.py`, `backend.py`, `tui.py`, `helm.py`, `deploy.py` | Code generators |
+| `vpp/web.py`, `backend.py`, `tui.py`, `helm.py`, `host.py`, `deploy.py` | Code generators |
 | `vpp/emit.py` | Output files. Every line knows which script line caused it |
 | `vpp/runtime/` | Fixed code copied into apps: `web/src/lib.tsx`, `web/src/base.css`, `backend/`, `tui/src/engine.rs` (keys, layout), `tui/src/parts.rs` (drawing) |
 | `vpp/review.py` | The gate, reviewers, and errors V001 to V006 |
@@ -51,7 +51,8 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/lsp.py`, `editor.py`, `editors/` | Language server, Neovim and VS Code |
 | `docs/` | The website, **written in V++**. `pages/reference/` and `index.html` are made by tools |
 | `tests/everything/` | Scripts that use every terminal word and `.edit()`, compiled for real by `tools/check.py` |
-| `tests/live.py` | Starts generated servers for real: data changes, the tests in `server.vpp`, and attacks on accounts |
+| `tests/live.py` | Starts generated servers for real: data changes, the tests in `server.vpp`, a terminal app on a server, and attacks on accounts and uploads |
+| `tests/online.py` | Puts an app online with Docker and in Kubernetes, and restores a backup. Runs on GitHub |
 | `tests/stable/` | Scripts and lockfiles of released versions. **Never change them.** They must never ask the AI again |
 
 ## Rules that are easy to break
@@ -101,6 +102,4 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 
 ## Known gaps
 
-- Terminal apps keep rows in a file on one computer. They cannot use the app's server.
-- The Dockerfile and the Helm chart have not been tried in a real cluster.
 - Real sign-ins were not tested for every agent in `agents.py`.

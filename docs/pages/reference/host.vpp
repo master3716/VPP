@@ -1,0 +1,25 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Host", "/host").group("Reference"):
+        hero("Host words",
+             """Words under `with host:`. They put the app online on one server. [How to do
+             it](/online)""")
+        static-table("Group", "Words"):
+            line("One server", "[domain](/host#domain) [backup](/host#backup)")
+
+        section("domain"):
+            text("Where people open the app. It gets HTTPS by itself.")
+            code("""
+                domain("tasks.example.com")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`name`", "Text in quotes")
+
+        section("backup"):
+            text("Saves the database this often. Uploaded files are in it too.")
+            code("backup(1 day).keep(14)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`gap`", "A length of time such as 7 days")
+            static-table("Add", "What it does"):
+                line("`.keep()`", "How many backups to keep. Default 7.")

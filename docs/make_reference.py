@@ -29,9 +29,10 @@ PAGES = {
     "helm": ("Helm", "/helm", "Words under `with helm:`. They become a Helm chart for Kubernetes.", [
         ("Chart", ["chart", "service", "cronjob", "postgres", "rabbitmq"])]),
     "tui": ("Terminal", "/tui", "Words under `with tui:`. They become a terminal app. Elements go inside a screen.", [
-        ("Screens and layout", ["screen", "hero", "card", "row", "column", "grid", "tabs", "tab", "details"]),
+        ("Screens and layout", ["screen", "server", "hero", "card", "row", "column", "grid", "tabs", "tab", "details"]),
         ("Text", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "divider", "static-table", "line"]),
         ("Actions and data", ["button", "link", "form", "table", "cards", "board", "ranking", "stat", "gauge", "chart", "command", "widget"])]),
+    "host": ("Host", "/host", "Words under `with host:`. They put the app online on one server. [How to do it](/online)", [("One server", ["domain", "backup"])]),
     "tests": ("Tests", "/tests", "Words under `with tests:`. Every build runs them on the real server. [How to write one](/testing)", [
         ("Tests", ["test"]), ("Who does it", ["as", "sign-out"]), ("Do something", ["add", "change", "remove", "call", "jobs", "wait"]), ("Look", ["expect", "expect-mail"])]),
 }

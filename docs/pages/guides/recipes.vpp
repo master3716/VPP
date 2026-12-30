@@ -73,6 +73,30 @@ with web-ui:
             """)
             text("[More about .does(), .edit() and widget()](/words)")
 
+        section("Let people upload pictures and files"):
+            code("""
+                data User: name, email, password
+                data Photo:
+                    title: text
+                    picture: image
+                    notes: file?
+
+                with backend:
+                    login(User)
+                    crud(Photo).owned()
+
+                with web-ui:
+                    page("Photos", "/").private():
+                        form(Photo)
+                        cards(Photo).delete()
+            """).lang(vpp)
+            text("""
+                Each file can be up to 10 MB, and is kept in the database. Pictures open in the
+                browser. Anything else is always a download, because a file from a stranger could
+                hold a script. Someone needs the address of a file to open it, and that cannot be
+                guessed.
+            """)
+
         section("Make a form for a route"):
             text("`form` reads what the route takes and builds the fields.")
             code("""

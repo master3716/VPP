@@ -43,7 +43,9 @@ You write `Task` once. The database, the server and the pages all follow it. Wor
 
 | | You write | You get |
 | --- | --- | --- |
-| **Web apps** | `with backend:` and `with web-ui:` | A compiled server, a web frontend, PostgreSQL, RabbitMQ, accounts, a Dockerfile and a compose file |
+| **Web apps** | `with backend:` and `with web-ui:` | A compiled server, a web frontend, PostgreSQL, RabbitMQ, accounts, email, uploads and a Dockerfile |
+| **Tests** | `with tests:` | Steps that run on the real server at every build |
+| **Going online** | `with host:` | HTTPS, a database and backups on one server |
 | **Websites** | `with web-ui:` | Plain files for any web host |
 | **Kubernetes** | `with helm:` | A Helm chart with services, scheduled jobs, autoscaling, ingress, databases and queues |
 | **Terminal apps** | `with tui:` | One fast native program with tables, boards, leaderboards, forms, charts, buttons and live command output |

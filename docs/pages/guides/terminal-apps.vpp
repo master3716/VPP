@@ -79,7 +79,33 @@ with web-ui:
                 In one file on the computer, in the data folder of the user. Set `VPP_DATA` to use
                 another folder.
             """)
+            text("A terminal has no pictures. [All terminal words](/tui)")
+
+        section("Use the server of your web app"):
             text("""
-                So a terminal app cannot use the accounts or the database of a web app, even in the
-                same script. It also has no pictures. [All terminal words](/tui)
+                With `server`, the rows live in the web app instead. The website and the terminal
+                show the same tasks, and changes show up in both within seconds.
             """)
+            code("""
+                data User: name, email, password
+                data Task: title, done: bool
+
+                with backend:
+                    login(User)
+                    crud(Task).owned()
+
+                with web-ui:
+                    page("Tasks", "/").private():
+                        table(Task)
+
+                with tui:
+                    server("https://tasks.example.com")
+                    screen("Tasks"):
+                        table(Task)
+            """).lang(vpp)
+            text("""
+                People sign in with the account they made on the website. The server checks every
+                change, so nobody can do more here than there. Capital `S` signs out.
+            """)
+            text("To try both on your computer, without a real server:")
+            code("vpp run --only tui").lang(shell)

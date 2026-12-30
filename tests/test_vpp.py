@@ -467,7 +467,7 @@ class Terminal(Base):
                 compiler.generate(app)
 
     def test_every_terminal_word_is_in_the_script_that_gets_compiled(self):
-        text = (ROOT / "tests" / "everything" / "terminal.vpp").read_text(encoding="utf-8")
+        text = "".join((ROOT / "tests" / "everything" / f"{n}.vpp").read_text(encoding="utf-8") for n in ("terminal", "server"))
         for t, n in keywords.KEYWORDS:
             if t == "tui":
                 self.assertRegex(text, rf"(?m)^\s*{n}\b", n)
@@ -771,7 +771,7 @@ class Docs(Base):
         extra["User"] = "data User: email, password\n"
         n = 0
         for page, loc, code in self.blocks():
-            if page in ("/tutorial", "/backend", "/web-ui", "/helm", "/tui", "/tests", "/shared"):
+            if page in ("/tutorial", "/backend", "/web-ui", "/helm", "/host", "/tui", "/tests", "/shared"):
                 continue
             with self.subTest(str(loc)):
                 n += 1
