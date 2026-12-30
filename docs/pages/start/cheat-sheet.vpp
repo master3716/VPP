@@ -21,6 +21,7 @@ with web-ui:
                 line("`count: int`", "A whole number")
                 line("`due: date?`", "A day that can be empty")
                 line("`size: small | big = small`", "One of these choices, starting at small")
+                line("`tags: list(text)`", "Many values. `list(mon | tue)` is any of these choices")
                 line("`project: Project`", "A link to a row of other data")
             text("[All field types](/shared#field-types)")
 

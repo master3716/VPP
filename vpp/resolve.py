@@ -81,6 +81,7 @@ Available:
 - app.db is an sqlx::PgPool (PostgreSQL). Use sqlx::query("...").bind(x).fetch_one(&app.db).await? and
   sqlx::query_as::<_, (i64, String)>(...). COUNT(*) is i64. SUM of a double precision column is Option<f64>.
   SUM of a BIGINT and AVG are NUMERIC, so cast them: SUM(x)::BIGINT, AVG(x)::DOUBLE PRECISION. Both are NULL without rows.
+  TEXT[] is Vec<String>, BIGINT[] is Vec<i64>. $1 = ANY(tags) looks inside, and unnest(tags) makes rows.
 - chrono::Utc, serde_json::json!, tracing::info!
 - Bad input: return Err(AppError::bad("message for the user")). It takes a &str or a String.
 {publish}

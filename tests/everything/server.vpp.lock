@@ -27,7 +27,7 @@
       },
       "word": "plain"
     },
-    "rust:29381735c37d": {
+    "rust:0fe2ef767435": {
       "by": "V++ tests",
       "kind": "rust",
       "value": {
@@ -36,7 +36,7 @@
       },
       "word": "delete tasks that are done and were made more than 30 days ago"
     },
-    "rust:3ec6cdf2c428": {
+    "rust:15b6e3e88904": {
       "by": "V++ tests",
       "kind": "rust",
       "value": {
@@ -45,7 +45,7 @@
       },
       "word": "add a log with the title of the task"
     },
-    "rust:4273f9188436": {
+    "rust:4a72ea53a92d": {
       "by": "V++ tests",
       "kind": "rust",
       "value": {
@@ -54,7 +54,16 @@
       },
       "word": "email that address, with the subject Reminder שלום and the words Do your tasks משימות"
     },
-    "rust:509ed04da871": {
+    "rust:d6a89ac9ab97": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "let words: Vec<String> = serde_json::from_value(input[\"words\"].clone())?;\nOk(json!({\"sizes\": words.iter().map(|w| w.chars().count()).collect::<Vec<_>>()}))",
+        "notes": ""
+      },
+      "word": "the number of letters of each word, in the same order"
+    },
+    "rust:ef8cca9c7837": {
       "by": "V++ tests",
       "kind": "rust",
       "value": {
@@ -79,7 +88,7 @@
       },
       "word": "plain"
     },
-    "test:b6fb1ae39717": {
+    "test:ee8c2cacf6e4": {
       "by": "V++ tests",
       "kind": "test",
       "value": {

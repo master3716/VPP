@@ -133,6 +133,39 @@ with web-ui:
         section("Write from right to left"):
             code("UI.direction(rtl)").lang(vpp)
 
+        section("Give a row many labels"):
+            code("""
+                data Task:
+                    title: text
+                    tags: list(text)
+                    days: list(mon | tue | wed) = list(mon)
+            """).lang(vpp)
+            text("""
+                People type labels one by one, and tick choices. A list may be empty, and holds up
+                to 200 values. In a terminal app, write commas between them.
+            """)
+            text("""
+                A list cannot hold links such as `list(Club)`. Make data with a link to each side:
+            """)
+            code("""
+                data User: name, email, password
+                data Club: name
+                data Member:
+                    user: User
+                    club: Club
+            """).lang(vpp)
+
+        section("Draw a button before it works"):
+            code("""
+                with web-ui:
+                    page("Home", "/"):
+                        button("Export")
+            """).lang(vpp)
+            text("""
+                It does nothing when pressed. Add `.to()` or `.calls()` when you know what it should
+                do. In a terminal app that is `.to()` or `.runs()`.
+            """)
+
         section("Use an icon as a button"):
             code("""
                 page("Home", "/"):

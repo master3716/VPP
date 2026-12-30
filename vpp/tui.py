@@ -75,6 +75,9 @@ class Tui:
     def go(self, s):
         """Where a button or a link leads."""
         to, runs = s.mod("to"), s.mod("runs")
+        if s.head == "button" and not to and not runs:
+            self.out.decide(s.loc, "This button does nothing yet. Add .to() to open a screen or an address, or .runs() to run a command.")
+            return "Go::Nowhere"
         if bool(to) == bool(runs):
             raise VppError(f"{s.head} needs .to()" + (" or .runs()" if s.head == "button" else ""), s.loc, f'{s.head}("Overview").to("Overview")')
         if runs:
@@ -294,11 +297,13 @@ class Tui:
             m = app.models[n]
             f.w(f"        Data {{ name: {rs(n)}, title: {rs(m.title_field().name)}, fields: &[", m.loc)
             for x in m.fields:
-                k = f"Kind::Link({self.used.index(x.type)})" if x.type in app.models else "Kind::" + KIND[x.type]
+                k = f"Kind::Link({self.used.index(x.type)})" if x.type in app.models else f"Kind::List({rs(x.item)})" if x.type == "list" else "Kind::" + KIND[x.type]
                 d = x.default if x.default is not None else ("false" if x.type == "bool" else "")
+                if x.type == "list":
+                    d = ", ".join('"' + str(v).replace('"', '""') + '"' if isinstance(v, str) and re.search('[,"]', v) else str(v) for v in x.default or [])
                 d = str(d).lower() if isinstance(d, bool) else str(d)
                 f.w(f"            Field {{ name: {rs(x.name)}, label: {rs(A.label(x.name))}, kind: {k}, optional: {str(x.optional).lower()}, "
-                    f"choices: &[{', '.join(map(rs, x.options))}], initial: {rs(d)} }},", x.loc)
+                    f"choices: &[{', '.join(map(rs, x.options or x.choices))}], initial: {rs(d)} }},", x.loc)
             f.w("        ] },", m.loc)
         f.w("    ],\n    screens: &[", start)
         for t, loc in self.body:

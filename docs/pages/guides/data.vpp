@@ -27,6 +27,17 @@ with web-ui:
             """).lang(vpp)
             text("You can take `was` out again when every database has been started once.")
 
+        section("From one value to many"):
+            code("""
+                data Task:
+                    title: text
+                    tags: list(text)
+            """).lang(vpp)
+            text("""
+                When `tags` was `text` before, each row gets a list with its old value. The other
+                way is refused, because the rest of the list would be lost.
+            """)
+
         section("See it first"):
             code("vpp data").lang(shell)
             code("""

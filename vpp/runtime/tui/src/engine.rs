@@ -30,7 +30,7 @@ use crate::{parts, remote::Remote};
 pub type Record = Map<String, Value>;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Kind { Text, Long, Int, Number, Bool, Date, Time, Email, Url, File, Choice, Link(usize) }
+pub enum Kind { Text, Long, Int, Number, Bool, Date, Time, Email, Url, File, Choice, Link(usize), /** What is in it: text, int, number, email, url, date or choice. */ List(&'static str) }
 
 pub struct Field {
     pub name: &'static str,
@@ -50,7 +50,7 @@ impl Data {
 
 pub type Filter = &'static [(&'static str, &'static str)];
 #[derive(Clone, Copy)]
-pub enum Go { Screen(usize), Open(&'static str), Run(&'static str) }
+pub enum Go { Nowhere, Screen(usize), Open(&'static str), Run(&'static str) }
 
 pub enum Item {
     Row(&'static [Item]),
@@ -150,9 +150,13 @@ pub struct Cx<'a> {
 }
 
 pub fn show(v: &Value) -> String {
-    match v { Value::Null => String::new(), Value::String(s) => s.clone(), Value::Bool(b) => if *b { "[x]" } else { "[ ]" }.into(), v => v.to_string() }
+    match v { Value::Null => String::new(), Value::String(s) => s.clone(), Value::Bool(b) => if *b { "[x]" } else { "[ ]" }.into(),
+        Value::Array(a) => a.iter().map(show).collect::<Vec<_>>().join(", "), v => v.to_string() }
 }
-pub fn plain(v: &Value) -> String { if let Value::Bool(b) = v { b.to_string() } else { show(v) } }
+pub fn plain(v: &Value) -> String {
+    // A value with a comma in it gets quotes, so that editing a row does not cut it in two.
+    if let Value::Array(a) = v { return a.iter().map(show).map(|s| if s.contains([',', '"']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }).collect::<Vec<_>>().join(", "); }
+     if let Value::Bool(b) = v { b.to_string() } else { show(v) } }
 pub fn hits(r: &Record, filter: &[(&str, &str)]) -> bool { filter.iter().all(|(k, v)| r.get(*k).map(plain).as_deref() == Some(*v)) }
 
 /// Breaks a line between words, so that it fits. Its colors stay.
@@ -295,7 +299,11 @@ impl<'a> Cx<'a> {
                 Kind::Link(o) => format!("< {} >", self.rows[o].iter().find(|r| plain(&r["id"]) == *raw).map(|r| self.cell(self.data[o].field(self.data[o].title), r)).unwrap_or("none".into())),
                 _ => format!("{raw}{}", if on { "_" } else { "" }),
             };
-            let hint = match x.kind { Kind::Date if raw.is_empty() => " YYYY-MM-DD", Kind::Time if raw.is_empty() => " YYYY-MM-DD HH:MM", _ => "" };
+            let hint = if !raw.is_empty() { String::new() } else { match x.kind {
+                Kind::Date => " YYYY-MM-DD".into(), Kind::Time => " YYYY-MM-DD HH:MM".into(),
+                Kind::List("choice") => format!(" {}", x.choices.join(", ")), Kind::List("int" | "number") => " 1, 2, 3".into(),
+                Kind::List("date") => " YYYY-MM-DD, YYYY-MM-DD".into(), Kind::List(_) => " one, two, three".into(), _ => String::new(),
+            } };
             let style = if on { self.strong(t.primary) } else { Style::new().fg(t.muted) };
             Line::from(vec![Span::styled(format!("{}{:<16}", if on { "> " } else { "  " }, x.label), style), Span::raw(value), Span::styled(hint, Style::new().fg(t.muted))])
         }).collect()
@@ -553,6 +561,7 @@ impl App {
     fn parse(&self, f: &Field, s: &str) -> Result<Value, String> {
         let t = s.trim();
         if f.kind == Kind::Bool { return Ok(json!(t == "true")); }
+        if let Kind::List(item) = f.kind { return self.parse_list(f, item, t); }
         if t.is_empty() { return if f.optional { Ok(Value::Null) } else { Err(format!("{} is required", f.label)) }; }
         let no = |what: &str| Err(format!("{} must be {what}", f.label));
         match f.kind {
@@ -566,6 +575,29 @@ impl App {
             Kind::Link(_) => t.parse::<u64>().map(|n| json!(n)).or_else(|_| no("one of the rows")),
             _ => Ok(json!(t)),
         }
+    }
+
+    /// one, two, "three, with a comma"
+    fn parse_list(&self, f: &Field, item: &str, text: &str) -> Result<Value, String> {
+        let (mut parts, mut now, mut quoted) = (vec![], String::new(), false);
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' if quoted && chars.peek() == Some(&'"') => { chars.next(); now.push('"'); }
+                '"' => quoted = !quoted,
+                ',' if !quoted => parts.push(std::mem::take(&mut now)),
+                c => now.push(c),
+            }
+        }
+        parts.push(now);
+        let one = Field { name: f.name, label: f.label, kind: match item { "int" => Kind::Int, "number" => Kind::Number, "email" => Kind::Email, "url" => Kind::Url, "date" => Kind::Date, _ => Kind::Text }, optional: true, choices: f.choices, initial: "" };
+        let mut out: Vec<Value> = vec![];
+        for p in parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+            if item == "choice" && !f.choices.contains(&p) { return Err(format!("{}: pick from {}", f.label, f.choices.join(", "))); }
+            let v = self.parse(&one, p)?;
+            if item != "choice" || !out.contains(&v) { out.push(v); }
+        }
+        Ok(Value::Array(out))
     }
 
     fn submit(&mut self) {
@@ -621,6 +653,7 @@ impl App {
     }
     fn go(&mut self, go: Go, title: &'static str) {
         match go {
+            Go::Nowhere => {}
             Go::Screen(n) => self.enter(n),
             Go::Open(address) => self.message = if open(address) { format!("Opened {address}") } else { format!("Open {address} in your browser") },
             Go::Run(run) => {

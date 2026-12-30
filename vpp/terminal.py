@@ -127,7 +127,7 @@ def describe(app):
     for m in app.models.values():
         if any(f.type == "password" for f in m.fields):
             continue
-        out.append(f"{m.name}: " + "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in app.models else 'text such as 2026-12-31' if x.type == 'date' else 'text such as 2026-12-31 18:30' if x.type == 'time' else x.type}"
+        out.append(f"{m.name}: " + "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in app.models else 'text such as 2026-12-31' if x.type == 'date' else 'text such as 2026-12-31 18:30' if x.type == 'time' else x.kind}"
                                              f"{', or null' if x.optional else ''})" for x in m.fields))
     return "\n".join(out) or "none"
 

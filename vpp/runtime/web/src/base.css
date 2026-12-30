@@ -134,3 +134,8 @@ kbd { font: 600 .8rem var(--font); border: 1px solid var(--border); border-radiu
   .day { min-height: 0; grid-column-start: auto !important; }
   .day .weekday { display: inline; }
 }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; margin: 0; padding: 0; }
+.chips > .badge { overflow-wrap: anywhere; margin: 0; } ul.chips > .badge { display: flex; align-items: center; padding-right: 0; }
+.chips button { border: 0; background: none; color: inherit; font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer; min-width: 2rem; min-height: 2rem; }
+.picks { border: 0; margin: 0; padding: 0; } .picks legend { font-weight: 600; font-size: .95rem; padding: 0; margin-bottom: .3rem; }
+.adder { flex-wrap: nowrap; } .adder .input { flex: 1; min-width: 0; }

@@ -163,7 +163,7 @@ _K = [
     Keyword("web-ui", "static-table", "*titles:str", "A table you fill in yourself.", 'static-table("Plan", "Price"):',
             STYLED, "required"),
     Keyword("web-ui", "line", "*cells:str", "One line of a static-table.", 'line("Basic", "Free")'),
-    Keyword("web-ui", "button", "what:any", "A button. button(login) and button(logout) know what to do.",
+    Keyword("web-ui", "button", "what:any", "A button. button(login) and button(logout) know what to do. Without .to() or .calls() it does nothing yet.",
             'button("Start").to("/tasks")', ("to", "calls") + STYLED),
     Keyword("web-ui", "icon-button", "icon:icon label:str",
             "A button that is only an icon. The label shows when you point at it, and screen readers say it.",
@@ -228,7 +228,7 @@ _K = [
     Keyword("tui", "divider", "", "A line.", "divider()"),
     Keyword("tui", "static-table", "*titles:str", "A table you fill in yourself.", 'static-table("Key", "What it does"):', TUI, "required"),
     Keyword("tui", "line", "*cells:str", "One line of a static-table.", 'line("a", "Adds a task")'),
-    Keyword("tui", "button", "text:str", "A button. Tab goes to it, and Enter presses it. It opens a screen or an address, or runs a command.",
+    Keyword("tui", "button", "text:str", "A button. Tab goes to it, and Enter presses it. It opens a screen or an address, or runs a command. Without .to() or .runs() it does nothing yet.",
             'button("Run the tests").runs("cargo test")', ("to", "runs") + TUI),
     Keyword("tui", "link", "text:str", "A link to a screen or to an address, which opens in the browser.", 'link("Read more").to("https://example.com")', ("to",) + TUI),
     Keyword("tui", "form", "data:data", "A form that adds a row, right on the screen.", "form(Task)", TUI),
@@ -292,7 +292,7 @@ TYPES = {
     "password": "A password, stored only as a hash. Only for login data.",
 }
 
-LIST_TYPES = {"ints": "Many whole numbers. Only for compute.", "numbers": "Many numbers. Only for compute."}
+LIST_TYPES = {"ints": "Many whole numbers. Only for compute, where list(int) means the same.", "numbers": "Many numbers. Only for compute, where list(number) means the same."}
 
 
 def suggest(word, options):

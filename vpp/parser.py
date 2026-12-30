@@ -80,6 +80,20 @@ class Field:
     default: object
     loc: Loc
     was: str = ""
+    item: str = ""  # of a list: the type of what is in it
+    choices: list = field(default_factory=list)  # of a list of choices
+
+    @property
+    def kind(self):
+        """The type in words, for the AI."""
+        return self.type if self.type != "list" else "list of " + ("any of " + ", ".join(self.choices) if self.choices else self.item)
+
+
+class ListOf(list):
+    """list("a", "b"), or list(text) where a type is meant."""
+
+    def __str__(self):
+        return f"list({', '.join(map(str, self))})"
 
 
 @dataclass
@@ -269,6 +283,13 @@ def parse_value(t: Tokens):
             return True
         if v in ("false", "no"):
             return False
+        if v == "list" and t.eat("("):
+            out = ListOf()
+            while not t.eat(")"):
+                out.append(parse_value(t))
+                if not t.eat(",") and not t.at(")"):
+                    raise VppError("expected ',' or ')' in the list", t.peek()[2])
+            return out
         return Name(v)
     raise VppError(f"expected a value, found {v!r}" if v else "expected a value", loc)
 
@@ -313,10 +334,24 @@ def parse_field(t: Tokens):
     if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         raise VppError(f"field name {name!r} must be lowercase letters, digits and _", loc)
     ftype, options, optional, default = None, [], False, None
+    item, choices = "", []
     if t.eat(":"):
         k, ftype, l2 = t.next()
         if k != "name":
             raise VppError("expected a type", l2)
+        if ftype == "list":
+            if not t.eat("("):
+                raise VppError("say what is in the list", l2, f"such as {name}: list(text)")
+            while True:
+                k, o, l3 = t.next()
+                if k != "name":
+                    raise VppError("expected a type, or choices with | between them", l3, "such as list(text) or list(red | green)")
+                choices.append(o)
+                if not t.eat("|"):
+                    break
+            if not t.eat(")"):
+                raise VppError("expected ')' after what is in the list", t.peek()[2])
+            item, choices = ("choice", choices) if len(choices) > 1 else (choices[0], [])
         if t.at("|"):
             options = [ftype]
             while t.eat("|"):
@@ -332,7 +367,7 @@ def parse_field(t: Tokens):
         default = parse_value(t)
     if ftype is None:
         ftype = {"email": "email", "password": "password"}.get(name, "text")
-    return Field(name, ftype, options, optional, default, loc, was)
+    return Field(name, ftype, options, optional, default, loc, was, item, choices)
 
 
 def parse_stmt(toks, loc):

@@ -166,6 +166,8 @@ out = ['    page("Shared", "/shared").group("Reference"):',
         '        section("Field types"):', '            code("data Task:\\n    title: text\\n    status: todo | doing | done = todo\\n    due: date?").lang(vpp)',
         '            static-table("Type", "What it holds"):']
 out += [f"                line({q(f'`{n}`')}, {q(t)})" for n, t in TYPES.items()]
+out += ['                line("`list(text)`", "Many values, in the order they were added. It can hold text, int, number, date, email and url.")',
+        '                line("`list(a | b | c)`", "Any of these choices. Each can be picked once.")']
 out += [f"                line({q(f'`{n}`')}, {q(t)})" for n, t in LIST_TYPES.items()]
 out += ['                line("`a | b | c`", "One of these choices.")', '                line("`Project`", "A link to a row of other data.")',
         '        section("Rules for the whole app"):', '            code("UI.palette(\\"ocean\\", dark: \\"midnight\\")\\nUI.style(\\"apple\\")").lang(vpp)',

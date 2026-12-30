@@ -10,7 +10,10 @@ export interface Field {
   type: string;
   required: boolean;
   options?: string[];
-  initial?: string | number | boolean;
+  initial?: string | number | boolean | (string | number)[];
+  /** What a list holds. In a form its value is JSON text. */
+  item?: string;
+  choices?: string[];
   link?: { api: string; label: string };
 }
 export interface Model {
@@ -436,6 +439,7 @@ export type Values = Record<string, string | boolean>;
 export const start = (fields: Field[], row?: Row): Values => Object.fromEntries(fields.map((f) => {
   const v = row ? row[f.name] : f.initial;
   if (f.type === "bool") return [f.name, v === true];
+  if (f.type === "list") return [f.name, JSON.stringify(v ?? [])];
   if (f.type === "time" && typeof v === "string") {
     const d = new Date(v);
     return [f.name, new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)];
@@ -445,6 +449,7 @@ export const start = (fields: Field[], row?: Row): Values => Object.fromEntries(
 export const finish = (fields: Field[], v: Values) => Object.fromEntries(fields.map((f) => {
   const x = v[f.name];
   if (typeof x === "boolean") return [f.name, x];
+  if (f.type === "list") return [f.name, JSON.parse(x || "[]")];
   if (x === "" && f.type !== "password") return [f.name, f.required && ["text", "long", "email", "url"].includes(f.type) ? "" : null];
   if (f.type === "ints" || f.type === "numbers") {
     const list = x.split(/[\s,;]+/).filter(Boolean).map(Number);
@@ -463,6 +468,7 @@ export function Input({ field: f, value, set, signUp }: { field: Field; value: s
   const v = String(value);
   const props = { id, className: "input", value: v, required: f.required, name: f.name,
     onChange: (e: { target: { value: string } }) => set(e.target.value) };
+  if (f.type === "list") return <ListInput field={f} value={v} set={set} />;
   let el: ReactNode;
   if (f.type === "file" || f.type === "image") el = <Upload field={f} id={id} value={v} set={set} />;
   else if (f.type === "ints" || f.type === "numbers") el = <textarea {...props} rows={3} placeholder="1, 2, 3" />;
@@ -476,6 +482,35 @@ export function Input({ field: f, value, set, signUp }: { field: Field; value: s
     el = <input {...props} type={type} step={f.type === "number" ? "any" : undefined} minLength={signUp && f.type === "password" ? 8 : undefined} autoComplete={auto} />;
   }
   return <div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>{el}</div>;
+}
+
+/** Choices are check boxes. Anything else is typed one by one: Enter or a comma adds it. */
+export function ListInput({ field: f, value, set }: { field: Field; value: string; set: (v: string) => void }) {
+  const id = useId();
+  const [now, type] = useState("");
+  const [error, fail] = useState<string>();
+  const have = JSON.parse(value || "[]") as (string | number)[];
+  const save = (v: (string | number)[]) => { fail(undefined); set(JSON.stringify(v)); };
+  if (f.choices) return <fieldset className="field picks"><legend>{f.label}</legend>
+    {f.choices.map((c) => <label key={c} className="check"><input type="checkbox" checked={have.includes(c)}
+      onChange={(e) => save(f.choices!.filter((x) => (x === c ? e.target.checked : have.includes(x))))} /> {words(c)}</label>)}</fieldset>;
+  const number = f.item === "int" || f.item === "number";
+  const add = (text: string) => {
+    const t = text.trim();
+    if (!t) { type(""); return; }
+    const v = number ? Number(t) : t;
+    const good = f.item === "int" ? Number.isSafeInteger(v) : f.item === "number" ? Number.isFinite(v) : f.item === "email" ? /^\S+@\S+\.\S+$/.test(t) : f.item === "url" ? /^https?:\/\//.test(t) : f.item === "date" ? /^\d{4}-\d\d-\d\d$/.test(t) : true;
+    if (!good) { fail(({ int: "Use a whole number", number: "Use a number", email: "Use an email address", url: "Start with https:// or http://" } as Record<string, string>)[f.item!] ?? "Use a date"); return; }
+    save([...have, v]); type("");
+  };
+  return <div className="field"><label htmlFor={id}>{f.label}<span className="muted"> (optional)</span></label>
+    {have.length > 0 && <ul className="chips">{have.map((v, i) => <li key={i} className="badge">{f.item === "date" ? new Date(`${v}T00:00`).toLocaleDateString() : v}
+      <button type="button" aria-label={`Remove ${v}`} onClick={() => save(have.filter((_, n) => n !== i))}>×</button></li>)}</ul>}
+    <span className="row adder"><input id={id} className="input" name={f.name} value={now} type={f.item === "date" ? "date" : "text"} inputMode={number ? "decimal" : undefined} maxLength={f.item === "url" ? 2000 : 500} autoComplete="off"
+      onChange={(e) => { const t = e.target.value; if (f.item !== "date" && t.endsWith(",")) add(t.slice(0, -1)); else type(t); }}
+      onKeyDown={(e) => { if (e.key === "Enter" && now.trim()) { e.preventDefault(); add(now); } }}
+      onBlur={() => add(now)} /><button type="button" className="btn quiet" onClick={() => add(now)}>Add</button></span>
+    <Problem error={error} /></div>;
 }
 
 /** Sends a file as soon as it is chosen. The form then holds only its key and name. */
@@ -560,7 +595,7 @@ export function RouteForm({ path, method, fields, returns, look, line }: Look & 
       const query = new URLSearchParams(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, String(x)]));
       set(method === "GET" ? await api(`${path}?${query}`) : await api(path, method, v)); if (method !== "GET") changed("");
     }} />
-    {answer && <dl role="status">{returns.map((k) => <div key={k}><dt>{words(k)}</dt><dd>{String(answer[k])}</dd></div>)}</dl>}
+    {answer && <dl role="status">{returns.map((k) => <div key={k}><dt>{words(k)}</dt><dd>{Array.isArray(answer[k]) ? answer[k].join(", ") || "–" : String(answer[k])}</dd></div>)}</dl>}
   </div>;
 }
 
@@ -572,6 +607,8 @@ export function Cell({ field: f, row, links, toggle }: { field: Field; row: Row;
   const v = row[f.name];
   if (f.type === "bool") return <input type="checkbox" checked={v === true} disabled={!toggle} onChange={toggle} aria-label={f.label} />;
   if (v === null || v === undefined || v === "") return <span className="muted">–</span>;
+  if (f.type === "list") return (v as unknown[]).length ? <span className="chips">{(v as (string | number)[]).map((x, i) => <span key={i} className="badge">
+    {f.item === "date" ? new Date(`${x}T00:00`).toLocaleDateString() : f.item === "url" ? <a href={String(x)} target="_blank" rel="noreferrer">{x}</a> : f.choices ? words(String(x)) : x}</span>)}</span> : <span className="muted">–</span>;
   if (f.options) return <span className="badge">{words(String(v))}</span>;
   if (f.link) return <>{String(links[f.link.api]?.find((r) => r.id === v)?.[f.link.label] ?? `#${v}`)}</>;
   if (f.type === "date") return <>{new Date(`${v}T00:00`).toLocaleDateString()}</>;

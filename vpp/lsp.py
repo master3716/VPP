@@ -204,7 +204,7 @@ def complete(doc, line, col):
         return [item(x, "method", keywords.MODS[x].summary, insert=call(x, keywords.MODS[x].sig)) for x in (k.mods if k else ()) if x not in used]
     if target == "data" or re.match(r"data\s+\w+\s*:", now):
         if re.search(r":\s*\w*$", now):
-            return [item(t, "class", d) for t, d in keywords.TYPES.items()] + [item(n, "class", "a link to a row") for n in data]
+            return [item(t, "class", d) for t, d in {**keywords.TYPES, "list(text)": "Many values. Also list(int), list(date) or choices such as list(red | green)."}.items()] + [item(n, "class", "a link to a row") for n in data]
         return []
     if now.strip() and "(" in now:  # inside the brackets
         out = [item(n, "class", "data", sort="1") for n in data]

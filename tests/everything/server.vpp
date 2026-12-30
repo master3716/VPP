@@ -12,6 +12,10 @@ data Photo:
     title: text
     picture: image
     notes: file?
+    tags: list(text)
+    days: list(mon | tue | wed) = list(mon)
+    marks: list(number)
+    shown: list(date)
 with backend:
     login(User).admins().google()
     mail("Try <hello@example.com>").confirm()
@@ -22,6 +26,7 @@ with backend:
     route("/api/stats").returns(open: int).does("count the tasks that are not done")
     publish("made").on(create, Task)
     consume("made").does("add a log with the title of the task")
+    route("/api/sizes").takes(words: list(text)).returns(sizes: list(int)).does("the number of letters of each word, in the same order")
     route("/api/remind").takes(email: email).returns(sent: bool).does("email that address, with the subject Reminder שלום and the words Do your tasks משימות")
     every(1 hour).does("delete tasks that are done and were made more than 30 days ago")
 with web-ui:
@@ -39,12 +44,18 @@ with web-ui:
             cards(Photo).edit().delete()
     page("Join", "/join"):
         form(register)
+        button("Nothing yet")
+        icon-button(heart, "Nothing yet")
+        form("/api/sizes")
 with tui:
     server("https://try.example.com")
     screen("Tasks"):
         table(Task)
     screen("Photos"):
         table(Photo).columns(title, picture)
+    screen("Lists"):
+        table(Photo).columns(title, tags, days, marks)
+        button("Nothing yet")
     screen("Board"):
         board(Task, by: status)
 with tests:
@@ -81,6 +92,17 @@ with tests:
         expect(Photo, picture: "tom.png", notes: "tom.txt").count(1)
         change(Photo, title: "Tom").where(title: "Cat")
         expect(Photo, title: "Tom", picture: "tom.png")
+    test("lists keep their values and their order"):
+        as("Dana")
+        add(Photo, title: "Cat", tags: list("b", "a, with a comma", "עברית"), marks: list(1.5, 2), shown: list("2027-01-02"))
+        expect(Photo, tags: list("b", "a, with a comma", "עברית"), days: list(mon), marks: list(1.5, 2), shown: "2027-01-02").count(1)
+        expect(Photo, tags: "a, with a comma").count(1)
+        expect(Photo, tags: "a").none()
+        change(Photo, tags: list(), days: list(wed, tue)).where(tags: "b")
+        expect(Photo, tags: list(), days: tue).count(1)
+        add(Photo, tags: list("fine", " ")).refused()
+        call("/api/sizes", words: list("one", "three")).returns(sizes: list(3, 5))
+        call("/api/sizes", words: list()).returns(sizes: list())
     test("a reminder goes out"):
         as("Dana")
         expect-mail("Dana").none()

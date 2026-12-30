@@ -52,6 +52,7 @@ data Todo was Task:
     note: long = "-"
     group: Group? was club
     tag: text?
+    labels: list(text) = list("new")
 with backend:
     login(User)
     crud(Group)
@@ -120,9 +121,9 @@ def data():
         code, said = server("data")
         ok("looking changes nothing", code == 0 and "tasks is now called todos" in said and db.run("SELECT count(*) FROM tasks") == [["2"]], said)
         code, said = server("data", "delete")
-        rows = db.run('SELECT summary, status, points, due, note, "group", tag FROM todos ORDER BY id')
+        rows = db.run('SELECT summary, status, points, due, note, "group", tag, labels FROM todos ORDER BY id')
         ok("names, types and new fields change, and every row stays",
-           code == 0 and rows == [["one", "todo", "2", "2026-01-02", "-", "1", None], ["two", "done", "5", None, "hi", None, None]], f"{said}\n{rows}")
+           code == 0 and rows == [["one", "todo", "2", "2026-01-02", "-", "1", None, "{new}"], ["two", "done", "5", None, "hi", None, None, "{new}"]], f"{said}\n{rows}")
         ok("a table that only version 0.3 knew is never deleted", db.run("SELECT name FROM olds") == [["keep me"]])
         code, said = server("data")
         ok("the second time there is nothing to do", code == 0 and "change:" not in said, said)
@@ -136,6 +137,17 @@ def data():
         code, said = server("data")
         ok("a field that is gone from the script is kept", code == 0 and "unused: todos.note" in said and "unused: todos.tag" in said, said)
         server("data", "delete")
+        lists = less.replace("    summary: text was title\n", "    summary: list(text) was title\n").replace("status: todo | doing | done | later = todo", "status: list(todo | doing | done)")
+        build("lists", lists)
+        code, said = server("data", "delete")
+        ok("a value becomes a list with that value", code == 0 and db.run("SELECT summary, status FROM todos ORDER BY id") == [["{one}", "{todo}"], ["{two}", "{done}"]], said)
+        db.run("UPDATE todos SET status = '{todo,done}' WHERE id = 1")
+        build("fewer", lists.replace("list(todo | doing | done)", "list(todo | doing)"))
+        code, said = server("data", "delete")
+        ok("a choice that lists still hold is not lost", code == 3 and '2 row(s) hold "done"' in said, said)
+        build("less", less)
+        code, said = server("data", "delete")
+        ok("a list never becomes one value", code == 3 and "summary cannot become text" in said and "status cannot become text" in said, said)
         ok("it is deleted only on request", db.run("SELECT count(*) FROM information_schema.columns WHERE table_name = 'todos' AND column_name IN ('note', 'tag')") == [["0"]])
     finally:
         db.close()

@@ -5,7 +5,7 @@ import re
 from . import app as A
 from . import backend, library, parts
 from .icons import ICONS
-from .parser import Name, VppError
+from .parser import ListOf, Name, VppError
 
 SHADOW = {"none": "none", "soft": "0 1px 2px rgb(0 0 0 / .08), 0 4px 14px rgb(0 0 0 / .07)",
           "lifted": "0 6px 0 rgb(0 0 0 / .12)", "hard": "4px 4px 0 var(--text)",
@@ -180,6 +180,8 @@ class Web:
              "required": not x.optional}
         if x.options:
             o["options"] = x.options
+        if x.type == "list":
+            o |= {"item": x.item, "required": False, **({"choices": x.choices} if x.choices else {})}
         if x.default is not None:
             o["initial"] = x.default
         if x.type in app.models:
@@ -196,7 +198,7 @@ class Web:
                 continue
             f.w(f"\n// @vpp {m.loc} data {m.name}\nexport interface {m.name} {{\n  id: number;", m.loc)
             for x in m.fields:
-                t = " | ".join(js(o) for o in x.options) or ("number" if x.type in app.models else ts.get(x.type, "string"))
+                t = " | ".join(js(o) for o in x.options) or (f"({' | '.join(js(o) for o in x.choices)})[]" if x.choices else ts.get(x.item, "string") + "[]" if x.type == "list" else "number" if x.type in app.models else ts.get(x.type, "string"))
                 f.w(f"  {x.name}: {t}{' | null' if x.optional else ''};", x.loc)
             f.w("  created_at: string;\n}", m.loc)
             f.w(f"\nexport const {m.snake}Model: Model = {{\n  name: {js(A.label(m.snake))},\n  api: {js(m.api)},\n  title: {js(m.title_field().name)},\n"
@@ -536,8 +538,11 @@ class Web:
         f.w("};", start)
 
     def press(self, s, one, x):
-        if bool(s.mod("to")) == bool(s.mod("calls")):
-            raise VppError(f"{s.head} needs .to() or .calls()", s.loc)
+        if s.mod("to") and s.mod("calls"):
+            raise VppError(f"{s.head} cannot have both .to() and .calls()", s.loc)
+        if not s.mod("to") and not s.mod("calls"):
+            self.out.decide(s.loc, "This button does nothing yet. Add .to() to open a page, or .calls() to call a route.")
+            return one("Button", x)
         if s.mod("to"):
             return one("Button", f"{x} to={{{js(s.mod('to').args[0])}}}")
         r = self.route_for(s.mod("calls").args[0], s)
@@ -551,7 +556,7 @@ class Web:
             r = self.route_for(w, s)
             if not r.mod("takes"):
                 raise VppError(f"{w} takes nothing, so there is nothing to fill in", s.loc, "use a button with .calls()")
-            fs = [{"name": k, "label": A.label(k), "type": v.text, "required": v.text != "bool"} for k, v in r.mod("takes").kwargs.items()]
+            fs = [{"name": k, "label": A.label(k), **({"type": "list", "item": v[0].text, "required": False} if isinstance(v, ListOf) else {"type": v.text, "required": v.text != "bool"})} for k, v in r.mod("takes").kwargs.items()]
             return one("RouteForm", f"path={{{js(w)}}} method=\"{backend.verb(r).upper()}\" fields={{{js(fs)}}} returns={{{js(list(r.mod('returns').kwargs))}}}")
         if not isinstance(w, Name):
             raise VppError("form needs login, register, your data or a route", s.loc)

@@ -1,4 +1,5 @@
 """Tests under 'with tests:'. They run against the real server, with an empty database of their own."""
+import dataclasses
 import datetime
 import json
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from . import app as A
 from . import deps, keywords, pg, pgwire, resolve
-from .parser import Name, Quantity, VppError, logical_lines, parse_block
+from .parser import ListOf, Name, Quantity, VppError, logical_lines, parse_block
 
 STEPS = ("as", "sign-out", "add", "change", "remove", "call", "jobs", "wait", "expect-mail", "expect")
 PROMPT = """You are part of the compiler of V++, a programming language. Write the steps of one test for an app.
@@ -47,7 +48,7 @@ Steps, one on each line:
 
 Rules:
 - Each test starts empty, signed out. {login}
-- A date or time can be written as 3 days, for three days from now, or 3 days ago. Today is 0 days. Days are in UTC. A choice is written as status: done. A link is the title of the row it links to. A file is its name, such as "cat.png".
+- A date or time can be written as 3 days, for three days from now, or 3 days ago. Today is 0 days. Days are in UTC. A choice is written as status: done. A link is the title of the row it links to. A list is list("a", "b"), and expect(Task, tags: "a") finds rows whose list has "a". A file is its name, such as "cat.png".
 - Prove the sentence, and also the other side of it: what must stay, or who must still be allowed. At most 25 steps.
 - Use only these steps, and no comments. Put any decision you had to make in "notes", in one or two sentences.
 - If these steps cannot test the sentence, do not test a part of it. """ + resolve.CANNOT
@@ -72,7 +73,7 @@ def fields_of(app):
     for m in app.models.values():
         if m is app.user:
             continue
-        out.append(f"{m.name}: " + "; ".join(f"{f.name} ({'one of ' + ', '.join(f.options) if f.options else 'a ' + f.type}{', may be empty' if f.optional else ''})" for f in m.fields))
+        out.append(f"{m.name}: " + "; ".join(f"{f.name} ({'one of ' + ', '.join(f.options) if f.options else 'a ' + f.kind}{', may be empty' if f.optional else ''})" for f in m.fields))
     return "\n".join(out) or "none"
 
 
@@ -129,12 +130,21 @@ def check(app, s):
                 f = next((f for f in m.fields if f.name == k), None)
                 if not f:
                     raise VppError(f"{m.name} has no field {k!r}", s.loc, keywords.suggest(k, [f.name for f in m.fields]))
+                for x in (v if isinstance(v, ListOf) else [v]) if f.choices else []:
+                    if str(x) not in f.choices:
+                        raise VppError(f"{k} cannot hold {str(x)!r}", s.loc, "choices are " + ", ".join(f.choices))
+                if isinstance(v, ListOf) != (f.type == "list") and (isinstance(v, ListOf) or s.head in ("add", "change") and call is s):
+                    raise VppError(f"{k} is {'not ' if f.type != 'list' else ''}a list", s.loc, f'{k}: list("a", "b")' if f.type == "list" else None)
                 if f.options and str(v) not in f.options:
                     raise VppError(f"{k} cannot be {str(v)!r}", s.loc, "choices are " + ", ".join(f.options))
         if s.head == "change" and not s.kwargs:
             raise VppError("change needs new values", s.loc, 'change(Task, done: true).where(title: "Milk")')
     if s.head == "call" and s.args[0] not in [r.args[0] for r in app.routes]:
         raise VppError(f"the script has no route {s.args[0]!r}", s.loc, keywords.suggest(s.args[0], [r.args[0] for r in app.routes]))
+
+
+def plain(v):
+    return [plain(x) for x in v] if isinstance(v, ListOf) else v.text if isinstance(v, Name) else v
 
 
 class Failed(Exception):
@@ -304,6 +314,9 @@ class Session:
 
     def value(self, f, v, s):
         """A value from the script, the way the server takes it."""
+        if f.type == "list":
+            one = dataclasses.replace(f, type="text" if f.item == "choice" else f.item)
+            return [self.value(one, x, s) for x in v] if isinstance(v, ListOf) else self.value(one, v, s)
         now = datetime.datetime.now(datetime.timezone.utc)
         if isinstance(v, Quantity) and v.kind == "duration" and f.type in ("date", "time"):
             t = now + datetime.timedelta(seconds=A.seconds(v))
@@ -336,6 +349,8 @@ class Session:
         """A value for a field that the test does not care about."""
         if f.optional:
             return None
+        if f.type == "list":
+            return []
         if f.type in self.app.models:
             to = self.app.models[f.type]
             r = self.db.run(f'SELECT id FROM "{to.table}" ORDER BY id DESC LIMIT 1')
@@ -378,6 +393,9 @@ class Session:
                 a, b = (datetime.datetime.fromisoformat(str(x).replace("Z", "+00:00")) for x in (a, b))
                 if abs((a - b).total_seconds()) > 60:
                     return False
+            elif f.type == "list" and not isinstance(v, ListOf):  # one value: it is somewhere in the list
+                if b not in (a or []):
+                    return False
             elif a != b:
                 return False
         return True
@@ -410,7 +428,7 @@ class Session:
     def do_call(self, s):
         from . import backend
         r = next(r for r in self.app.routes if r.args[0] == s.args[0])
-        body = {k: v.text if isinstance(v, Name) else v for k, v in s.kwargs.items()}
+        body = {k: plain(v) for k, v in s.kwargs.items()}
         if backend.verb(r) == "get":
             q = urllib.parse.urlencode({k: str(v).lower() if isinstance(v, bool) else v for k, v in body.items()})
             answer = self.http("GET", s.args[0] + ("?" + q if q else ""))
@@ -418,7 +436,7 @@ class Session:
             answer = self.http("POST", s.args[0], body)
         got = self.done(s, answer)
         for k, v in (s.mod("returns").kwargs if s.mod("returns") else {}).items():
-            have, want = got.get(k), v.text if isinstance(v, Name) else v
+            have, want = got.get(k), plain(v)
             same = abs(have - want) < 1e-9 * max(1, abs(want)) if isinstance(want, (int, float)) and isinstance(have, (int, float)) and not isinstance(want, bool) else have == want
             if not same:
                 raise Failed(s, f"{k} is {json.dumps(have, ensure_ascii=False)}")

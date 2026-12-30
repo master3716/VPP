@@ -35,8 +35,14 @@ with web-ui:
                 line("`image`",
                      "The same for a picture: PNG, JPEG, GIF or WebP. Tables and cards show it.")
                 line("`password`", "A password, stored only as a hash. Only for login data.")
-                line("`ints`", "Many whole numbers. Only for compute.")
-                line("`numbers`", "Many numbers. Only for compute.")
+                line("`list(text)`",
+                     """Many values, in the order they were added. It can hold text, int, number,
+                     date, email and url.""")
+                line("`list(a | b | c)`", "Any of these choices. Each can be picked once.")
+                line("`ints`",
+                     "Many whole numbers. Only for compute, where list(int) means the same.")
+                line("`numbers`",
+                     "Many numbers. Only for compute, where list(number) means the same.")
                 line("`a | b | c`", "One of these choices.")
                 line("`Project`", "A link to a row of other data.")
 

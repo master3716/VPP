@@ -4,7 +4,7 @@ import re
 
 from . import app as A
 from . import race
-from .parser import VppError
+from .parser import ListOf, VppError
 
 SQL = {"text": "TEXT", "long": "TEXT", "email": "TEXT", "url": "TEXT", "file": "TEXT", "image": "TEXT", "choice": "TEXT", "int": "BIGINT",
        "number": "DOUBLE PRECISION", "bool": "BOOLEAN", "date": "DATE", "time": "TIMESTAMPTZ"}
@@ -30,14 +30,20 @@ def ident(n):
 
 
 def rust_type(f):
+    if f.type == "list":
+        return f"Vec<{RUST[f.item]}>"
     return RUST.get(f.type, "i64")
 
 
 def default_of(f):
+    if f.type == "list":
+        return f.default or ListOf()
     return False if f.type == "bool" and f.default is None and not f.optional else f.default
 
 
 def rust_literal(f, d):
+    if isinstance(d, ListOf):
+        return "vec![" + ", ".join(repr(float(v)) if f.item == "number" else rs(v) + ".to_string()" if isinstance(v, str) else str(v) for v in d) + "]"
     if isinstance(d, bool):
         return str(d).lower()
     if f.type == "number":
@@ -45,6 +51,10 @@ def rust_literal(f, d):
     if isinstance(d, str):
         return rs(d) + ".to_string()"
     return str(d)
+
+
+def sql_type(f):
+    return SQL[f.item] + "[]" if f.type == "list" else SQL[f.type]
 
 
 def owned(m):
@@ -91,12 +101,14 @@ def schema_lines(app):
                 t = f'BIGINT{"" if f.optional else " NOT NULL"} REFERENCES "{r.table}"(id)' + (
                     " ON DELETE SET NULL" if f.optional else " ON DELETE CASCADE" if m.guard and m.guard.name == "follows" and m.guard.args[0].text == f.name else "")
             else:
-                t = SQL[f.type] + ("" if f.optional else " NOT NULL")
+                t = sql_type(f) + ("" if f.optional else " NOT NULL")
                 d = default_of(f)
                 if d is not None:
-                    t += " DEFAULT " + (str(d).upper() if isinstance(d, bool) else q(d) if isinstance(d, str) else str(d))
+                    t += " DEFAULT " + default_sql(f)
                 if f.type == "choice":
                     t += f' CHECK ("{f.name}" IN ({", ".join(q(o) for o in f.options)}))'
+                if f.choices:
+                    t += f' CHECK ("{f.name}" <@ ARRAY[{", ".join(q(o) for o in f.choices)}]::TEXT[])'
                 if m is app.user and f.name == "email":
                     t += " UNIQUE"
             L.append((f'    "{f.name}" {t},', f.loc))
@@ -153,6 +165,8 @@ def fixed_lines(app):
 
 def default_sql(f):
     d = default_of(f)
+    if isinstance(d, ListOf):
+        return f"ARRAY[{', '.join(q(v) if isinstance(v, str) else str(v) for v in d)}]::{sql_type(f)}"
     return "" if d is None else str(d).upper() if isinstance(d, bool) else q(d) if isinstance(d, str) else str(d)
 
 
@@ -175,7 +189,7 @@ def tables(app, f):
                 gone = " ON DELETE SET NULL" if x.optional else " ON DELETE CASCADE" if m.guard and m.guard.name == "follows" and m.guard.args[0].text == x.name else ""
                 col(x.name, "BIGINT", x.loc, x.was, x.optional, link=f'REFERENCES "{app.models[x.type].table}"(id){gone}')
             else:
-                col(x.name, SQL[x.type], x.loc, x.was, x.optional, default_sql(x), x.options, unique=m is app.user and x.name == "email")
+                col(x.name, sql_type(x), x.loc, x.was, x.optional, default_sql(x), x.options or x.choices, unique=m is app.user and x.name == "email")
         if owned(m):
             col("owner_id", "BIGINT", m.crud.mod("owned").loc, link=f'REFERENCES "{app.user.table}"(id) ON DELETE CASCADE')
         if m is app.user and app.admins:
@@ -331,6 +345,11 @@ def models(app):
             f.w(f"    pub {ident(x.name)}: {f'Option<{t}>' if opt else t},", x.loc)
         f.w(f"}}\n\nimpl {inp} {{\n    #[allow(dead_code)]\n    pub fn check(&self) -> Result<(), AppError> {{", loc)
         for x in m.fields:
+            if x.type == "list":
+                f.w(f"        if let Some(v) = &self.{ident(x.name)} {{", x.loc)
+                for l in list_rules(x.item, x.choices, A.label(x.name)):
+                    f.w("            " + l, x.loc)
+                f.w("        }", x.loc)
             if x.type not in TEXTY:
                 continue
             opt = x.optional or default_of(x) is not None
@@ -366,6 +385,26 @@ def models(app):
             f.w("            .fetch_one(&mut *tx).await?;\n        tx.commit().await?;\n        Ok(user)\n    }" if app.admins
                 else "            .fetch_one(&app.db).await?)\n    }", loc)
         f.w("}", loc)
+
+
+def list_rules(item, choices, lab):
+    """Rust lines that check a list called v."""
+    def no(test, why):
+        return f"if {test} {{ return Err(AppError::bad({rs(f'{lab}: {why}')})); }}"
+    out = [no("v.len() > 200", "at most 200 values")]
+    if choices:
+        out.append(no(f"v.iter().any(|x| ![{', '.join(rs(o) for o in choices)}].contains(&x.as_str()))", "pick from the choices"))
+        out.append(no("v.iter().enumerate().any(|(i, x)| v[..i].contains(x))", "pick each choice once"))
+    elif item in LIMITS:
+        out.append(no("v.iter().any(|x| x.trim().is_empty())", "a value is empty"))
+        out.append(no(f"v.iter().any(|x| x.chars().count() > {LIMITS[item]})", "a value is too long"))
+        if item == "email":
+            out.append(no("!v.iter().all(|x| looks_like_email(x.trim()))", "use email addresses"))
+        if item == "url":
+            out.append(no("!v.iter().all(|x| looks_like_url(x))", "each must start with https:// or http://"))
+    elif item == "number":
+        out.append(no("!v.iter().all(|x| x.is_finite())", "use numbers"))
+    return out
 
 
 def columns(m):
@@ -728,10 +767,16 @@ def route(app, f, s):
     f.w(f"#[derive(Deserialize, Serialize)]\npub struct {st} {{", s.loc)
     takes = s.mod("takes").kwargs
     for k, v in takes.items():
-        f.w(f"    {ident(k)}: {RUST.get(v.text, 'String')},", s.mod("takes").loc)
+        f.w(f"    {ident(k)}: {'Vec<' + RUST[v[0].text] + '>' if isinstance(v, ListOf) else RUST.get(v.text, 'String')},", s.mod("takes").loc)
     ext = f"Query(input): Query<{st}>" if verb(s) == "get" else f"Body(input): Body<{st}>"
     f.w(f"}}\n\npub async fn {fn}(State(app): State<App>, {sess}{ext}) -> Result<Json<Value>, AppError> {{", s.loc)
     for k, v in takes.items():
+        if isinstance(v, ListOf):
+            f.w(f"    {{\n        let v = &input.{ident(k)};", s.mod("takes").loc)
+            for l in list_rules(v[0].text, [], A.label(k)):
+                f.w("        " + l, s.mod("takes").loc)
+            f.w("    }", s.mod("takes").loc)
+            continue
         if v.text in LIMITS:
             f.w(f"    if input.{ident(k)}.trim().is_empty() || input.{ident(k)}.chars().count() > {LIMITS[v.text]} {{\n"
                 f"        return Err(AppError::bad({rs(f'{A.label(k)} is empty or too long')}));\n    }}", s.mod("takes").loc)

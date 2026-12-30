@@ -467,7 +467,7 @@ class Terminal(Base):
             self.assertIn(message, " ".join(does.problems(self.DOES + "\n" + more)), more)
 
     def test_buttons_know_where_they_go(self):
-        for line, message in (('button("X").to("Nowhere")', "no screen called"), ('button("X")', r"needs .to\(\) or .runs"), ('link("X").to("javascript:alert(1)")', "no screen called"),
+        for line, message in (('button("X").to("Nowhere")', "no screen called"), ('button("X").to("Nowhere").runs("ls")', r"needs .to\(\) or .runs"), ('link("X").to("javascript:alert(1)")', "no screen called"),
                               ('row.edit("x"):\n            text("x")', "no code of its own")):
             with self.assertRaisesRegex(VppError, message):
                 app = compiler.load(self.script('with tui:\n    screen("Home"):\n        ' + line + "\n"), pending_ok=True)
@@ -673,6 +673,50 @@ class Backups(Base):
         self.assertEqual(len(list(saved.glob("*.dump"))), 2)
 
 
+class Lists(Base):
+    DATA = 'app("X")\ndata Task:\n    title: text\n    '
+
+    def load(self, line, rest=""):
+        return compiler.load(self.script(self.DATA + line + "\n" + rest))
+
+    def test_the_types(self):
+        app = self.load('tags: list(text) = list("a", "it\'s")\n    days: list(mon | tue) = list(tue)\n    marks: list(number)\n    on: list(date)',
+                        'with backend:\n    crud(Task)\nwith web-ui:\n    page("H", "/"):\n        form(Task)\nwith tui:\n    screen("H"):\n        form(Task)\n')
+        out = compiler.generate(app)
+        all_ = {k: f.text() for k, f in out.files.items()}
+        rust = "".join(t for k, t in all_.items() if k.startswith("backend/") and k.endswith(".rs"))
+        for part in ("Vec<String>", "Vec<f64>", "Vec<NaiveDate>", "at most 200 values", "pick each choice once"):
+            self.assertIn(part, rust)
+        self.assertIn('Kind::List("choice")', "".join(t for k, t in all_.items() if k.startswith("tui/")))
+        self.assertIn("'it''s'", "".join(all_.values()))
+        self.assertIn('("mon" | "tue")[]', "".join(t for k, t in all_.items() if k.startswith("web/")))
+
+    def test_mistakes(self):
+        for line, message in (("tags: list", "say what is in the list"), ("tags: list(text)?", "needs no ?"), ("tags: list(Task)", "cannot hold links"),
+                              ("tags: list(bool)", "cannot hold 'bool'"), ("tags: list(a | a)", "two choices are the same"), ("tags: list(int) = list(1.5)", "cannot have that default"),
+                              ("tags: list(a | b) = list(c)", "cannot have that default"), ('tags: list(text) = "a"', "cannot have that default"), ("tags: list(text", "never closed")):
+            self.fails(self.DATA + line + "\n" + WEB + '        text("a")\n', message)
+
+    def test_routes_and_compute(self):
+        route = 'with backend:\n    route("/api/x").takes(a: list({})){}.returns(b: int).does("count them")\n'
+        app = compiler.load(self.script('app("X")\n' + route.format("text", "")), pending_ok=True)
+        self.assertIn("a (list(text))", " ".join(str(vars(r)) for r in app.requests))
+        self.fails('app("X")\n' + route.format("text", ".method(get)"), "cannot take a list")
+        self.fails('app("X")\n' + route.format("Task", ""), "say what is in the list")
+        asks = [[r.id for r in compiler.load(self.script(f'app("X")\nwith backend:\n    compute("/api/x").takes(a: {t}).returns(b: int).does("add them")\n'), pending_ok=True).requests] for t in ("ints", "list(int)")]
+        self.assertEqual(*asks)  # the same question, so nobody's AI is asked again
+
+
+class Buttons(Base):
+    def test_a_button_may_do_nothing(self):
+        out = compiler.generate(compiler.load(self.script(WEB + '        button("Soon")\n        icon-button(trash, "Soon")\n')))
+        page = out.files["web/src/pages/Page0.tsx"].text()
+        self.assertNotIn("to=", page)
+        self.assertNotIn("calls=", page)
+        out = compiler.generate(compiler.load(self.script('with tui:\n    screen("Home"):\n        button("Soon")\n')))
+        self.assertIn("Go::Nowhere", "".join(f.text() for k, f in out.files.items() if k.startswith("tui/")))
+
+
 class Icons(Base):
     def test_only_used_icons_are_shipped(self):
         out = compiler.generate(compiler.load(self.script(WEB + '        icon-button(trash, "Delete").to("/")\n')))
@@ -685,7 +729,7 @@ class Icons(Base):
 
     def test_mistakes(self):
         for line, message in (('icon-button(trsh, "Delete").to("/")', "did you mean 'trash'"), ('icon-button("trash", "Delete").to("/")', "the name of an icon"),
-                              ('icon-button(trash).to("/")', "needs text in quotes"), ('icon-button(trash, "Delete")', "needs .to() or .calls()")):
+                              ('icon-button(trash).to("/")', "needs text in quotes"), ('button("X").to("/").calls("/api/x")', "cannot have both .to() and .calls()")):
             self.fails(WEB + f"        {line}\n", message)
 
 

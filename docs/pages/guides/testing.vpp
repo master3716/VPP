@@ -61,6 +61,7 @@ with web-ui:
                 line("`call(\"/api/stats\").returns(open: 1)`", "Calls a route, and checks the answer.")
                 line("`jobs()`", "Runs every timed job once, now.")
                 line("`expect(Task, ...)`", "This person must see such a row. Add `.count(2)` or `.none()`.")
+                line("`expect(Task, tags: \"home\")`", "The list must have this value in it. `tags: list(\"home\")` means exactly this list.")
                 line("`expect-mail(\"Dana\").says(\"...\")`", "Dana must have an email with these words.")
             text("[Every test word](/tests)")
 

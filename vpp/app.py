@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from . import keywords, parts, race, resolve
 from .emit import Output
-from .parser import SECONDS, Name, VppError
+from .parser import ListOf, Name, SECONDS, VppError
 
 RESERVED = {"is_admin", "id", "created_at", "owner_id", "password_hash", "page", "size", "q"}
 RUST_WORDS = set("as async await box break const continue dyn else enum extern false final fn for if impl in let loop "
@@ -81,6 +81,7 @@ INSIDE = {  # what the AI is told about the HTML of a part
     "chart": ".card, dl, dt, dd, .bar",
     "progress": ".progress, progress, .muted",
 }
+ITEMS = ("text", "int", "number", "email", "url", "date")  # what a list can hold
 ROWS_INSIDE = {
     "table": 'table, thead th[data-field="name"], tbody tr, td[data-field="name"], .badge, .btn',
     "cards": '.card, .card h3, dl > div[data-field="name"], dt, dd, .badge, .btn',
@@ -198,6 +199,17 @@ class App:
                 if f.name in seen:
                     raise VppError(f"{m.name} has two fields called {f.name!r}", f.loc)
                 seen.add(f.name)
+                if f.type == "list":
+                    if f.optional:
+                        raise VppError("a list needs no ?, because it may be empty already", f.loc)
+                    if f.item in self.models:
+                        raise VppError(f"a list cannot hold links to {f.item}", f.loc, f"make other data for it, such as data {m.name}{f.item}: {m.snake}: {m.name}, {self.models[f.item].snake}: {f.item}")
+                    if not f.choices and f.item not in ITEMS:
+                        raise VppError(f"a list cannot hold {f.item!r}", f.loc, "it can hold " + ", ".join(ITEMS) + ", or choices such as list(red | green)")
+                    if len(set(f.choices)) != len(f.choices):
+                        raise VppError("two choices are the same", f.loc)
+                    self.check_list(f)
+                    continue
                 if f.type not in keywords.TYPES and f.type != "choice" and f.type not in self.models:
                     raise VppError(f"unknown type {f.type!r}", f.loc,
                                    keywords.suggest(f.type, list(keywords.TYPES) + list(self.models)))
@@ -207,6 +219,16 @@ class App:
                     raise VppError("two choices are the same", f.loc)
                 self.check_default(f)
         self.files = None
+
+    def check_list(self, f):
+        d = f.default
+        if d is None:
+            return
+        good = {"int": lambda v: type(v) is int, "number": lambda v: type(v) in (int, float), "choice": lambda v: isinstance(v, Name) and v.text in f.choices,
+                "date": lambda v: False}.get(f.item, lambda v: isinstance(v, str))
+        if not isinstance(d, ListOf) or not all(good(v) for v in d):
+            raise VppError(f"{f.name} cannot have that default", f.loc, f'such as {f.name}: list(text) = list("home", "work")')
+        f.default = ListOf(v.text if isinstance(v, Name) else v for v in d)
 
     def check_default(self, f):
         d = f.default
@@ -277,7 +299,7 @@ class App:
                 out.decide(self.mail.loc, "People can ask for a link to choose a new password. It works once, for an hour.")
         if self.google:
             for f in self.user.fields:
-                if f.type != "password" and f.name != "email" and f is not self.google_name() and not f.optional and f.default is None and f.type != "bool":
+                if f.type != "password" and f.name != "email" and f is not self.google_name() and not f.optional and f.default is None and f.type not in ("bool", "list"):
                     raise VppError(f"Google does not tell us {f.name!r}", f.loc, "add ? or a default to it, or remove .google()")
             out.decide(self.google.loc, "The server needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from console.cloud.google.com, and APP_URL, the address that people open.")
         for m in self.models.values():
@@ -337,9 +359,21 @@ class App:
                 if not s.mod("returns"):
                     raise VppError(f"{s.head} needs .returns() to say what it answers with", s.loc, ".returns(total: int)")
                 if s.head == "compute":
+                    for k, v in (s.mod("takes").kwargs if s.mod("takes") else {}).items():
+                        if isinstance(v, ListOf) and [str(x) for x in v] in (["int"], ["number"]):
+                            s.mod("takes").kwargs[k] = Name(f"{v[0]}s")
+                    if any(isinstance(v, ListOf) for m in ("takes", "returns") if s.mod(m) for v in s.mod(m).kwargs.values()):
+                        raise VppError("compute only takes lists of int or number, and returns no lists", s.loc)
                     self.check_compute(s)
                 for m in ("takes", "returns"):
                     for k, v in (s.mod(m).kwargs if s.mod(m) else {}).items():
+                        if isinstance(v, ListOf):
+                            what = str(v[0]) if len(v) == 1 and isinstance(v[0], Name) else ""
+                            if what not in ITEMS or not re.fullmatch("[a-z][a-z0-9_]*", k):
+                                raise VppError(f".{m}: say what is in the list {k!r}", s.loc, f"such as {k}: list(text)")
+                            if m == "takes" and s.mod("method") and s.mod("method").args[0].text == "get":
+                                raise VppError("a get route cannot take a list", s.loc, "use .method(post)")
+                            continue
                         if s.head == "compute" and m == "takes" and isinstance(v, Name) and v.text in keywords.LIST_TYPES:
                             continue
                         if isinstance(v, Name) and v.text in ("file", "image"):
@@ -532,7 +566,7 @@ class App:
         args = ", ".join(a.text if isinstance(a, Name) else json.dumps(a, ensure_ascii=False) for a in s.args)
         args += "".join(f", {k}: {v}" for k, v in s.kwargs.items())
         m = self.models.get(s.args[-1 if s.head in ("stat", "progress") else 0].text) if (always or s.head in ROWS_INSIDE) and s.args and isinstance(s.args[-1 if s.head in ("stat", "progress") else 0], Name) else None
-        fields = "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in self.models else 'date, such as 2026-12-31' if x.type == 'date' else x.type}"
+        fields = "; ".join(f"{x.name} ({'one of ' + ', '.join(x.options) if x.options else 'id of a ' + x.type if x.type in self.models else 'date, such as 2026-12-31' if x.type == 'date' else x.kind}"
                            f"{', or null' if x.optional else ''})" for x in m.fields) if m else ""
         return f"{s.head}({args})", fields
 

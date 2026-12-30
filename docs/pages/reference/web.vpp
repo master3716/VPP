@@ -383,7 +383,10 @@ with web-ui:
                 line("`cells`", "Text in quotes, one or more")
 
         section("button"):
-            text("A button. button(login) and button(logout) know what to do.")
+            text("""
+                A button. button(login) and button(logout) know what to do. Without .to() or
+                .calls() it does nothing yet.
+            """)
             code("""
                 button("Start").to("/start")
                 button("Start").to("/start").style("friendly")

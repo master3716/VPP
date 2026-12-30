@@ -37,6 +37,7 @@ type Res<T> = Result<T, sqlx::Error>;
 fn q(s: &str) -> String { format!("\"{}\"", s.replace('"', "\"\"")) }
 fn text(s: &str) -> String { format!("'{}'", s.replace('\'', "''")) }
 fn words(kind: &str) -> &str {
+    if kind.ends_with("[]") { return "a list"; }
     match kind { "TEXT" => "text", "BIGINT" => "a whole number", "DOUBLE PRECISION" => "a number", "BOOLEAN" => "yes or no", "DATE" => "a date", _ => "a time" }
 }
 fn real(kind: &str) -> &str { if kind == "TIMESTAMPTZ" { "timestamp with time zone" } else { kind } }
@@ -44,6 +45,7 @@ fn real(kind: &str) -> &str { if kind == "TIMESTAMPTZ" { "timestamp with time zo
 impl Col {
     fn check(&self, table: &str) -> String {
         let list: Vec<String> = self.choices.iter().map(|c| text(c)).collect();
+        if self.kind.ends_with("[]") { return format!("ALTER TABLE {} ADD CONSTRAINT {} CHECK ({} <@ ARRAY[{}]::TEXT[])", q(table), q(&format!("{table}_{}_check", self.name)), q(self.name), list.join(", ")); }
         format!("ALTER TABLE {} ADD CONSTRAINT {} CHECK ({} IN ({}))", q(table), q(&format!("{table}_{}_check", self.name)), q(self.name), list.join(", "))
     }
     fn define(&self) -> String {
@@ -103,7 +105,7 @@ async fn rules(db: &mut PgConnection, t: &Table, c: &Col) -> Res<()> {
 async fn alter(db: &mut PgConnection, t: &'static Table, p: &mut Plan) -> Res<()> {
     let table = q(t.name);
     let rows = count(db, &format!("SELECT COUNT(*) FROM {table}")).await?;
-    let read = "SELECT column_name::text, data_type::text, is_nullable = 'YES', column_default IS NOT NULL FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position";
+    let read = "SELECT column_name::text, CASE WHEN data_type <> 'ARRAY' THEN data_type::text ELSE CASE udt_name WHEN '_text' THEN 'text[]' WHEN '_int8' THEN 'bigint[]' WHEN '_float8' THEN 'double precision[]' WHEN '_date' THEN 'date[]' ELSE 'other' END END, is_nullable = 'YES', column_default IS NOT NULL FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position";
     let mut have: Vec<(String, String, bool, bool)> = sqlx::query_as(read).bind(t.name).fetch_all(&mut *db).await?;
     // Every link and rule is made again, so a changed one is right.
     for r in sqlx::query("SELECT conname::text AS name FROM pg_constraint WHERE conrelid = to_regclass(quote_ident($1)) AND contype IN ('f', 'c')").bind(t.name).fetch_all(&mut *db).await? {
@@ -133,7 +135,10 @@ async fn alter(db: &mut PgConnection, t: &'static Table, p: &mut Plan) -> Res<()
         if !kind.eq_ignore_ascii_case(real(c.kind)) {
             let broken = if c.kind == "BIGINT" && kind == "double precision" { count(db, &format!("SELECT COUNT(*) FROM {table} WHERE {name} <> trunc({name}::numeric)")).await? } else { 0 };
             let mut try_it = db.begin().await?;
-            let ok = broken == 0 && run(&mut try_it, &format!("ALTER TABLE {table} ALTER COLUMN {name} TYPE {} USING {name}::{}", c.kind, c.kind)).await.is_ok();
+            let (was_list, list) = (kind.ends_with("[]"), c.kind.ends_with("[]"));
+            // One value becomes a list with that value. A list never becomes one value, because the others would be lost.
+            let using = if list && !was_list { format!("CASE WHEN {name} IS NULL OR {name}::TEXT = '' THEN '{{}}' ELSE ARRAY[{name}]::{} END", c.kind) } else { format!("{name}::{}", c.kind) };
+            let ok = broken == 0 && (list || !was_list) && run(&mut try_it, &format!("ALTER TABLE {table} ALTER COLUMN {name} TYPE {} USING {using}", c.kind)).await.is_ok();
             if !ok {
                 try_it.rollback().await?;
                 p.stop.push(format!("{}: {label} cannot become {}, because some rows hold something else. Give the new field another name, and copy what you need.", c.at, words(c.kind)));
@@ -159,7 +164,8 @@ async fn alter(db: &mut PgConnection, t: &'static Table, p: &mut Plan) -> Res<()
         }
         if !c.choices.is_empty() {
             let list: Vec<String> = c.choices.iter().map(|c| text(c)).collect();
-            let gone: Vec<(String, i64)> = sqlx::query_as(&format!("SELECT {name}, COUNT(*) FROM {table} WHERE {name} NOT IN ({}) GROUP BY 1 ORDER BY 1 LIMIT 5", list.join(", "))).fetch_all(&mut *db).await?;
+            let from = if c.kind.ends_with("[]") { format!("(SELECT unnest({name}) AS {name} FROM {table}) x") } else { table.clone() };
+            let gone: Vec<(String, i64)> = sqlx::query_as(&format!("SELECT {name}, COUNT(*) FROM {from} WHERE {name} NOT IN ({}) GROUP BY 1 ORDER BY 1 LIMIT 5", list.join(", "))).fetch_all(&mut *db).await?;
             if !gone.is_empty() {
                 let said: Vec<String> = gone.iter().map(|(v, n)| format!("{n} row(s) hold {v:?}")).collect();
                 p.stop.push(format!("{}: {label} does not have the choice any more, but {}. Keep the choice, or change those rows first.", c.at, said.join(" and ")));

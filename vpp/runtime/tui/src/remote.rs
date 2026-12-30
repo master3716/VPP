@@ -63,6 +63,7 @@ fn clean(s: &str) -> String { s.chars().filter(|c| *c == '\n' || !c.is_control()
 /// A row the way the parts know it: times on this computer's clock, as text.
 fn arrived(d: &crate::engine::Data, mut r: Record) -> Record {
     for f in d.fields {
+        if let Some(Value::Array(a)) = r.get_mut(f.name) { for v in a { if let Value::String(s) = v { *s = clean(s); } } continue; }
         let Some(Value::String(s)) = r.get_mut(f.name) else { continue };
         *s = match f.kind {
             Kind::Time => chrono::DateTime::parse_from_rfc3339(s).map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default(),

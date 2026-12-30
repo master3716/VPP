@@ -207,7 +207,7 @@ with web-ui:
         section("button"):
             text("""
                 A button. Tab goes to it, and Enter presses it. It opens a screen or an address, or
-                runs a command.
+                runs a command. Without .to() or .runs() it does nothing yet.
             """)
             code("""
                 button("Run the tests").runs("cargo test")
