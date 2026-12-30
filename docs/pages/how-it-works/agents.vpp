@@ -37,6 +37,8 @@ with web-ui:
                      "Any command that reads a question and prints an answer",
                      "Whatever it uses")
 
+            note("Claude is the agent we test and support. The others should work, and we fix what we hear about.")
+
         section("Commands"):
             code("""
                 vpp compiler                    # what is set now?

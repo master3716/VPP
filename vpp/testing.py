@@ -47,7 +47,7 @@ Steps, one on each line:
 
 Rules:
 - Each test starts empty, signed out. {login}
-- A date or time can be written as 3 days, for three days from now, or 3 days ago. Today is 0 days. Days are in UTC. A choice is written without quotes, such as status: done. A link is the title of the row it links to. A file is its name, such as "cat.png".
+- A date or time can be written as 3 days, for three days from now, or 3 days ago. Today is 0 days. Days are in UTC. A choice is written as status: done. A link is the title of the row it links to. A file is its name, such as "cat.png".
 - Prove the sentence, and also the other side of it: what must stay, or who must still be allowed. At most 25 steps.
 - Use only these steps, and no comments. Put any decision you had to make in "notes", in one or two sentences.
 - If these steps cannot test the sentence, do not test a part of it. """ + resolve.CANNOT

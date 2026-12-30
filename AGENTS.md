@@ -53,6 +53,8 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `tests/everything/` | Scripts that use every terminal word and `.edit()`, compiled for real by `tools/check.py` |
 | `tests/live.py` | Starts generated servers for real: data changes, the tests in `server.vpp`, a terminal app on a server, and attacks on accounts and uploads |
 | `tests/online.py` | Puts an app online with Docker and in Kubernetes, and restores a backup. Runs on GitHub |
+| `tests/evaluate/`, `tools/evaluate.py` | 54 sentences that measure how well an agent does the AI's part |
+| `tools/holes.py` | Looks up the libraries in apps in a database of security holes, every week on GitHub |
 | `tests/stable/` | Scripts and lockfiles of released versions. **Never change them.** They must never ask the AI again |
 
 ## Rules that are easy to break
@@ -102,4 +104,4 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 
 ## Known gaps
 
-- Real sign-ins were not tested for every agent in `agents.py`.
+- Claude is the agent we support. The others are best effort: real sign-ins were not tested for each of them.

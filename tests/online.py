@@ -149,7 +149,13 @@ def kubernetes():
     sh(*install, "--set", "app.replicas=2")
     reach()
     there(p, file, "an update keeps the data, and two copies start together")
-    names = [ln.split()[-1] for ln in sh("sh", "helm/restore.sh").splitlines() if ln.endswith(".dump")]
+    for _ in range(30):
+        names = [ln.split()[-1] for ln in sh("sh", "helm/restore.sh").splitlines() if ln.endswith(".dump")]
+        if names:
+            break
+        time.sleep(5)
+    else:
+        sh("kubectl", "logs", "statefulset/notes-postgres", "-c", "backup")
     check("the timer made a backup", names, names)
     sh("kubectl", "exec", "statefulset/notes-postgres", "-c", "backup", "--", "sh", "/scripts/backup.sh", "now")
     name = [ln.split()[-1] for ln in sh("sh", "helm/restore.sh").splitlines() if "before-" in ln][0]

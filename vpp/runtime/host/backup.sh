@@ -40,11 +40,12 @@ restore)
 "")
   trap 'exit 0' TERM INT
   while :; do
+    pause=60
     newest=$(find /backups -maxdepth 1 -name '2*.dump' -printf '%T@\n' | sort -n | tail -n 1 | cut -d. -f1)
     if [ $(($(date +%s) - ${newest:-0})) -ge "$gap" ]; then
-      if save ""; then trim 2 "$keep"; fi
+      if save ""; then trim 2 "$keep"; else pause=10; fi
     fi
-    sleep 60 &
+    sleep "$pause" &
     wait $!
   done
   ;;

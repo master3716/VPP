@@ -1,10 +1,13 @@
 with web-ui:
     page("What does not work yet", "/limits").group("How it works"):
-        hero("What does not work yet", "This is version 0.3. These are the gaps to know about.")
+        hero("What does not work yet", "This is version 0.4. These are the gaps to know about.")
             .picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
         list(
             """**Links to users.** A field cannot link to the login data. Use `.owned()` to give
             each user their own rows.""",
+            """**Security.** We attack the generated server in our own tests, and check its
+            libraries every week. Nobody outside the project has reviewed it.""",
+            "**Agents.** Claude is tested and supported. The others are best effort.",
             "**Accounts.** Google is the only other service people can sign in with.",
             """**Files.** They are kept in the database, up to 10 MB each. That suits pictures and
             documents, not videos.""",

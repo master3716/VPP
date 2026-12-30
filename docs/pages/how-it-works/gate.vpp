@@ -83,6 +83,31 @@ with web-ui:
                 shipped by accident.
             """)
 
+        section("How well it works"):
+            text("""
+                In December 2026, Claude Opus 5.6 got 54 sentences of every kind: routes, jobs,
+                emails, tests, pages, terminal parts and calculations.
+            """)
+            static-table("What happened", "How many"):
+                line("The code passed the compiler's checks at once", "51 of 54")
+                line("It broke a rule about C++ headers, which is now allowed", "1 of 54")
+                line("It said that the sentence is not possible, and why", "2 of 54")
+                line("The accepted code compiled", "all 52")
+            text("""
+                The server code and the calculations also passed every test that a person wrote.
+                The pages and terminal parts have no such tests, so we opened them and looked.
+            """)
+            text("""
+                One of the two impossible ones was a gap in V++, and works now. Then we hid 4 bugs
+                between 53 correct pieces of code, such as a missing check for whose rows they are.
+                Each of the three reviewers found all 4, and none of them refused correct code.
+            """)
+            text("""
+                This was one run, with exact sentences and one model as author and reviewer. Vague
+                sentences do worse, and so do smaller models. To measure your own agent, run
+                `python tools/evaluate.py` in the V++ repository.
+            """)
+
         section("What it cannot promise"):
             note("""Reviewers read the code, and all of them can miss the same bug. A
                  [test](/testing) runs it, so write one for what matters. The gate also trusts the lockfile, so review changes to it as you

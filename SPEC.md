@@ -135,7 +135,7 @@ Still to design: following a problem in a running app back to the script.
 
 **Step 2: a full login app. Done.** `examples/login.vpp` compiles into a working Rust backend and React frontend.
 
-**Also built:** a language server with VS Code and Neovim plugins, RabbitMQ, timed jobs, custom routes, Helm charts, terminal apps and static websites.
+**Also built:** tests that run on the real server, data changes that never lose rows, email, uploads, Google sign-in, one-server hosting with backups, a language server with VS Code and Neovim plugins, RabbitMQ, timed jobs, custom routes, Helm charts, terminal apps and static websites.
 
 ## 10. Choices made in the prototype
 
