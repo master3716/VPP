@@ -33,7 +33,7 @@ def cmd_new(a):
     if p.exists():
         raise VppError(f"{p} already exists")
     p.write_text(project.single(p.stem), encoding="utf-8", newline="\n")
-    print(f"Vee wrote {p} for you. Next: vpp run {p}")
+    print(f"Vee made {p}, with one empty page. Next: vpp run {p}")
 
 
 def cmd_check(a):
@@ -315,7 +315,7 @@ def main(argv=None):
     c = cmd("init", cmd_init, "start a project in this folder, or in a new one", file=False)
     c.add_argument("folder", nargs="?", help="a new folder for the project (default: this one)")
     c.add_argument("--kind", choices=list(project.KINDS), default="app", help="app: a web app with accounts and a database (default). site: a website. tui: a terminal app")
-    cmd("new", cmd_new, "write a small starter script, in one file")
+    cmd("new", cmd_new, "start a script in one file")
     cmd("check", cmd_check, "look for mistakes without building")
     c = cmd("build", cmd_build, "check that agents agree, then build everything", out=True)
     u = cmd("run", cmd_run, "build the script, then run it", out=True)

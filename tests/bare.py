@@ -60,6 +60,13 @@ def session(app, first):
     assert ("Getting PostgreSQL" in text) == first
 
 
+FILLED = {
+    "data.vpp": "data User: email, password\n\ndata Note:\n    title: text\n    body: long?\n",
+    "backend.vpp": "with backend:\n    login(User)\n    crud(Note).owned()\n",
+    "pages/home.vpp": 'with web-ui:\n    page("Welcome", "/"):\n        form(register)\n    page("Notes", "/notes").private():\n        form(Note)\n        cards(Note)\n',
+}
+
+
 def main():
     here = Path(tempfile.mkdtemp(prefix="bare pc "))
     keep = [r"C:\Windows\System32", r"C:\Windows"] if WINDOWS else ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
@@ -67,6 +74,8 @@ def main():
     for name in ("node", "cargo", "postgres", *([] if sys.platform == "darwin" else ["cc", "gcc", "clang"])):
         assert not shutil.which(name), f"{name} is on this computer, so this test shows nothing"
     subprocess.run([*VPP, "init", "app"], cwd=here, check=True)
+    for name, text in FILLED.items():  # what someone would write next
+        (here / "app" / name).write_text(text, encoding="utf-8")
     session(here / "app", True)
     session(here / "app", False)
     if os.environ.get("VPP_PROGRAM"):

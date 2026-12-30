@@ -5,7 +5,7 @@ with web-ui:
              --help to any of them to see its options.""")
         static-table("Command", "What it does"):
             line("`vpp init`", "Starts a project in this folder, or in a new one.")
-            line("`vpp new`", "Writes a small starter script, in one file.")
+            line("`vpp new`", "Starts a script in one file, with one empty page.")
             line("`vpp check`", "Looks for mistakes without building.")
             line("`vpp run`",
                  "Builds the script and starts it, with the database and queue it needs.")

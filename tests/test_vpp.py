@@ -88,9 +88,8 @@ class Same(Base):
             self.assertEqual(compiler.generate(compiler.load(s)).unjustified(), [])
 
     def test_starter_needs_no_ai(self):
-        app = compiler.load(self.script(project.single("notes")), pending_ok=True)
-        self.assertEqual(app.pending, [])
-        self.assertIn("backend/src/main.rs", compiler.generate(app).files)
+        app = compiler.load(self.script(project.single("notes")))
+        self.assertIn("web/src/main.tsx", compiler.generate(app).files)
 
     def test_old_files_are_removed(self):
         two = WEB + '        text("a")\n    page("More", "/more"):\n        text("b")\n'
@@ -143,10 +142,18 @@ class Projects(Base):
             self.assertEqual(app.prog.name, "My " + kind)
             compiler.generate(app)
 
+    def test_it_is_only_a_start(self):
+        self.quiet("shop", "app")
+        made = sorted(str(p.relative_to(self.dir / "shop")).replace(os.sep, "/") for p in (self.dir / "shop").rglob("*"))
+        self.assertEqual(made, [".gitignore", "backend.vpp", "data.vpp", "images", "main.vpp", "pages", "pages/home.vpp", "tests.vpp"])
+        app = compiler.load(self.dir / "shop" / "main.vpp")
+        self.assertEqual((dict(app.models), list(app.prog.targets)), ({}, ["web-ui"]))
+        self.assertLess(sum(len(p.read_text().splitlines()) for p in (self.dir / "shop").rglob("*.vpp")), 15)
+
     def test_init_here_leaves_other_files_alone(self):
-        (self.dir / "README.md").write_text("mine")
+        (self.dir / ".gitignore").write_text("mine")
         self.quiet(None, "site")
-        self.assertEqual((self.dir / "README.md").read_text(), "mine")
+        self.assertEqual((self.dir / ".gitignore").read_text(), "mine")
         with self.assertRaisesRegex(VppError, "already exists"):
             self.quiet(None, "site")
 
@@ -165,11 +172,11 @@ class Projects(Base):
         with self.assertRaisesRegex(VppError, "no main.vpp"):
             project.find()
         self.quiet("shop", "app")
-        for where in ("shop", "shop/images"):
+        for where in ("shop", "shop/pages"):
             os.chdir(self.dir / where)
             self.assertEqual(Path(project.find()).resolve(), (self.dir / "shop" / "main.vpp").resolve())
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(Path(project.find("../web.vpp")).name, "main.vpp")
+            self.assertEqual(Path(project.find("home.vpp")).name, "main.vpp")
         Path("other.vpp").write_text("# not part of it")
         self.assertEqual(project.find("other.vpp"), "other.vpp")
 

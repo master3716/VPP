@@ -42,19 +42,24 @@ with web-ui:
                 vpp run
             """).lang(shell)
             text("""
-                `vpp init` makes a small app with accounts and private notes, ready to change.
+                `vpp init` makes the folders and files, and one empty page. The rest is up to you.
                 Without a name, it starts the project in the folder you are in.
             """)
             code("""
                 my-app/
-                  main.vpp          the start: name, colors, and which files belong to the app
+                  main.vpp          the start, and which files belong to it
                   data.vpp          what the app stores
                   backend.vpp       the server
-                  web.vpp           the pages
-                  images/logo.svg   your logo
-                  README.md
+                  pages/home.vpp    the first page
+                  tests.vpp         what must always be true
+                  images/           your pictures
                   .gitignore
             """).title("What you get")
+            text("""
+                This is only a suggestion. Rename, split or delete files as you like, and keep the
+                `include` lines in `main.vpp` the same. The [tutorial](/tutorial) shows what to put in
+                them.
+            """)
             text("""
                 `vpp run` checks the project, builds it and starts it. The first build downloads and
                 compiles libraries, so it takes a few minutes. Later builds are much faster.
@@ -63,7 +68,7 @@ with web-ui:
 
         section("Other kinds of projects"):
             static-table("Command", "What it starts"):
-                line("`vpp init my-app`", "A web app with accounts and a database")
+                line("`vpp init my-app`", "A web app, with places for data, a server, pages and tests")
                 line("`vpp init my-site --kind site`", "A website, which needs no server")
                 line("`vpp init my-tool --kind tui`", "A terminal app")
 

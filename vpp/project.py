@@ -55,123 +55,40 @@ def find(file=None):
     return os.path.relpath(m)
 
 
-IGNORE = "build/\n.env\n"
-LOGO = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#7c3aed"/>
-  <circle cx="32" cy="32" r="13" fill="none" stroke="#fff" stroke-width="7"/>
-</svg>
+# Only the folders, the files and what goes where. What the app does is up to its owner.
+START = '''app("{title}")
+
 '''
 APP = {
-    MAIN: '''# The start of the app. "vpp run" builds this file and everything it includes.
-app("{title}")
-
-UI.palette("sunset")
-UI.style("apple")
-UI.logo("images/logo.svg")
-
-include("data.vpp")
+    MAIN: START + '''include("data.vpp")
 include("backend.vpp")
-include("web.vpp")
+include("pages/home.vpp")
+include("tests.vpp")
 ''',
-    "data.vpp": '''# What the app stores.
-data User: email, password
-
-data Note:
-    title: text
-    body: long?
+    "data.vpp": "# What the app stores.\n",
+    "backend.vpp": "# The server.\n",
+    "pages/home.vpp": '''with web-ui:
+    page("Home", "/"):
+        heading("{title}")
 ''',
-    "backend.vpp": '''# The server: accounts, data and your own routes.
-with backend:
-    login(User).limit(5 per minute)
-    crud(Note).owned()
-''',
-    "web.vpp": '''# The pages.
-with web-ui:
-    page("Welcome", "/"):
-        hero("{title}", "Your new app. Change this page in web.vpp."):
-            button(login)
-        form(register)
-
-    page("Sign in", "/login").hidden():
-        form(login)
-
-    page("Notes", "/notes").private():
-        card("New note"):
-            form(Note)
-        cards(Note).edit().delete()
-''',
-    "images/logo.svg": LOGO,
+    "tests.vpp": "# What must always be true.\n",
 }
 SITE = {
-    MAIN: '''# The start of the website. "vpp run" builds this file and everything it includes.
-app("{title}")
-
-UI.palette("ocean", dark: "midnight")
-UI.style("apple")
-UI.logo("images/logo.svg")
-
-include("pages.vpp")
-''',
-    "pages.vpp": '''# The pages.
-with web-ui:
-    page("Home", "/"):
-        hero("{title}", "Your new website. Change this page in pages.vpp."):
-            button("About").to("/about")
-        grid(3):
-            card("Fast"):
-                text("Plain files that any web host can serve.")
-            card("Simple"):
-                text("One short script for the whole site.")
-            card("Yours"):
-                text("Change the colors in main.vpp.")
-
-    page("About", "/about"):
-        heading("About")
-        text("Write something about yourself here.")
-''',
-    "images/logo.svg": LOGO,
+    MAIN: START + 'include("pages/home.vpp")\n',
+    "pages/home.vpp": APP["pages/home.vpp"],
 }
 TUI = {
-    MAIN: '''# The start of the app. "vpp run" builds this file and everything it includes.
-app("{title}")
-
-UI.palette("midnight")
-
-include("data.vpp")
-include("screens.vpp")
-''',
-    "data.vpp": '''# What the app stores. It is saved in a file on the computer.
-data Task:
-    title: text
-    priority: low | normal | high = normal
-    done: bool
-''',
-    "screens.vpp": '''# The screens.
-with tui:
-    screen("Tasks"):
-        row:
-            stat("Open", Task).filter(done: false)
-            gauge("Done", Task).filter(done: true)
-        table(Task).columns(title, priority, done).sort(-created)
+    MAIN: START + 'include("data.vpp")\ninclude("screens/home.vpp")\n',
+    "data.vpp": APP["data.vpp"],
+    "screens/home.vpp": '''with tui:
+    screen("Home"):
+        heading("{title}")
 ''',
 }
 KINDS = {"app": APP, "site": SITE, "tui": TUI}
-README = '''# {title}
-
-Written in [V++](https://github.com/master3716/VPP).
-
-```sh
-vpp run      # build it and start it
-vpp check    # look for mistakes
-vpp build    # build it, to ship
-```
-
-{files}
-
-Keep `main.vpp.lock` in git once it appears. It makes every computer build the same program.
-'''
-ABOUT = {MAIN: "the start: name, colors, and which files belong to the app", "data.vpp": "what the app stores", "backend.vpp": "the server",
-         "web.vpp": "the pages", "pages.vpp": "the pages", "screens.vpp": "the screens", "images/logo.svg": "your logo"}
+IGNORE = "build/\n.env\n"
+ABOUT = {MAIN: "the start, and which files belong to it", "data.vpp": "what the app stores", "backend.vpp": "the server", "tests.vpp": "what must always be true",
+         "pages/home.vpp": "the first page", "screens/home.vpp": "the first screen", "images/": "your pictures"}
 
 
 def build_folder(script):
@@ -189,10 +106,8 @@ def titled(name):
 
 
 def single(name):
-    """The starter app as one file."""
-    parts = [APP[n].split("\n", 1)[1] for n in ("data.vpp", "backend.vpp", "web.vpp")]
-    head = 'app("{title}")\n\nUI.palette("sunset")\nUI.style("apple")\n'
-    return "\n".join([head, *parts]).replace("{title}", titled(name)).replace("web.vpp", f"{name}.vpp")
+    """The start of an app in one file."""
+    return (START + APP["pages/home.vpp"]).replace("{title}", titled(name))
 
 
 def init(folder, kind):
@@ -204,7 +119,6 @@ def init(folder, kind):
     taken = [n for n in files if (root / n).exists() and n.endswith(".vpp")]
     if taken:
         raise VppError(f"{root / taken[0]} already exists", hint="start in an empty folder, or give a new one: vpp init my-app")
-    files["README.md"] = README.replace("{title}", title).replace("{files}", "\n".join(f"- `{n}`: {ABOUT[n]}" for n in files))
     files[".gitignore"] = IGNORE
     said = [f"Vee made {title}:\n"]
     for n, t in files.items():
@@ -215,9 +129,12 @@ def init(folder, kind):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(t, encoding="utf-8", newline="\n")
         said.append(f"  {n:<18} {ABOUT.get(n, '')}".rstrip())
+    if kind != "tui":
+        (root / "images").mkdir(exist_ok=True)
+        said.append(f"  {'images/':<18} {ABOUT['images/']}")
     print("\n".join(said))
     print("\nNext:\n")
     if folder and root.resolve() != Path.cwd():
         print(f"  cd {root}" if " " not in str(root) else f'  cd "{root}"')
     print("  vpp run")
-    print("\nThe first run downloads what is missing, such as Node.js, Rust or PostgreSQL, so it takes a few minutes.")
+    print("\nThen fill in the files. How: https://master3716.github.io/VPP/")

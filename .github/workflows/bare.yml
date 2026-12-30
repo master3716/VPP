@@ -2,7 +2,7 @@
 name: Bare computer
 on:
   push:
-    paths: ["vpp/deps.py", "vpp/pg.py", "vpp/run.py", "vpp/race.py", "vpp/compiler.py", "vpp/runtime/**", "tests/bare.py", ".github/workflows/bare.yml"]
+    paths: ["vpp/deps.py", "vpp/project.py", "vpp/pg.py", "vpp/run.py", "vpp/race.py", "vpp/compiler.py", "vpp/runtime/**", "tests/bare.py", ".github/workflows/bare.yml"]
   workflow_dispatch:
 permissions:
   contents: read
