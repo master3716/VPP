@@ -8,13 +8,17 @@ const APP: &str = @@APP@@;
 /// Makes a link that works once, for an hour. At most three are open for one person, so nobody can fill a mailbox.
 async fn send(app: &App, user_id: i64, email: &str, kind: &str) -> Result<(), AppError> {
     sqlx::query("DELETE FROM links WHERE expires_at <= now()").execute(&app.db).await?;
-    let (open,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM links WHERE user_id = $1 AND kind = $2").bind(user_id).bind(kind).fetch_one(&app.db).await?;
+    // Requests for one person take turns, or many at once would all count too few.
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SELECT 1 FROM @@TABLE@@ WHERE id = $1 FOR UPDATE").bind(user_id).execute(&mut *tx).await?;
+    let (open,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM links WHERE user_id = $1 AND kind = $2").bind(user_id).bind(kind).fetch_one(&mut *tx).await?;
     if open >= 3 {
         return Ok(());
     }
     let token = auth::new_token();
     sqlx::query("INSERT INTO links (token_hash, user_id, kind, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour')")
-        .bind(auth::token_hash(&token)).bind(user_id).bind(kind).execute(&app.db).await?;
+        .bind(auth::token_hash(&token)).bind(user_id).bind(kind).execute(&mut *tx).await?;
+    tx.commit().await?;
     // The token is behind a #, so it never reaches a log on the way.
     let link = app.mail.link(&format!("/{kind}#{token}"));
     let (subject, text) = if kind == "reset-password" {

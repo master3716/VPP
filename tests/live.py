@@ -358,9 +358,11 @@ def accounts():
         peak = next((int(ln.split()[1]) // 1024 for ln in Path(f"/proc/{s.server.pid}/status").read_text().splitlines() if ln.startswith("VmHWM")), 0) if sys.platform == "linux" else 0
         ok("a crowd of guesses is stopped, and does not use up the memory", codes.count(429) >= 30 and set(codes) == {400, 429} and peak < 400, (peak, codes))
         s.db.run("DELETE FROM login_attempts")
-        for _ in range(4):
-            eve("POST", "/api/auth/forgot", {"email": "ann@x.com"})
-        ok("nobody can fill a mailbox", len([m for m in mails("ann@x.com") if "password" in m["subject"]]) == 4)
+        s.db.run("DELETE FROM links")
+        before = len(mails("ann@x.com"))
+        with ThreadPoolExecutor(5) as pool:  # at the same moment
+            list(pool.map(lambda _: Browser(s.port)("POST", "/api/auth/forgot", {"email": "ann@x.com"}), range(5)))
+        ok("nobody can fill a mailbox", len(mails("ann@x.com")) - before == 3)
         # Google
         ben = Browser(s.port)
         at = google(ben, sub="1", email="ben@g.com", name="Ben")
