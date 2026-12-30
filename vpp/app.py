@@ -203,7 +203,7 @@ class App:
                     if f.optional:
                         raise VppError("a list needs no ?, because it may be empty already", f.loc)
                     if f.item in self.models:
-                        raise VppError(f"a list cannot hold links to {f.item}", f.loc, f"make other data for it, such as data {m.name}{f.item}: {m.snake}: {m.name}, {self.models[f.item].snake}: {f.item}")
+                        raise VppError(f"a list cannot hold links to {f.item}", f.loc, "use crud(...).owned() to give each user their own rows" if f.item == "User" else f"make other data for it, such as data {m.name}{f.item}: {m.snake}: {m.name}, {self.models[f.item].snake}: {f.item}")
                     if not f.choices and f.item not in ITEMS:
                         raise VppError(f"a list cannot hold {f.item!r}", f.loc, "it can hold " + ", ".join(ITEMS) + ", or choices such as list(red | green)")
                     if len(set(f.choices)) != len(f.choices):

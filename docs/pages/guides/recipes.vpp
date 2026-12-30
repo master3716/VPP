@@ -145,14 +145,13 @@ with web-ui:
                 to 200 values. In a terminal app, write commas between them.
             """)
             text("""
-                A list cannot hold links such as `list(Club)`. Make data with a link to each side:
+                A list cannot hold links such as `list(Label)`. Make data with a link to each side:
             """)
             code("""
-                data User: name, email, password
-                data Club: name
-                data Member:
-                    user: User
-                    club: Club
+                data Label: name
+                data Sticker:
+                    task: Task
+                    label: Label
             """).lang(vpp)
 
         section("Draw a button before it works"):
