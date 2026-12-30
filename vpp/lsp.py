@@ -20,7 +20,7 @@ TOP = {
     "include": ('include("$1.vpp")', "Adds another file."),
     "UI": ("UI.", "A rule for the whole app."),
 }
-WITH = {"backend": "A server.", "web-ui": "A web app or a website.", "helm": "A Helm chart for Kubernetes.", "tui": "A terminal app.", "tests": "What must be true of the app. Every build checks it."}
+WITH = {"backend": "A server.", "web-ui": "A web app or a website.", "helm": "A Helm chart for Kubernetes.", "tui": "A terminal app.", "host": "Puts the app online on one server, with HTTPS and backups.", "tests": "What must be true of the app. Every build checks it."}
 KIND = {"keyword": 14, "snippet": 15, "method": 2, "class": 7, "field": 5, "value": 12, "file": 17, "color": 16}
 DUMMY = {"style": library.STYLES["plain"], "rust": {"code": "Ok(json!(null))", "notes": ""},
          "widget": {"code": "export default function Widget() { return null; }", "notes": ""},

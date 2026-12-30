@@ -1,7 +1,5 @@
 //! Links in emails: a new password, and proof that an address is yours. Fixed code that ships with the V++ compiler.
-use std::net::SocketAddr;
-
-use axum::{extract::{ConnectInfo, State}, http::StatusCode, response::Response};
+use axum::{extract::State, http::StatusCode, response::Response};
 
 use crate::{auth, model::@@USER@@, support::{AppError, Body}, App};
 
@@ -45,9 +43,9 @@ pub struct Forgot {
 }
 
 /// Always gives the same answer, at the same speed, so it does not tell who has an account.
-pub async fn forgot(State(app): State<App>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Body(input): Body<Forgot>) -> Result<StatusCode, AppError> {
+pub async fn forgot(State(app): State<App>, auth::Visitor(from): auth::Visitor, Body(input): Body<Forgot>) -> Result<StatusCode, AppError> {
     let email = input.email.trim().to_lowercase();
-    auth::slow_down(&app, &email, addr).await?;
+    auth::slow_down(&app, &email, from).await?;
     tokio::spawn(async move {
         let found: Result<Option<(i64,)>, _> = sqlx::query_as("SELECT id FROM @@TABLE@@ WHERE email = $1").bind(&email).fetch_optional(&app.db).await;
         let sent = match found {

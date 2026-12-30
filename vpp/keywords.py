@@ -89,6 +89,8 @@ MODS = {
     "schedule": Mod("cron:str", "When to run, in cron format."),
     "storage": Mod("size:size", "Disk size. Default 5gb."),
     "every": Mod("gap:duration", "How often to run again. Default 5 seconds."),
+    "backup": Mod("gap:duration", "Saves the database this often, on a disk of its own."),
+    "keep": Mod("count:int", "How many backups to keep. Default 7."),
     "age": Mod("length:duration", "The row was made this long ago."),
     "where": Mod("", "Which rows, by the values of their fields.", "*"),
     "refused": Mod("", "The server must say no."),
@@ -193,8 +195,11 @@ _K = [
             ("port", "replicas", "autoscale", "ingress", "health") + WORKLOAD),
     Keyword("helm", "cronjob", "name:str image:str", "A program that runs on a schedule.",
             'cronjob("tidy", "ghcr.io/me/tidy:1.0.0").schedule("0 3 * * *")', ("schedule",) + WORKLOAD),
-    Keyword("helm", "postgres", "", "Runs PostgreSQL in the cluster.", "postgres().storage(20gb)", ("storage",)),
+    Keyword("helm", "postgres", "", "Runs PostgreSQL in the cluster.", "postgres().storage(20gb).backup(1 day).keep(14)", ("storage", "backup", "keep")),
     Keyword("helm", "rabbitmq", "", "Runs RabbitMQ in the cluster.", "rabbitmq().storage(5gb)", ("storage",)),
+
+    Keyword("host", "domain", "name:str", "Where people open the app. It gets HTTPS by itself.", 'domain("tasks.example.com")'),
+    Keyword("host", "backup", "gap:duration", "Saves the database this often. Uploaded files are in it too.", "backup(1 day).keep(14)", ("keep",)),
 
     Keyword("tui", "screen", "title:str", "A screen. Screens become tabs.", 'screen("Tasks"):', ("does",), "required"),
     Keyword("tui", "hero", "title:str text:str?", "A large opening with room for buttons.", 'hero("Todo", "Get it done"):', TUI, "optional"),
@@ -276,6 +281,8 @@ TYPES = {
     "time": "A day and a time.",
     "email": "An email address. A field called email gets this by itself.",
     "url": "A web address.",
+    "file": "A file that people upload, up to 10 MB. Others download it.",
+    "image": "The same for a picture: PNG, JPEG, GIF or WebP. Tables and cards show it.",
     "password": "A password, stored only as a hash. Only for login data.",
 }
 

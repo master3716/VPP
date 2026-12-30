@@ -204,6 +204,7 @@ class App:
                 if len(set(f.options)) != len(f.options):
                     raise VppError("two choices are the same", f.loc)
                 self.check_default(f)
+        self.files = None
 
     def check_default(self, f):
         d = f.default
@@ -277,6 +278,12 @@ class App:
                 if f.type != "password" and f.name != "email" and f is not self.google_name() and not f.optional and f.default is None and f.type != "bool":
                     raise VppError(f"Google does not tell us {f.name!r}", f.loc, "add ? or a default to it, or remove .google()")
             out.decide(self.google.loc, "The server needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from console.cloud.google.com, and APP_URL, the address that people open.")
+        for m in self.models.values():
+            for f in m.fields:
+                if f.type in ("file", "image"):
+                    if m is self.user:
+                        raise VppError("accounts cannot hold files yet", f.loc, f"make other data for it, such as data Profile: {f.name}: {f.type}")
+                    self.files = self.files or f
         need_pg = need_mq = None
         for s in b:
             if s.head in ("crud", "login", "every") or (s.head == "consume" and s.mod("does")):
@@ -333,6 +340,8 @@ class App:
                     for k, v in (s.mod(m).kwargs if s.mod(m) else {}).items():
                         if s.head == "compute" and m == "takes" and isinstance(v, Name) and v.text in keywords.LIST_TYPES:
                             continue
+                        if isinstance(v, Name) and v.text in ("file", "image"):
+                            raise VppError(f".{m}: files only work in data", s.loc)
                         if isinstance(v, Name) and v.text in keywords.LIST_TYPES:
                             raise VppError(f".{m}: {v.text} only works in what compute takes", s.loc)
                         if not isinstance(v, Name) or v.text not in keywords.TYPES or not re.fullmatch("[a-z][a-z0-9_]*", k):

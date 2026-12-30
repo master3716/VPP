@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -25,6 +26,7 @@ CACHE = Path(os.environ.get("VPP_LIVE_CACHE") or ROOT / "build" / "check" / "liv
 # Speed of the server does not matter here, speed of the compiler does.
 os.environ.update(CARGO_PROFILE_RELEASE_LTO="off", CARGO_PROFILE_RELEASE_OPT_LEVEL="0", CARGO_PROFILE_RELEASE_STRIP="none", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="256")
 bad = []
+CACHE.mkdir(parents=True, exist_ok=True)
 
 OLD = """data User: name, email, password
 data Club: name
@@ -197,6 +199,42 @@ class Google(http.server.BaseHTTPRequestHandler):
         pass
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(30)
+
+
+def files():
+    app = everything_app()
+    with testing.Session(app, CACHE / "app") as s:
+        s.people, s.who = {}, None
+        s.test([])
+        ann, no = Browser(s.port), Browser(s.port)
+        s.do_as(SimpleNamespace(args=["Ann"]))
+        ann.cookies["session"] = s.people["Ann"]
+
+        def up(b, name, data):
+            return b("POST", "/api/files?name=" + urllib.parse.quote(name), data, {"content-type": "text/html"})
+        ok("a visitor cannot upload", up(no, "a.png", PNG)[0] == 401)
+        pic, page = up(ann, "../../c\u05d0t <b>.png", PNG)[1]["file"], up(ann, "evil.png", b"<script>alert(1)</script>")[1]["file"]
+        ok("a name cannot leave its folder", re.fullmatch(r"[0-9a-f]{40}/c\u05d0t b.png", pic), pic)
+        ok("a page that says it is a picture is refused as one", ann("POST", "/api/photos", {"title": "x", "picture": page})[0] == 400)
+        ok("a made-up file is refused", ann("POST", "/api/photos", {"title": "x", "picture": "0" * 40 + "/a.png"})[0] == 400)
+        code, row = ann("POST", "/api/photos", {"title": "x", "picture": pic, "notes": page})
+        ok("a real one is kept", code == 201 and row["picture"] == pic, row)
+        at = "/api/files/" + urllib.parse.quote(pic)
+        code, data = ann("GET", at)
+        ok("a picture opens", (code, data, ann.headers["content-type"]) == (200, PNG, "image/png"))
+        ann("GET", "/api/files/" + page)
+        ok("a page never opens on this site", ann.headers["content-type"] == "application/octet-stream" and ann.headers["content-disposition"].startswith("attachment") and "sandbox" in ann.headers["content-security-policy"])
+        ok("a visitor cannot open files", no("GET", at)[0] == 401)
+        ok("over 10 MB is refused", up(ann, "a.bin", bytes((10 << 20) + 1))[0] == 413)
+        up(ann, "loose.txt", b"nobody keeps me")
+        s.db.run("UPDATE files SET created_at = now() - interval '2 days'; ALTER TABLE photos RENAME COLUMN notes TO old_notes")  # as if the script had lost the field
+        for _ in range(150):
+            up(ann, "a.txt", b"a")
+        left = [r[0] for r in s.db.run("SELECT name FROM files WHERE created_at < now() - interval '1 day' ORDER BY name")]
+        ok("loose files go, and files that any row names stay", left == ["c\u05d0t b.png", "evil.png"], left)
+
+
 def accounts():
     """Passwords, links in emails and Google, the way a browser and an attacker use them."""
     app = everything_app()
@@ -267,7 +305,7 @@ def accounts():
 
 if __name__ == "__main__":
     deps.known()
-    for part in sys.argv[1:] or ("data", "everything", "accounts"):
-        {"data": data, "everything": everything, "accounts": accounts}[part]()
+    for part in sys.argv[1:] or ("data", "everything", "accounts", "files"):
+        {"data": data, "everything": everything, "accounts": accounts, "files": files}[part]()
     print("\nFAILED" if bad else "\nLive servers behave.")
     sys.exit(bool(bad))

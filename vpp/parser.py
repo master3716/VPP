@@ -109,7 +109,7 @@ TOKEN = re.compile(
 )
 SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800}
 SIZES = {"kb", "mb", "gb", "tb"}
-TARGETS = ("backend", "web-ui", "helm", "tui", "tests")
+TARGETS = ("backend", "web-ui", "helm", "host", "tui", "tests")
 
 
 def unescape(s):

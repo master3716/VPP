@@ -1,7 +1,33 @@
 {
   "vpp-lock": 1,
   "words": {
-    "rust:115f1e05f7a3": {
+    "palette:2a0e026005de": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 180,
+        "background": "neutral",
+        "background_hue": 255,
+        "colors": {
+          "accent": "#007a6b",
+          "background": "#f9f9f9",
+          "border": "#dbdbdb",
+          "danger": "#c13c36",
+          "muted": "#5d5d5d",
+          "on_primary": "#ffffff",
+          "primary": "#2a6cba",
+          "raised": "#f0f0f0",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#1f1f1f"
+        },
+        "mode": "light",
+        "primary_hue": 255,
+        "vividness": "balanced"
+      },
+      "word": "plain"
+    },
+    "rust:085a37b0daf1": {
       "by": "V++ tests",
       "kind": "rust",
       "value": {
@@ -10,25 +36,7 @@
       },
       "word": "email that address, with the subject Reminder and the words Do your tasks"
     },
-    "rust:24dca1b1677c": {
-      "by": "V++ tests",
-      "kind": "rust",
-      "value": {
-        "code": "let title = input[\"title\"].as_str().ok_or_else(|| AppError::bad(\"no title\"))?;\nsqlx::query(\"INSERT INTO logs (what) VALUES ($1)\").bind(title).execute(&app.db).await?;\nOk(json!(null))",
-        "notes": ""
-      },
-      "word": "add a log with the title of the task"
-    },
-    "rust:6a4bde6a43c2": {
-      "by": "V++ tests",
-      "kind": "rust",
-      "value": {
-        "code": "let (open,): (i64,) = sqlx::query_as(\"SELECT COUNT(*) FROM tasks WHERE status <> 'done' AND owner_id = $1\").bind(user_id).fetch_one(&app.db).await?;\nOk(json!({\"open\": open}))",
-        "notes": ""
-      },
-      "word": "count the tasks that are not done"
-    },
-    "rust:aed7882aed9c": {
+    "rust:29381735c37d": {
       "by": "V++ tests",
       "kind": "rust",
       "value": {
@@ -37,7 +45,41 @@
       },
       "word": "delete tasks that are done and were made more than 30 days ago"
     },
-    "test:58f339086110": {
+    "rust:3ec6cdf2c428": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "let title = input[\"title\"].as_str().ok_or_else(|| AppError::bad(\"no title\"))?;\nsqlx::query(\"INSERT INTO logs (what) VALUES ($1)\").bind(title).execute(&app.db).await?;\nOk(json!(null))",
+        "notes": ""
+      },
+      "word": "add a log with the title of the task"
+    },
+    "rust:509ed04da871": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "let (open,): (i64,) = sqlx::query_as(\"SELECT COUNT(*) FROM tasks WHERE status <> 'done' AND owner_id = $1\").bind(user_id).fetch_one(&app.db).await?;\nOk(json!({\"open\": open}))",
+        "notes": ""
+      },
+      "word": "count the tasks that are not done"
+    },
+    "style:bac7e77f2185": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "system",
+        "radius": 8,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "plain"
+    },
+    "test:24430a4f9a04": {
       "by": "V++ tests",
       "kind": "test",
       "value": {

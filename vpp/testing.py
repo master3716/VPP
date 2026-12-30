@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -45,7 +46,7 @@ Steps, one on each line:
 
 Rules:
 - Each test starts empty, signed out. {login}
-- A date or time can be written as 3 days, for three days from now, or 3 days ago. A link is the title of the row it links to.
+- A date or time can be written as 3 days, for three days from now, or 3 days ago. A link is the title of the row it links to. A file is its name, such as "cat.png".
 - Prove the sentence, and also the other side of it: what must stay, or who must still be allowed. At most 25 steps.
 - Use only these steps, and no comments. Put any decision you had to make in "notes", in one or two sentences.
 - If these steps cannot test the sentence, do not test a part of it. """ + resolve.CANNOT
@@ -313,7 +314,20 @@ class Session:
             if not r:
                 raise Failed(s, f"there is no {to.name} called {str(v)!r}")
             return int(r[0][0])
+        if f.type in ("file", "image"):
+            return self.upload(s, str(v), f.type == "image")
         return v.text if isinstance(v, Name) else v
+
+    def upload(self, s, name, image):
+        data = b"\x89PNG\r\n\x1a\n" + bytes(20) if image else b"some words"
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/files?name={urllib.parse.quote(name)}", data, headers={"cookie": f"session={self.people.get(self.who)}"})
+        try:
+            with urllib.request.urlopen(r, timeout=30) as f:
+                return json.loads(f.read())["file"]
+        except urllib.error.HTTPError as e:
+            if s and s.mod("refused"):
+                return "0/none"
+            raise Failed(s, f"the server refused the file: {e.read().decode('utf-8', 'replace')}")
 
     def sample(self, f, s=None):
         """A value for a field that the test does not care about."""
@@ -325,6 +339,8 @@ class Session:
             if not r:
                 raise Failed(s, f"{f.name} needs a {to.name}, so add one first")
             return int(r[0][0])
+        if f.type in ("file", "image"):
+            return self.upload(s, "cat.png" if f.type == "image" else "notes.txt", f.type == "image")
         today = datetime.datetime.now(datetime.timezone.utc)
         return {"text": f.name, "long": f.name, "email": "someone@example.com", "url": "https://example.com", "int": 1, "number": 1.0, "bool": False,
                 "date": today.date().isoformat(), "time": today.isoformat()}.get(f.type, f.options[0] if f.options else None)
@@ -350,6 +366,10 @@ class Session:
     def fits(self, m, row, want, s):
         for k, v in want.items():
             f = next(f for f in m.fields if f.name == k)
+            if f.type in ("file", "image"):  # by its name
+                if (row.get(k) or "/").split("/", 1)[1] != str(v):
+                    return False
+                continue
             a, b = row.get(k), self.value(f, v, s)
             if f.type == "time" and a and b:
                 a, b = (datetime.datetime.fromisoformat(str(x).replace("Z", "+00:00")) for x in (a, b))
@@ -385,7 +405,6 @@ class Session:
             self.done(s, self.http("DELETE", f"{m.api}/{row['id']}"))
 
     def do_call(self, s):
-        import urllib.parse
         from . import backend
         r = next(r for r in self.app.routes if r.args[0] == s.args[0])
         body = {k: v.text if isinstance(v, Name) else v for k, v in s.kwargs.items()}

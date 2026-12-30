@@ -25,7 +25,7 @@ def generate(app):
     else:
         f.w("FROM nginxinc/nginx-unprivileged:1.27-alpine\nCOPY --from=gate /vpp-passed.json /vpp-passed.json\nCOPY --from=web /web/dist /usr/share/nginx/html\nEXPOSE 8080", w)
     first = b or w
-    out.file(".dockerignore").w("**/node_modules\n**/dist\n**/target\nhelm\ntui", first)
+    out.file(".dockerignore").w("**/node_modules\n**/dist\n**/target\nhelm\nhost\ntui", first)
     if not has_b:
         return
     f = out.file("compose.yaml")

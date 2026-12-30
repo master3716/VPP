@@ -8,12 +8,17 @@ data Task:
     at: time?
     club: Club?
 data Log: what
+data Photo:
+    title: text
+    picture: image
+    notes: file?
 with backend:
     login(User).admins().google()
     mail("Try <hello@example.com>").confirm()
     crud(Club).write(admin)
     crud(Task).owned()
     crud(Log).public(write)
+    crud(Photo).owned()
     route("/api/stats").returns(open: int).does("count the tasks that are not done")
     publish("made").on(create, Task)
     consume("made").does("add a log with the title of the task")
@@ -27,6 +32,8 @@ with web-ui:
         show(signed-in):
             form(Task)
             table(Task).edit().delete()
+            form(Photo)
+            cards(Photo).edit().delete()
     page("Join", "/join"):
         form(register)
 with tests:
@@ -57,6 +64,12 @@ with tests:
         call("/api/stats").returns(open: 0)
         remove(Task, title: "hers")
         expect(Task).none()
+    test("photos keep their files"):
+        as("Dana")
+        add(Photo, title: "Cat", picture: "tom.png", notes: "tom.txt")
+        expect(Photo, picture: "tom.png", notes: "tom.txt").count(1)
+        change(Photo, title: "Tom").where(title: "Cat")
+        expect(Photo, title: "Tom", picture: "tom.png")
     test("a reminder goes out"):
         as("Dana")
         expect-mail("Dana").none()

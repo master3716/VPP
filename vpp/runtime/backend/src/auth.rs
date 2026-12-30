@@ -1,5 +1,5 @@
 //! Accounts and sessions. Fixed code that ships with the V++ compiler.
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use argon2::{
     password_hash::{rand_core::{OsRng, RngCore}, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
@@ -52,6 +52,21 @@ impl FromRequestParts<App> for Session {
     }
 }
 
+/// Where a request comes from. Behind a proxy that is the last address in X-Forwarded-For, which the proxy itself wrote.
+pub struct Visitor(pub IpAddr);
+
+impl FromRequestParts<App> for Visitor {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, AppError> {
+        if env("TRUST_PROXY", "") == "1" {
+            let last = parts.headers.get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit(',').next()?.trim().parse().ok());
+            if let Some(ip) = last { return Ok(Self(ip)); }
+        }
+        let ConnectInfo(addr) = ConnectInfo::<SocketAddr>::from_request_parts(parts, app).await.map_err(|e| AppError::Internal(e.to_string()))?;
+        Ok(Self(addr.ip()))
+    }
+}
+
 fn set_cookie(value: &str, seconds: i64) -> String {
     // Browsers accept Secure cookies on localhost over plain HTTP. INSECURE_COOKIES=1 is for other plain HTTP hosts.
     let secure = if env("INSECURE_COOKIES", "") == "1" { "" } else { "; Secure" };
@@ -93,8 +108,8 @@ async fn matches(password: String, hash: String) -> Result<bool, AppError> {
 }
 
 /// Counts attempts in the database, so the limit holds across every running copy.
-pub async fn slow_down(app: &App, email: &str, addr: SocketAddr) -> Result<(), AppError> {
-    let key = token_hash(&format!("{email}|{}", addr.ip()));
+pub async fn slow_down(app: &App, email: &str, from: IpAddr) -> Result<(), AppError> {
+    let key = token_hash(&format!("{email}|{from}"));
     sqlx::query("DELETE FROM login_attempts WHERE at < now() - make_interval(secs => $1)").bind(LIMIT_SECONDS).execute(&app.db).await?;
     sqlx::query("INSERT INTO login_attempts (key) VALUES ($1)").bind(&key).execute(&app.db).await?;
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM login_attempts WHERE key = $1").bind(&key).fetch_one(&app.db).await?;
@@ -107,9 +122,9 @@ pub struct SignIn {
     password: String,
 }
 
-pub async fn sign_in(State(app): State<App>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Body(input): Body<SignIn>) -> Result<Response, AppError> {
+pub async fn sign_in(State(app): State<App>, Visitor(from): Visitor, Body(input): Body<SignIn>) -> Result<Response, AppError> {
     let email = input.email.trim().to_lowercase();
-    slow_down(&app, &email, addr).await?;
+    slow_down(&app, &email, from).await?;
     let row: Option<(i64, String@@BOOL@@)> = sqlx::query_as("SELECT id, password_hash@@EMAIL_OK@@ FROM @@TABLE@@ WHERE email = $1")
         .bind(&email).fetch_optional(&app.db).await?;
     let Some((id, stored@@OK@@)) = row.filter(|r| r.1 != "!") else {
@@ -124,10 +139,10 @@ pub async fn sign_in(State(app): State<App>, ConnectInfo(addr): ConnectInfo<Sock
 }
 
 #[allow(dead_code)]
-pub async fn sign_up(State(app): State<App>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Body(mut input): Body<@@USER@@SignUp>) -> Result<Response, AppError> {
+pub async fn sign_up(State(app): State<App>, Visitor(from): Visitor, Body(mut input): Body<@@USER@@SignUp>) -> Result<Response, AppError> {
     input.email = input.email.trim().to_lowercase();
     input.check()?;
-    slow_down(&app, &input.email, addr).await?;
+    slow_down(&app, &input.email, from).await?;
     strong(&input.password)?;
     let hashed = hash(std::mem::take(&mut input.password)).await?;
     let user = input.insert(&app, hashed).await?;

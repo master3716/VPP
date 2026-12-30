@@ -464,7 +464,8 @@ export function Input({ field: f, value, set, signUp }: { field: Field; value: s
   const props = { id, className: "input", value: v, required: f.required, name: f.name,
     onChange: (e: { target: { value: string } }) => set(e.target.value) };
   let el: ReactNode;
-  if (f.type === "ints" || f.type === "numbers") el = <textarea {...props} rows={3} placeholder="1, 2, 3" />;
+  if (f.type === "file" || f.type === "image") el = <Upload field={f} id={id} value={v} set={set} />;
+  else if (f.type === "ints" || f.type === "numbers") el = <textarea {...props} rows={3} placeholder="1, 2, 3" />;
   else if (f.type === "long") el = <textarea {...props} rows={4} maxLength={20000} />;
   else if (f.options || f.link) {
     const opts = f.options ? f.options.map((o) => [o, words(o)]) : (links.data?.items ?? []).map((r) => [String(r.id), String(r[f.link!.label])]);
@@ -475,6 +476,34 @@ export function Input({ field: f, value, set, signUp }: { field: Field; value: s
     el = <input {...props} type={type} step={f.type === "number" ? "any" : undefined} minLength={signUp && f.type === "password" ? 8 : undefined} autoComplete={auto} />;
   }
   return <div className="field"><label htmlFor={id}>{f.label}{!f.required && <span className="muted"> (optional)</span>}</label>{el}</div>;
+}
+
+/** Sends a file as soon as it is chosen. The form then holds only its key and name. */
+export function Upload({ field: f, id, value, set }: { field: Field; id: string; value: string; set: (v: string) => void }) {
+  const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+  const send = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { setState({ error: "Files can be up to 10 MB" }); return; }
+    setState({ busy: true });
+    try {
+      const res = await fetch(`/api/files?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      const got = await res.json().catch(() => null);
+      if (!res.ok || !got) throw new Error(got?.error ?? `The server answered ${res.status}`);
+      set(got.file); setState({});
+    } catch (e) { setState({ error: (e as Error).message }); }
+  };
+  return <div className="stack upload">
+    {value && <p className="row"><FileLink value={value} image={f.type === "image"} label={f.label} /><button type="button" className="btn quiet" onClick={() => set("")}>Remove</button></p>}
+    {!value && <input id={id} className="input" type="file" required={f.required} disabled={state.busy} accept={f.type === "image" ? "image/png,image/jpeg,image/gif,image/webp" : undefined}
+      onChange={(e) => { void send(e.target.files?.[0]); }} />}
+    {state.busy && <p className="muted" role="status">Uploading…</p>}
+    <Problem error={state.error} />
+  </div>;
+}
+export function FileLink({ value, image, label }: { value: string; image?: boolean; label: string }) {
+  const name = value.slice(value.indexOf("/") + 1);
+  const to = `/api/files/${value.split("/").map(encodeURIComponent).join("/")}`;
+  return <a href={to} target="_blank" rel="noreferrer">{image ? <img className="thumb" src={to} alt={`${label}: ${name}`} loading="lazy" /> : name}</a>;
 }
 
 export function FormBox({ fields, row, submit, action, cancel, signUp, look, line, keep }: Look & {
@@ -547,6 +576,7 @@ export function Cell({ field: f, row, links, toggle }: { field: Field; row: Row;
   if (f.link) return <>{String(links[f.link.api]?.find((r) => r.id === v)?.[f.link.label] ?? `#${v}`)}</>;
   if (f.type === "date") return <>{new Date(`${v}T00:00`).toLocaleDateString()}</>;
   if (f.type === "time") return <>{new Date(String(v)).toLocaleString()}</>;
+  if (f.type === "file" || f.type === "image") return <FileLink value={String(v)} image={f.type === "image"} label={f.label} />;
   if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer">{String(v)}</a>;
   return <>{String(v)}</>;
 }

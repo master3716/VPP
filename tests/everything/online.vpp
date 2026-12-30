@@ -1,0 +1,23 @@
+app("Notes")
+data User: name, email, password
+data Note:
+    title: text
+    picture: image?
+with backend:
+    login(User)
+    mail("Notes <notes@example.com>")
+    crud(Note).owned()
+    publish("notes").on(create, Note)
+    consume("notes").log()
+with web-ui:
+    page("Notes", "/"):
+        form(login)
+with host:
+    domain("notes.example.com")
+    backup(1 day).keep(3)
+with helm:
+    service(app, "notes:1")
+        .ingress("notes.example.com")
+        .secret(SMTP_URL)
+    postgres().storage(1gb).backup(1 day).keep(3)
+    rabbitmq().storage(1gb)

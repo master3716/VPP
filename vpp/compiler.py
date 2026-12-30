@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import backend, deploy, deps, helm, resolve, tui, web
+from . import backend, deploy, deps, helm, host, resolve, tui, web
 from .app import App
 from .parser import VppError, parse_file
 
@@ -36,6 +36,8 @@ def generate(app):
         deploy.generate(app)
     if "helm" in t:
         helm.generate(app)
+    if "host" in t:
+        host.generate(app)
     if "tui" in t:
         tui.generate(app)
     loose = app.out.unjustified()
@@ -174,4 +176,6 @@ def build(app, folder):
             done.append((what, b.with_suffix(".exe") if b.with_suffix(".exe").exists() else b))
     if "helm" in app.prog.targets:
         done.append(("Helm chart", Path(folder) / "helm"))
+    if "host" in app.prog.targets:
+        done.append(("put it online", Path(folder) / "host" / "start.sh"))
     return done

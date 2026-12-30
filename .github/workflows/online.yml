@@ -1,0 +1,25 @@
+# Puts an app online the way the docs say, on one server and in Kubernetes, and gets its data back from a backup.
+name: Online
+on:
+  push:
+    paths: ["vpp/host.py", "vpp/helm.py", "vpp/deploy.py", "vpp/runtime/backend/**", "vpp/runtime/host/**", "tests/online.py", "tests/everything/online.vpp", ".github/workflows/online.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  online:
+    strategy:
+      fail-fast: false
+      matrix:
+        where: [docker, kubernetes]
+    name: online (${{ matrix.where }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: set -o pipefail; python tests/online.py ${{ matrix.where }} 2>&1 | tee log.txt
+        shell: bash
+      - if: failure()
+        run: python .github/say.py log.txt

@@ -6,12 +6,12 @@ from . import app as A
 from . import race
 from .parser import VppError
 
-SQL = {"text": "TEXT", "long": "TEXT", "email": "TEXT", "url": "TEXT", "choice": "TEXT", "int": "BIGINT",
+SQL = {"text": "TEXT", "long": "TEXT", "email": "TEXT", "url": "TEXT", "file": "TEXT", "image": "TEXT", "choice": "TEXT", "int": "BIGINT",
        "number": "DOUBLE PRECISION", "bool": "BOOLEAN", "date": "DATE", "time": "TIMESTAMPTZ"}
-RUST = {"text": "String", "long": "String", "email": "String", "url": "String", "choice": "String", "int": "i64",
+RUST = {"text": "String", "long": "String", "email": "String", "url": "String", "file": "String", "image": "String", "choice": "String", "int": "i64",
         "number": "f64", "bool": "bool", "date": "NaiveDate", "time": "DateTime<Utc>"}
-TEXTY = {"text", "long", "email", "url", "choice"}
-LIMITS = {"text": 500, "long": 20000, "email": 254, "url": 2000}
+TEXTY = {"text", "long", "email", "url", "choice", "file", "image"}
+LIMITS = {"text": 500, "long": 20000, "email": 254, "url": 2000, "file": 300, "image": 300}
 
 
 def q(s):
@@ -143,6 +143,8 @@ def fixed_lines(app):
     if app.login and app.mail:
         L.append((f'CREATE TABLE IF NOT EXISTS links (token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE, '
                   "kind TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);", app.mail.loc))
+    if app.files:
+        L.append(("CREATE TABLE IF NOT EXISTS files (key TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, data BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());", app.files.loc))
     if app.jobs:
         L.append(("CREATE TABLE IF NOT EXISTS job_runs (name TEXT PRIMARY KEY, last_run TIMESTAMPTZ NOT NULL);",
                   app.jobs[0].loc))
@@ -250,6 +252,13 @@ def generate(app):
     if app.mq:
         out.runtime("backend/src/mq.rs", "backend/src/mq.rs", [app.mq.loc], "RabbitMQ connection")
     compute(app)
+    if app.files:
+        who = [m for m in app.models.values() if m.crud and any(f.type in ("file", "image") for f in m.fields)]
+        read, write = (any(access(app, m)[i] for m in who) for i in (0, 1))
+        out.runtime("backend/src/files.rs", "backend/src/files.rs", [app.files.loc], "uploads", USE="" if read and write else "use crate::auth::Session;\n",
+                    READER="" if read else "_: Session, ", WRITER="" if write else "_: Session, ")
+        out.decide(app.files.loc, ("Anyone" if write else "Every signed-in user") + " can upload files of up to 10 MB. They are kept in the database. "
+                   "Someone who has the address of a file can open it" + ("." if read else ", if they are signed in."))
     if app.jobs:
         out.runtime("backend/src/jobs.rs", "backend/src/jobs.rs", [L(j) for j in app.jobs], "timed jobs")
     models(app)
@@ -514,6 +523,10 @@ def crud(app, f, m):
 
     def links(loc):
         for x in fs:
+            if x.type in ("file", "image"):
+                v = f"input.{ident(x.name)}"
+                call = f"crate::files::known(&app, {'v' if x.optional else '&' + v}, {str(x.type == 'image').lower()}, {rs(A.label(x.name))}).await?;"
+                f.w(f"    if let Some(v) = &{v} {{ {call} }}" if x.optional else "    " + call, x.loc)
             r = app.models.get(x.type)
             if not r or not owned(r) or (r.crud.mod("public")):
                 continue
@@ -745,6 +758,8 @@ def main_rs(app):
     f.w("use tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};\n\nmod ai;\nmod api;", start)
     if app.login:
         f.w("mod auth;", app.login.loc)
+    if app.files:
+        f.w("mod files;", app.files.loc)
     if app.google:
         f.w("mod google;", app.google.loc)
     if app.login and app.mail:
@@ -831,6 +846,8 @@ def main_rs(app):
         if app.admins:
             f.w('        .route("/api/auth/may", get(api::may))\n        .route("/api/auth/people", get(roles::people))\n'
                 '        .route("/api/auth/people/{id}", axum::routing::put(roles::set_admin))', app.admins.loc)
+    if app.files:
+        f.w('        .route("/api/files", post(files::add).layer(axum::extract::DefaultBodyLimit::max(files::LARGEST)))\n        .route("/api/files/{key}/{name}", get(files::get))', app.files.loc)
     for m in app.models.values():
         if not m.crud:
             continue

@@ -7,7 +7,7 @@ from .backend import rs
 from .parser import VppError
 
 KIND = {"text": "Text", "long": "Long", "int": "Int", "number": "Number", "bool": "Bool", "date": "Date", "time": "Time",
-        "email": "Email", "url": "Url", "choice": "Choice"}
+        "email": "Email", "url": "Url", "file": "Text", "image": "Text", "choice": "Choice"}
 
 
 def color(h):

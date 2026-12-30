@@ -3,6 +3,7 @@ import json
 import re
 
 from . import app as A
+from . import host
 from .parser import Name, VppError
 
 
@@ -34,7 +35,7 @@ class Chart:
         self.name = A.slug(self.chart.args[0]) if self.chart else A.slug(app.prog.name)
         if self.chart and self.name != self.chart.args[0]:
             raise VppError("a chart name uses lowercase letters, digits and dashes", self.chart.loc, f"such as {self.name!r}")
-        self.work = []
+        self.work, self.given = [], {}
         names = set()
         for s in b:
             if s.head == "UI":
@@ -124,11 +125,14 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
             self.out.decide(s.loc, f"The image of {n} has no version, so it uses 'latest'. A fixed version is safer.")
         v.w(f"\n{key}:\n  image:\n    repository: {y(repo)}\n    tag: {y(tag)}\n    pullPolicy: IfNotPresent\n  imagePullSecrets: []", s.loc)
         e = s.mod("env")
-        v.w("  env:" + ("" if e else " {}"), e.loc if e else s.loc)
+        more = {k: x for k, x in (self.given if s.args[0] == Name("app") else {}).items() if not e or k not in e.kwargs}
+        v.w("  env:" + ("" if e or more else " {}"), e.loc if e else s.loc)
         for k, x in (e.kwargs if e else {}).items():
             if not isinstance(x, (str, int, float, bool)):
                 raise VppError(f".env: put the value of {k} in quotes", e.loc)
             v.w(f"    {k}: {y(str(x).lower() if isinstance(x, bool) else str(x))}", e.loc)
+        for k, (x, loc) in more.items():
+            v.w(f"    {k}: {y(x)}", loc)
         r = s.mod("resources")
         res = dict(r.kwargs) if r else {}
         for k, x in res.items():
@@ -176,6 +180,19 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
             t.w(f"{p}    capabilities:\n{p}      drop: [ALL]", s.loc)
         t.w(f"{p}  resources:\n{p}    {{{{- toYaml .Values.{key}.resources | nindent {ind + 4} }}}}", s.loc)
 
+    def settings(self, s):
+        """What the app needs to know besides its services."""
+        app, ing = self.app, s.mod("ingress")
+        env, secret = s.mod("env").kwargs if s.mod("env") else {}, [a.text for a in s.mod("secret").args] if s.mod("secret") else []
+        missing = [n for n, _, _ in host.settings(app) if n not in secret]
+        if missing:
+            raise VppError(f"the app needs {' and '.join(missing)}", s.loc, f"add .secret({', '.join([*secret, *missing])}) to this line")
+        if ing:
+            self.given["TRUST_PROXY"] = ("1", ing.loc)
+            self.given["APP_URL"] = (f"http{'s' if ing.kwargs.get('tls') else ''}://{ing.args[0]}", ing.loc)
+        elif (app.mail or app.google) and "APP_URL" not in env:
+            raise VppError("the app needs the address that people open", s.loc, 'add .ingress("tasks.example.com", tls: yes) to this line')
+
     def needs(self, s, is_app):
         n = [(a.text, s.mod("needs").loc) for a in s.mod("needs").args] if s.mod("needs") else []
         have = [a for a, _ in n]
@@ -200,6 +217,8 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
         port = s.mod("port").args[0] if s.mod("port") else (self.app.port if is_app and not web_only else 8080)
         if is_app and s.mod("port") and port != (8080 if web_only else self.app.port):
             raise VppError("the app's port is set in the backend", s.mod("port").loc)
+        if is_app and not web_only:
+            self.settings(s)
         self.common(n, s, key)
         if not s.mod("port") and not is_app:
             self.out.decide(s.loc, f"{n} listens on port 8080. Change it with .port().")
@@ -217,7 +236,7 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
             v.w(f"  autoscale:\n    min: {int(r.value)}\n    max: {int(r.upper)}\n    cpuPercent: {int(cpu.value) if cpu else 80}", auto.loc)
         if ing:
             tls = ing.kwargs.get("tls", False)
-            v.w(f"  ingress:\n    host: {y(ing.args[0])}\n    className: {y(ing.kwargs.get('class', 'nginx'))}\n    tls: {y(bool(tls))}\n    annotations: {{}}", ing.loc)
+            v.w(f"  ingress:\n    host: {y(ing.args[0])}\n    className: {y(ing.kwargs.get('class', 'nginx'))}\n    tls: {y(bool(tls))}\n    annotations:" + ("\n      nginx.ingress.kubernetes.io/proxy-body-size: 11m" if is_app and self.app.files and not web_only else " {}"), ing.loc)
             if tls:
                 self.out.decide(ing.loc, f"TLS reads its certificate from the secret <release>-{n}-tls. Create it, or let cert-manager do it.")
             if "class" not in ing.kwargs:
@@ -282,7 +301,7 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
         pg = n == "postgres"
         if not size:
             self.out.decide(s.loc, f"{n} gets a 5gb disk. Change it with .storage().")
-        self.out.decide(s.loc, f"{n} runs as one copy with a random password kept in a secret. There are no backups.")
+        self.out.decide(s.loc, f"{n} runs as one copy with a random password kept in a secret. " + (f"The newest {host.backup_of(s)[1]} backups are on a disk of their own." if s.mod("backup") else "There are no backups."))
         image, tag = ("postgres", "17") if pg else ("rabbitmq", "4")
         self.values_file.w(f'\n{n}:\n  image:\n    repository: {image}\n    tag: "{tag}"\n  # Leave empty for a random password that survives upgrades. Use letters and digits.\n  password: ""', s.loc)
         self.values_file.w(f"  storage: {disk}", size.loc if size else s.loc)
@@ -300,6 +319,39 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
         env = ([("POSTGRES_USER", "app"), ("POSTGRES_DB", "app"), ("PGDATA", home + "/pgdata")] if pg else [("RABBITMQ_DEFAULT_USER", "app")])
         e = "\n".join(f"            - name: {k}\n              value: {x}" for k, x in env)
         pw = "POSTGRES_PASSWORD" if pg else "RABBITMQ_DEFAULT_PASS"
+        side = ""
+        if s.mod("keep") and not s.mod("backup"):
+            raise VppError(".keep needs .backup", s.loc, "such as .backup(1 day).keep(14)")
+        if s.mod("backup"):
+            side = f"""
+        - name: backup
+          image: "{{{{ .Values.{n}.image.repository }}}}:{{{{ .Values.{n}.image.tag }}}}"
+          command: ["sh", "/scripts/backup.sh"]
+          env:
+            - name: PGHOST
+              value: 127.0.0.1
+            - name: PGUSER
+              value: app
+            - name: PGDATABASE
+              value: app
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{{{ $name }}}}
+                  key: password
+          volumeMounts:
+            - name: backups
+              mountPath: /backups
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{{{ $name }}}}-backups
+        - name: scripts
+          configMap:
+            name: {{{{ $name }}}}-scripts"""
+            self.backups(s, disk)
         probe = '["pg_isready", "-U", "app"]' if pg else '["rabbitmq-diagnostics", "-q", "check_port_connectivity"]'
         t.w(f'''spec:
   serviceName: {{{{ $name }}}}
@@ -337,7 +389,7 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
             timeoutSeconds: 10
           volumeMounts:
             - name: data
-              mountPath: {home}
+              mountPath: {home}{side}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -346,6 +398,27 @@ helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace 
         resources:
           requests:
             storage: {{{{ .Values.{n}.storage }}}}''', s.loc)
+
+    def backups(self, s, disk):
+        loc, (gap, keep) = s.mod("backup").loc, host.backup_of(s)
+        t = self.file("templates/postgres-backup.yaml")
+        self.meta(t, "PersistentVolumeClaim", "v1", "postgres", loc, "postgres-backups")
+        t.w("  annotations:\n    helm.sh/resource-policy: keep\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: {{ .Values.postgres.backups | default .Values.postgres.storage }}\n---", loc)
+        self.meta(t, "ConfigMap", "v1", "postgres", loc, "postgres-scripts")
+        t.w('data:\n  backup.sh: |\n    {{- .Files.Get "backup.sh" | nindent 4 }}', loc)
+        self.out.runtime("host/backup.sh", "helm/backup.sh", [loc], "backups", KEEP=str(keep), GAP=str(gap))
+        app = next((n for n, is_app, _ in self.work if is_app), None)
+        self.file("restore.sh").w(f'''#!/bin/sh
+# Lists the backups, or puts one back. Usage: ./restore.sh [file] [release] [namespace]
+set -eu
+release="${{2:-{self.name}}}"
+namespace="${{3:-default}}"
+name=$(kubectl -n "$namespace" get statefulset -l "app.kubernetes.io/instance=$release,app.kubernetes.io/component=postgres" -o name)
+[ -n "$name" ] || {{ echo "error: $release has no database in $namespace" >&2; exit 1; }}
+if [ -z "${{1:-}}" ]; then exec kubectl -n "$namespace" exec "$name" -c backup -- ls -l /backups; fi
+kubectl -n "$namespace" exec "$name" -c backup -- sh /scripts/backup.sh restore "$1"''' + ("""
+kubectl -n "$namespace" rollout restart deployment -l "app.kubernetes.io/instance=$release,app.kubernetes.io/component=app"
+""" if app else ""), loc)
 
     def install(self):
         s = self.start
