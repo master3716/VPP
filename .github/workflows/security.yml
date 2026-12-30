@@ -1,0 +1,19 @@
+# Known security holes in the libraries that V++ puts into apps.
+name: Security
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    paths: ["vpp/runtime/**/*lock*", "tools/holes.py", ".github/workflows/security.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  holes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: set -o pipefail; python3 tools/holes.py 2>&1 | tee log.txt
+        shell: bash
+      - if: failure()
+        run: python3 .github/say.py log.txt

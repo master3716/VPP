@@ -895,6 +895,9 @@ def main_rs(app):
         app.out.decide(cors.loc, "Other sites can call the API, but the sign-in cookie is not sent along.")
     f.w("        .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static(\"nosniff\")))\n"
         "        .layer(SetResponseHeaderLayer::if_not_present(header::X_FRAME_OPTIONS, HeaderValue::from_static(\"DENY\")))\n"
+        "        .layer(SetResponseHeaderLayer::if_not_present(header::REFERRER_POLICY, HeaderValue::from_static(\"same-origin\")))\n"
+        "        .layer(SetResponseHeaderLayer::if_not_present(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(\"default-src 'self'; img-src 'self' https: http: data:; "
+        "font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\")))\n"
         "        .layer(TraceLayer::new_for_http())\n        .with_state(app);\n", start)
     f.w(f'    let addr: SocketAddr = format!("0.0.0.0:{{}}", env("PORT", "{app.port}")).parse()?;', app.port_s.loc if app.port_s else start)
     if not app.port_s:

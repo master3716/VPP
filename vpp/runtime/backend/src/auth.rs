@@ -95,13 +95,18 @@ pub fn strong(password: &str) -> Result<(), AppError> {
     }
 }
 
+/// Each hash takes 19 MB on purpose. A crowd of sign-ins waits in line, so it cannot use up the memory.
+static AT_ONCE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+
 pub async fn hash(password: String) -> Result<String, AppError> {
+    let _turn = AT_ONCE.acquire().await;
     tokio::task::spawn_blocking(move || {
         Argon2::default().hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng)).map(|h| h.to_string())
     }).await.map_err(|e| AppError::Internal(e.to_string()))?.map_err(|e| AppError::Internal(e.to_string()))
 }
 
 async fn matches(password: String, hash: String) -> Result<bool, AppError> {
+    let _turn = AT_ONCE.acquire().await;
     tokio::task::spawn_blocking(move || {
         PasswordHash::new(&hash).map(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
     }).await.map_err(|e| AppError::Internal(e.to_string()))?.map_err(|e| AppError::Internal(e.to_string()))
@@ -113,7 +118,11 @@ pub async fn slow_down(app: &App, email: &str, from: IpAddr) -> Result<(), AppEr
     sqlx::query("DELETE FROM login_attempts WHERE at < now() - make_interval(secs => $1)").bind(LIMIT_SECONDS).execute(&app.db).await?;
     sqlx::query("INSERT INTO login_attempts (key) VALUES ($1)").bind(&key).execute(&app.db).await?;
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM login_attempts WHERE key = $1").bind(&key).fetch_one(&app.db).await?;
-    if n > LIMIT { Err(AppError::TooMany) } else { Ok(()) }
+    // Someone who tries many accounts from one place is stopped too. Others there may share the address, so this limit is higher.
+    let place = token_hash(&format!("|{from}"));
+    sqlx::query("INSERT INTO login_attempts (key) VALUES ($1)").bind(&place).execute(&app.db).await?;
+    let (all,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM login_attempts WHERE key = $1").bind(&place).fetch_one(&app.db).await?;
+    if n > LIMIT || all > LIMIT * 20 { Err(AppError::TooMany) } else { Ok(()) }
 }
 
 #[derive(serde::Deserialize)]

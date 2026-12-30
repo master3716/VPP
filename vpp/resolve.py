@@ -109,6 +109,7 @@ Rules:
 - It must pass strict TypeScript.
 - Style with inline styles that use only these variables for color: var(--background) var(--surface) var(--raised)
   var(--border) var(--text) var(--muted) var(--primary) var(--on-primary) var(--accent) var(--danger) var(--success).
+  A color that is the content itself, such as one that a person picks, may be any color.
   Use var(--radius) for corners. Buttons use className="btn", and text inputs className="input".
 - Label every control for screen readers. It must work at 320px wide.
 - Write what the line asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences.
@@ -155,7 +156,7 @@ Rules:
 - If these exports cannot do all of the wish, do not do a part of it. """ + CANNOT
 
 CHANGE_PROMPT = """3. export function change(row: Row, now: Date): Change {{ ... }}
-   Runs for every row. It returns {{}} for no change, or any of: hide: true leaves the row out, className: "late" is a class
+   Runs for every row, also in Extra: rows there still holds the rows that this hides. It returns {{}} for no change, or any of: hide: true leaves the row out, className: "late" is a class
    for your css, badge: "Late" shows a small label next to the title{text}.
    A row has id (number), created_at (ISO text) and: {fields}
 """
@@ -193,6 +194,8 @@ Rules:
 - Colors only from these variables: var(--background) var(--surface) var(--raised) var(--border) var(--text) var(--muted)
   var(--primary) var(--on-primary) var(--accent) var(--danger) var(--success). Use var(--radius) for corners.
 - Text must stay easy to read. Never let color alone carry a meaning. It must work at 320px wide.
+- If the part already does what the change asks for, return it as it is and say so in "notes".
+- A color that is the content itself, such as one that a person picks, may be any color. Set it with style.
 - Do what the change asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences.
 - The server does not change. If the change needs a server that works differently, or cannot be done here, do not do a part of it.
   """ + CANNOT

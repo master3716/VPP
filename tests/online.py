@@ -4,6 +4,7 @@
     python tests/online.py kubernetes     needs kind, kubectl and helm
 
 .github/workflows/online.yml runs it. It takes over the ports 80 and 443."""
+import atexit
 import http.client
 import json
 import os
@@ -134,7 +135,8 @@ def kubernetes():
         nonlocal forward
         if forward:
             forward.kill()
-        forward = subprocess.Popen(["kubectl", "port-forward", "svc/notes-app", "8099:80"], stdout=subprocess.DEVNULL)
+        forward = subprocess.Popen(["kubectl", "port-forward", "svc/notes-app", "8099:80"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        atexit.register(forward.kill)  # or its output would keep the log open
         for _ in range(30):
             time.sleep(1)
             try:

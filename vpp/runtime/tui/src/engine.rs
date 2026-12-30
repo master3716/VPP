@@ -124,6 +124,8 @@ pub struct Edit { pub draw: Draw, pub height: Option<fn(&Cx, &Item, u16) -> u16>
 pub trait Part {
     fn height(&self, width: u16) -> u16;
     fn draw(&self, cx: &Cx, area: Rect, buf: &mut Buffer);
+    /// Runs before every drawing and before every key, for parts that keep time.
+    fn tick(&mut self, _now: NaiveDateTime) {}
     /// Returns true if it used the key.
     fn key(&mut self, _key: KeyCode) -> bool { false }
 }
@@ -420,6 +422,8 @@ pub fn run(spec: &'static Spec) -> io::Result<()> {
     let mut term = ratatui::init();
     let result = loop {
         app.sync();
+        let now = chrono::Local::now().naive_local();
+        for w in app.widgets.iter().flatten() { w.borrow_mut().tick(now); }
         if let Err(e) = term.draw(|f| app.draw(f)) { break Err(e); }
         match event::poll(Duration::from_millis(250)) {
             Ok(false) => continue,

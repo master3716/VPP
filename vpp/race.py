@@ -28,7 +28,7 @@ MAX_ITEMS = 100_000
 CLOSE = 0.05  # closer than this is a tie. Rust wins ties, because it checks its own memory use, and then C, which is simpler
 C_INCLUDES = {"stdint.h", "stddef.h", "stdbool.h", "math.h", "string.h", "stdlib.h", "float.h", "limits.h"}
 CPP_INCLUDES = C_INCLUDES | {"algorithm", "array", "bit", "cfloat", "climits", "cmath", "cstddef", "cstdint", "cstdlib", "cstring",
-                             "functional", "limits", "map", "memory", "numeric", "optional", "queue", "set", "string", "string_view",
+                             "functional", "iterator", "limits", "map", "memory", "new", "numeric", "optional", "queue", "set", "string", "string_view", "tuple", "type_traits",
                              "unordered_map", "unordered_set", "utility", "vector"}
 BANNED_C = r"\b(system|popen|exec\w*|fork|getenv|setenv|exit|abort|_Exit|quick_exit|atexit|asm|__asm\w*|extern|dlopen|syscall|signal|raise|main|pragma|import|define|undef)\b"
 BANNED_RUST = r"\bunsafe\b|\bextern\b|\bstatic\s+mut\b|std::(process|fs|env|net|thread|io|os)|include(_str|_bytes)?!|env!|\basm!|#!?\[|\bmain\b|panic!|unwrap\(|expect\("
@@ -59,6 +59,7 @@ Rules:
 - C may include only: {c_inc}.
   C++ may also include the usual standard headers such as <algorithm>, <vector> and <cmath>. Let no exception out.
   Rust uses only std, with no unsafe, no unwrap or expect, and no attributes.
+- Answers count as the same within a relative or absolute 1e-9. Compilers run with -O3 and never join a multiply and an add.
 - Results must not depend on the computer. Do not use long double or float.
 - Write what the line asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences."""
 

@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -350,6 +351,12 @@ def accounts():
         for _ in range(6):
             last = eve("POST", "/api/auth/forgot", {"email": "ann@x.com"})[0]
         ok("too many tries are stopped", last == 429)
+        s.db.run("DELETE FROM login_attempts")
+        crowd = [Browser(s.port) for _ in range(130)]
+        with ThreadPoolExecutor(130) as pool:
+            codes = list(pool.map(lambda x: x[1]("POST", "/api/auth/login", {"email": f"u{x[0]}@x.com", "password": "guess guess"})[0], enumerate(crowd)))
+        peak = next((int(ln.split()[1]) // 1024 for ln in Path(f"/proc/{s.server.pid}/status").read_text().splitlines() if ln.startswith("VmHWM")), 0) if sys.platform == "linux" else 0
+        ok("a crowd of guesses is stopped, and does not use up the memory", codes.count(429) >= 30 and set(codes) == {400, 429} and peak < 400, (peak, codes))
         s.db.run("DELETE FROM login_attempts")
         for _ in range(4):
             eve("POST", "/api/auth/forgot", {"email": "ann@x.com"})

@@ -14,14 +14,15 @@ API = """What you can use, with use crate::engine::*; :
   with r.get("due").and_then(Value::as_str) and the like, and never assume a type. Value and json! are there.
 - Theme {{ text, muted, primary, on_primary, accent, danger, border, background: Color, shape: Shape {{ round, thick, upper, lower, roomy: bool }} }}. Both are Copy.
 - From ratatui 0.29: Style, Color, Modifier, Line, Span, Rect, Buffer, Layout, Constraint, Alignment. NaiveDateTime from chrono.
+  crate::engine::* brings all of these except Layout's Flex and the widgets of ratatui, such as ratatui::widgets::Paragraph.
 - wrap(line, width) -> Vec<Line<'static>> breaks a line between words. plain(&Value) -> String. show(&Value) -> String.
 Colors come only from the theme. Never let color alone carry a meaning: add a word or a sign too. It must work at 40 columns."""
 
 RULES = """- Return a complete Rust module. Use only crate::engine, ratatui, serde_json, chrono::{{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike}} and std::{{cmp, collections, fmt, iter}}.
 - No unsafe, no macros of your own, no attributes except #[derive(...)], no files, processes, threads, network or printing.
 - It must never panic: no unwrap, expect, panic or indexing that can fail, no subtraction that can go below zero in unsigned numbers,
-  and no division by zero. Draw only with .render(area, buf) of ratatui widgets, inside area.
-- It runs many times a second, so keep it light. Whatever is shown depends only on what the function is given.
+  and no division by zero. A parameter that you do not need starts with an underscore. Draw only with .render(area, buf) of ratatui widgets, inside area.
+- It runs many times a second, so keep it light. Whatever is shown depends only on what the function is given, and on what a widget remembers.
 - Do what the sentence asks for and nothing more. Put any decision you had to make in "notes", in one or two sentences.
 - If this cannot do all of it, do not do a part of it. """ + CANNOT
 
@@ -102,9 +103,12 @@ What it must be: {word}
     impl Part for Widget {{
         fn height(&self, width: u16) -> u16;       // 0 takes the room that is left
         fn draw(&self, cx: &Cx, area: Rect, buf: &mut Buffer);
+        fn tick(&mut self, now: NaiveDateTime);    // only if it keeps time. Runs 4 times a second, before draw and before each key
         fn key(&mut self, key: KeyCode) -> bool;   // only if it answers keys. Returns true for a key that it used
     }}
 
+- height, draw and key get no time of their own, except cx.now in draw. A timer, a clock or a calendar remembers what tick gives it.
+- Your struct is called Widget, so write use ratatui::widgets::Widget as _; for .render(). KeyCode comes from crate::engine.
 - It gets keys while the keyboard is on it. Tab always leaves it. Do not use keys that it does not need, so that q still quits.
   Show which keys it takes, when cx.on is true.
 
