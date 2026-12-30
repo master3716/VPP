@@ -40,7 +40,9 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/web.py`, `backend.py`, `tui.py`, `helm.py`, `deploy.py` | Code generators |
 | `vpp/emit.py` | Output files. Every line knows which script line caused it |
 | `vpp/runtime/` | Fixed code copied into apps: `web/src/lib.tsx`, `web/src/base.css`, `backend/`, `tui/src/engine.rs` (keys, layout), `tui/src/parts.rs` (drawing) |
-| `vpp/review.py` | The gate, reviewers, and errors V001 to V005 |
+| `vpp/review.py` | The gate, reviewers, and errors V001 to V006 |
+| `vpp/testing.py`, `pgwire.py` | `with tests:`: the steps, the temporary database, and a tiny PostgreSQL client |
+| `vpp/broker.py` | A small message queue for `vpp run` and tests, in place of RabbitMQ |
 | `vpp/race.py` | `compute`: C, C++ and Rust versions race |
 | `vpp/agree.py` | Compares compiles by several agents |
 | `vpp/agents.py` | Claude Code, Codex, Pi, OpenCode, Antigravity, the APIs, and sign-in |
@@ -49,14 +51,17 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/lsp.py`, `editor.py`, `editors/` | Language server, Neovim and VS Code |
 | `docs/` | The website, **written in V++**. `pages/reference/` and `index.html` are made by tools |
 | `tests/everything/` | Scripts that use every terminal word and `.edit()`, compiled for real by `tools/check.py` |
+| `tests/live.py` | Starts generated servers for real: data changes, the tests in `server.vpp`, and attacks on accounts |
+| `tests/stable/` | Scripts and lockfiles of released versions. **Never change them.** They must never ask the AI again |
 
 ## Rules that are easy to break
 
 - **Deterministic output.** No time, randomness, set order or absolute paths in generated code. Sort. Two compiles must give the same bytes.
-- **The id of a question** is a hash of its kind, sentence and `context`. Put in `context` only what the answer may depend on. A change there asks every user's AI again and voids their approvals. A better prompt text alone does not.
+- **The id of a question** is a hash of its kind, sentence and `context`. Put in `context` only what the answer may depend on. A change there asks every user's AI again and voids their approvals, which we promise never to do. A better prompt text alone does not. `schema_sql` in `backend.py` is part of it: the real tables come from `tables()` and `migrate.rs`.
 - **Every generated line needs a script line** (`f.w(text, loc)`). The compiler refuses code that no line asked for.
 - **AI code is hostile until checked.** Check it with code first (`extra_problems`, `edit_problems`, `terminal.common`), then the reviewers. A new kind of question needs both, a dummy answer in `lsp.DUMMY`, and `"code"` in its answer so that the gate reviews it.
 - **The AI must be able to say no.** `CANNOT: why. TRY: a sentence that works.` Never let it do half of a wish silently.
+- **Data is never deleted by itself.** `migrate.rs` changes tables. What cannot be kept stops the server, with the line to fix.
 - **Never weaken the gate**, a checksum in `deps.py` or a server rule to make something pass.
 - Secrets never go into a script, the repo or a log.
 
@@ -64,7 +69,7 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 
 **Add a word.** `keywords.py` (with `summary` and `example`) → its generator → runtime code if it draws something → a group in `docs/make_reference.py` → a test. For a terminal word, add it to `tests/everything/terminal.vpp` too. For web parts, add it to `parts.WEB`.
 
-**Change a ready-made part.** Edit `lib.tsx` or `parts.rs`. Users who changed that part with `.edit()` are asked again, because its source is in the question. That is intended, so do not change parts without a reason.
+**Change a ready-made part.** Edit `lib.tsx` or `parts.rs`. Users who changed that part with `.edit()` keep their copy, so never remove what a copy imports from `../lib`, or calls on the server.
 
 **Answer questions as the AI**, to try something without an agent:
 
@@ -74,6 +79,8 @@ python -m vpp answer app.vpp answers.json --by me  # {"id": {"code": "...", "not
 python -m vpp compile app.vpp                      # writes the code without the gate
 python -m vpp review app.vpp --prepare reviews     # one folder for each reviewer. Then --check reviews
 ```
+
+**Test a real server.** `python tests/live.py`. As root, set `VPP_TEST_DATABASE` to a PostgreSQL where it may make databases.
 
 **Look at the result.** Tests do not see a broken layout. Open web pages in a browser at 390 px and on a desktop, and run terminal apps at 60 and 100 columns. For a server, set `DATABASE_URL` or use `vpp run`.
 
@@ -90,11 +97,10 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 1. Change the version in `vpp/__init__.py` and `pyproject.toml`.
 2. Push to `main`, and wait for the checks. `Check` runs `tools/check.py`, `Same program everywhere` compares systems, and `Bare computer` starts on machines with no tools.
 3. **The owner publishes the release on GitHub.** `release.yml` then builds the programs, and `vpp update` finds them.
+4. Copy the released scripts of `examples/` and `tests/everything/`, with their lockfiles, to `tests/stable/<version>/`.
 
 ## Known gaps
 
-- Changing a field does not change a database table that exists.
-- No password reset, file upload or sign-in with other services.
 - Terminal apps keep rows in a file on one computer. They cannot use the app's server.
-- RabbitMQ needs Docker. The Dockerfile and the Helm chart have not been tried in a real cluster.
+- The Dockerfile and the Helm chart have not been tried in a real cluster.
 - Real sign-ins were not tested for every agent in `agents.py`.

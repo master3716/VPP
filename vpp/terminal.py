@@ -178,8 +178,9 @@ def edit(app, s, line):
     def check(code):
         names = resolve.rust_names(code)
         return [] if "draw" in names and not set(names) - {"draw", "height"} else ["make draw public, and nothing else except height"]
-    return request("tui-edit", ".edit()", s, word, loc, EDIT.format(line=line + ".edit(...)", word=word, source=source, item=item, height=high, data=data),
-                   [line, data, source], check)
+    r = request("tui-edit", ".edit()", s, word, loc, EDIT.format(line=line + ".edit(...)", word=word, source=source, item=item, height=high, data=data),
+                [line, data], check)
+    return resolve.from_source(r, source, [line, data, source])
 
 
 def widget(app, s):

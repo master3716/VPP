@@ -79,7 +79,7 @@ export function useApi<T>(path: string | null, watch: string, live = false) {
 
 // ---- pages ----
 export interface Site {
-  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; roles?: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; themeIcons?: ReactNode[]; source?: { to: string; label: string; icon: ReactNode }; logo?: string;
+  name: string; pages: PageInfo[]; hash: boolean; auth: boolean; roles?: boolean; layout: "top" | "side" | "docs"; index?: Entry[]; themes?: "dark" | "light"; themeIcons?: ReactNode[]; source?: { to: string; label: string; icon: ReactNode }; logo?: string; signIn?: (p: { mode: "login" | "register" }) => ReactNode;
 }
 export type User = { id: number; email: string } | null | undefined;
 /** What the signed-in person may change. The server checks every change again, so this only decides which buttons show. */
@@ -502,14 +502,17 @@ export function FormBox({ fields, row, submit, action, cancel, signUp, look, lin
   );
 }
 export function AuthForm({ mode, extra = [], after, other, look, line }: Look & { mode: "login" | "register"; extra?: Field[]; after?: string; other?: string }) {
-  const { user, setUser, go, path } = useApp();
+  const { site, user, setUser, go, path } = useApp();
   if (user) return <p className={look} data-vpp={line}>You are signed in as {user.email}.</p>;
   const fields: Field[] = mode === "login" || !extra.length ? [
     { name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true }] : extra;
   return <div className={cx("stack", look)} data-vpp={line}>
     <FormBox keep fields={fields} signUp={mode === "register"} action={mode === "login" ? "Sign in" : "Create account"} submit={async (v) => {
-      setUser(await api<User>(`/api/auth/${mode}`, "POST", v)); changed(""); if (after && after !== path) go(after);
+      const got = await api<User & { sent?: string }>(`/api/auth/${mode}`, "POST", v);
+      if (got.sent) return got.sent;
+      setUser(got); changed(""); if (after && after !== path) go(after);
     }} />
+    {site.signIn?.({ mode })}
     {other && <p className="muted">{mode === "login" ? <>No account yet? <A to={other}>Create one</A></> : <>Have an account? <A to={other}>Sign in</A></>}</p>}
   </div>;
 }

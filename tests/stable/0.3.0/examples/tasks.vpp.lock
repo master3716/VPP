@@ -1,0 +1,115 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "palette:4493632b6ef5": {
+      "by": "claude-opus-5-6",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 300,
+        "background": "tinted",
+        "background_hue": 255,
+        "colors": {
+          "accent": "#b688fe",
+          "background": "#0d1218",
+          "border": "#333a42",
+          "danger": "#fd7468",
+          "muted": "#a5abb4",
+          "on_primary": "#0b140d",
+          "primary": "#11c55d",
+          "raised": "#222830",
+          "success": "#62bb78",
+          "surface": "#171c23",
+          "text": "#ebeff3"
+        },
+        "mode": "dark",
+        "primary_hue": 150,
+        "vividness": "vivid"
+      },
+      "word": "northern lights"
+    },
+    "rust:2a9441b53f47": {
+      "by": "claude-opus-5-6",
+      "kind": "rust",
+      "review": {
+        "passed": 3,
+        "seal": "150046309a515b9c59c4f246"
+      },
+      "value": {
+        "code": "sqlx::query(\"DELETE FROM tasks WHERE status = 'done' AND created_at < now() - INTERVAL '90 days'\")\n    .execute(&app.db)\n    .await?;\nOk(serde_json::json!(null))",
+        "notes": "Age is measured from created_at, because the line says when the task was made, not when it was finished."
+      },
+      "word": "delete tasks that are done and were made more than 90 days ago"
+    },
+    "rust:92636e4c353f": {
+      "by": "claude-opus-5-6",
+      "kind": "rust",
+      "review": {
+        "passed": 3,
+        "seal": "ea99d1cbcb1a80bacce6bae0"
+      },
+      "value": {
+        "code": "let result = sqlx::query(\"UPDATE tasks SET status = 'done' WHERE owner_id = $1 AND status <> 'done'\")\n    .bind(user_id)\n    .execute(&app.db)\n    .await?;\nlet finished = result.rows_affected() as i64;\nOk(serde_json::json!({ \"finished\": finished }))",
+        "notes": "Tasks that were already done are left alone and not counted as changed."
+      },
+      "word": "mark all my tasks as done and say how many changed"
+    },
+    "rust:ed63f3c66863": {
+      "by": "claude-opus-5-6",
+      "kind": "rust",
+      "review": {
+        "passed": 3,
+        "seal": "bd2f931f436e4b8f282b4592"
+      },
+      "value": {
+        "code": "let (open, late, total): (i64, i64, i64) = sqlx::query_as::<_, (i64, i64, i64)>(\n    \"SELECT COUNT(*) FILTER (WHERE status <> 'done'), \\\n            COUNT(*) FILTER (WHERE status <> 'done' AND due < CURRENT_DATE), \\\n            COUNT(*) \\\n     FROM tasks WHERE owner_id = $1\",\n)\n.bind(user_id)\n.fetch_one(&app.db)\n.await?;\nlet done = total - open;\nlet percent = if total == 0 {\n    0\n} else {\n    (done * 100 + total / 2) / total\n};\nOk(serde_json::json!({ \"open\": open, \"late\": late, \"percent\": percent }))",
+        "notes": "A task due today is not late yet, and today is the database's current date. Tasks without a due date are never late, and half a percent rounds up."
+      },
+      "word": "count my tasks that are not done, count those that are not done and past their due date, and the percent of all my tasks that are done, rounded, 0 when I have none"
+    },
+    "style:25cd5de0d005": {
+      "by": "claude-opus-5-6",
+      "kind": "style",
+      "value": {
+        "border": 3,
+        "case": "upper",
+        "density": "compact",
+        "fill": "solid",
+        "font": "pixel",
+        "radius": 0,
+        "shadow": "hard",
+        "tracking": "wide",
+        "weight": 700
+      },
+      "word": "90s arcade"
+    },
+    "style:f72dddc8ccee": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "roomy",
+        "fill": "solid",
+        "font": "rounded",
+        "radius": 16,
+        "shadow": "lifted",
+        "tracking": "normal",
+        "weight": 700
+      },
+      "word": "friendly"
+    },
+    "widget:e8de353781b8": {
+      "by": "claude-opus-5-6",
+      "kind": "widget",
+      "review": {
+        "passed": 3,
+        "seal": "b440c943887d3fe1026b193b"
+      },
+      "value": {
+        "code": "import { useEffect, useRef, useState } from \"react\";\n\ntype Phase = \"work\" | \"break\";\n\nconst SECONDS: Record<Phase, number> = { work: 25 * 60, break: 5 * 60 };\n\nfunction format(total: number): string {\n  const minutes = String(Math.floor(total / 60)).padStart(2, \"0\");\n  const seconds = String(total % 60).padStart(2, \"0\");\n  return `${minutes}:${seconds}`;\n}\n\nexport default function Widget() {\n  const [phase, setPhase] = useState<Phase>(\"work\");\n  const [left, setLeft] = useState<number>(SECONDS.work);\n  const [running, setRunning] = useState<boolean>(false);\n  const endsAt = useRef<number>(0);\n\n  useEffect(() => {\n    if (!running) return undefined;\n    const timer = window.setInterval(() => {\n      const next = Math.ceil((endsAt.current - Date.now()) / 1000);\n      if (next > 0) {\n        setLeft(next);\n      } else if (phase === \"work\") {\n        endsAt.current = Date.now() + SECONDS.break * 1000;\n        setPhase(\"break\");\n        setLeft(SECONDS.break);\n      } else {\n        setRunning(false);\n        setPhase(\"work\");\n        setLeft(SECONDS.work);\n      }\n    }, 250);\n    return () => window.clearInterval(timer);\n  }, [running, phase]);\n\n  function start() {\n    endsAt.current = Date.now() + left * 1000;\n    setRunning(true);\n  }\n\n  function pause() {\n    setLeft(Math.max(1, Math.ceil((endsAt.current - Date.now()) / 1000)));\n    setRunning(false);\n  }\n\n  function reset() {\n    setRunning(false);\n    setPhase(\"work\");\n    setLeft(SECONDS.work);\n  }\n\n  return (\n    <section\n      aria-label=\"Pomodoro timer\"\n      style={{\n        display: \"grid\",\n        gap: 16,\n        justifyItems: \"center\",\n        padding: 16,\n        background: \"var(--surface)\",\n        color: \"var(--text)\",\n        border: \"1px solid var(--border)\",\n        borderRadius: \"var(--radius)\",\n      }}\n    >\n      <div aria-live=\"polite\" style={{ color: phase === \"work\" ? \"var(--primary)\" : \"var(--accent)\" }}>\n        {phase === \"work\" ? \"Work\" : \"Break\"}\n      </div>\n      <div\n        role=\"timer\"\n        aria-label={`${format(left)} left`}\n        style={{ fontSize: 48, lineHeight: 1, fontVariantNumeric: \"tabular-nums\" }}\n      >\n        {format(left)}\n      </div>\n      <div style={{ display: \"flex\", flexWrap: \"wrap\", justifyContent: \"center\", gap: 8 }}>\n        <button type=\"button\" className=\"btn\" aria-label=\"Start timer\" disabled={running} onClick={start}>\n          Start\n        </button>\n        <button type=\"button\" className=\"btn\" aria-label=\"Pause timer\" disabled={!running} onClick={pause}>\n          Pause\n        </button>\n        <button type=\"button\" className=\"btn\" aria-label=\"Reset timer\" onClick={reset}>\n          Reset\n        </button>\n      </div>\n    </section>\n  );\n}\n",
+        "notes": "The break starts by itself after work; when the break ends, the timer stops at a fresh 25 minutes. Reset always goes back to the start of work."
+      },
+      "word": "a pomodoro timer: 25 minutes of work, then a 5 minute break, with start, pause and reset"
+    }
+  }
+}

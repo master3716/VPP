@@ -10,12 +10,15 @@ with web-ui:
             line("`vpp run`",
                  "Builds the script and starts it, with the database and queue it needs.")
             line("`vpp build`", "Checks that agents agree, then builds everything.")
+            line("`vpp test`", "Runs the [tests](/testing) in the script.")
+            line("`vpp data`", "Shows how your database [differs from the script](/data).")
             line("`vpp gate`", "Only checks if the script may ship.")
             line("`vpp review`", "Has agents review the code the AI wrote.")
             line("`vpp compile`", "Writes the generated code only, to read. It cannot be shipped.")
             line("`vpp verify`", "Compiles many times and compares the results.")
             line("`vpp agree`", "Has many agents compile the script and compares their programs.")
             line("`vpp explain`", "Lists every decision made for you.")
+            line("`vpp again`", "Forgets what the AI wrote for one line, so that the next build asks again.")
             line("`vpp trace`", "Goes from generated code to the script line, or back.")
             line("`vpp editor`", "Installs the plugin for VS Code or Neovim.")
             line("`vpp update`", "Gets the newest version of V++.")
@@ -24,6 +27,9 @@ with web-ui:
             line("`vpp ask`", "Prints the open questions, for an agent.")
             line("`vpp answer`", "Checks and locks an agent's answers.")
             line("`vpp keywords`", "Lists the language in your terminal.")
+        text("""
+            With `--locked`, a command never asks the AI. Use it on a build server.
+        """)
         text("""
             Results go to `build/<name>` next to the script. The name is the script's, or the
             folder's for a project. Choose another folder with `--out`.

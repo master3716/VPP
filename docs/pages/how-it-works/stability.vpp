@@ -1,0 +1,47 @@
+with web-ui:
+    page("The promise", "/stability").group("How it works"):
+        hero("The promise", "What stays the same when you update V++.")
+
+        section("Your script keeps working"):
+            list("A script that compiles with one version compiles with every later version that has the same first number. What works in 1.0 works in 1.9.",
+                 "A word never changes its meaning. A better way gets a new word.",
+                 "If a word ever has to go, it first warns for a whole version, and the warning says what to write instead.")
+
+        section("An update never asks the AI again"):
+            text("""
+                The answers in your lockfile stay yours, and so do their approvals. This also holds
+                for `.edit()`: your copy of a part stays as it is, even when V++ gets a better part.
+                `vpp explain` tells you when that happened. To have it written again:
+            """)
+            code("""
+                vpp explain          # says which line it is
+                vpp again 12         # forgets what the AI wrote for line 12
+                vpp build
+            """).lang(shell)
+            text("""
+                There is one exception. If an old copy does not compile any more, the build says so
+                and asks for a new one.
+            """)
+
+        section("On a build server"):
+            code("vpp build --locked").lang(shell)
+            text("""
+                With `--locked` the AI is never asked. The build fails if the lockfile lacks an
+                answer or an approval. It needs no key and no agent.
+            """)
+
+        section("What may change"):
+            text("""
+                The generated code, and so the fingerprint, can change with a new version: it gets
+                faster and safer. The same version always gives the same program.
+            """)
+
+        section("How it is kept"):
+            text("""
+                Scripts and lockfiles of released versions are kept in the repository, in
+                `tests/stable`. A change to V++ that makes one of them ask the AI again cannot be
+                released.
+            """)
+            text("""
+                Before 1.0, words can still change. So far none has.
+            """)

@@ -49,6 +49,14 @@ def compile_everything():
         parts.terminal(head)
 
 
+def live():
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and not os.environ.get("VPP_TEST_DATABASE"):
+        print("\nThe live test needs a user that is not root, or VPP_TEST_DATABASE")
+        failed.append("Live servers")
+        return
+    step("Live servers: data changes, tests and accounts", sys.executable, "tests/live.py")
+
+
 def docs():
     if FIX:
         step("Write the reference pages", sys.executable, "docs/make_reference.py")
@@ -75,5 +83,6 @@ if __name__ == "__main__":
     step("Tests", sys.executable, "-m", "unittest", "discover", "-s", "tests")
     if not FAST:
         compile_everything()
+        live()
     print("\nFAILED: " + ", ".join(failed) if failed else "\nEverything passes.")
     sys.exit(bool(failed))

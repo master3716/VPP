@@ -1,0 +1,50 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "rust:115f1e05f7a3": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "app.mail.send(input[\"email\"].as_str().unwrap_or(\"\"), \"Reminder\", \"Do your tasks\").await?;\nOk(json!({\"sent\": true}))",
+        "notes": ""
+      },
+      "word": "email that address, with the subject Reminder and the words Do your tasks"
+    },
+    "rust:24dca1b1677c": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "let title = input[\"title\"].as_str().ok_or_else(|| AppError::bad(\"no title\"))?;\nsqlx::query(\"INSERT INTO logs (what) VALUES ($1)\").bind(title).execute(&app.db).await?;\nOk(json!(null))",
+        "notes": ""
+      },
+      "word": "add a log with the title of the task"
+    },
+    "rust:6a4bde6a43c2": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "let (open,): (i64,) = sqlx::query_as(\"SELECT COUNT(*) FROM tasks WHERE status <> 'done' AND owner_id = $1\").bind(user_id).fetch_one(&app.db).await?;\nOk(json!({\"open\": open}))",
+        "notes": ""
+      },
+      "word": "count the tasks that are not done"
+    },
+    "rust:aed7882aed9c": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "sqlx::query(\"DELETE FROM tasks WHERE status = 'done' AND created_at < now() - interval '30 days'\").execute(&app.db).await?;\nOk(json!(null))",
+        "notes": ""
+      },
+      "word": "delete tasks that are done and were made more than 30 days ago"
+    },
+    "test:58f339086110": {
+      "by": "V++ tests",
+      "kind": "test",
+      "value": {
+        "code": "as(\"Dana\")\nadd(Task, title: \"a\")\nadd(Task, title: \"b\", status: done)\nas(\"Noam\")\nadd(Task, title: \"c\")\nadd(Task, title: \"d\")\ncall(\"/api/stats\").returns(open: 2)\nas(\"Dana\")\ncall(\"/api/stats\").returns(open: 1)",
+        "notes": ""
+      },
+      "word": "the number of open tasks is only about your own"
+    }
+  }
+}

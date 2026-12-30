@@ -1,0 +1,63 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "palette:22258e31ac84": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 345,
+        "background": "tinted",
+        "background_hue": 60,
+        "colors": {
+          "accent": "#bf308f",
+          "background": "#fef8f3",
+          "border": "#e3d8d0",
+          "danger": "#c13c36",
+          "muted": "#645c56",
+          "on_primary": "#ffffff",
+          "primary": "#cc2a1b",
+          "raised": "#f8eee7",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#241e19"
+        },
+        "mode": "light",
+        "primary_hue": 30,
+        "vividness": "vivid"
+      },
+      "word": "sunset"
+    },
+    "style:bac7e77f2185": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "system",
+        "radius": 8,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "plain"
+    },
+    "style:c54bb6429a0a": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "system",
+        "radius": 12,
+        "shadow": "soft",
+        "tracking": "tight",
+        "weight": 600
+      },
+      "word": "apple"
+    }
+  }
+}

@@ -82,6 +82,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+  # GitHub often has no Apple chip to spare, and then the job above never starts. An Intel Mac can build the same program.
+  apple-chip-from-intel:
+    runs-on: macos-15-intel
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the Python from python.org, which has both kinds of code
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/python.pkg" https://www.python.org/ftp/python/3.13.5/python-3.13.5-macos11.pkg
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          /Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -m venv .build-venv
+          .build-venv/bin/pip install "pyinstaller==6.*"
+      - run: .build-venv/bin/python packaging/build.py arm64
+      - name: Every file in it is for Apple chips
+        run: |
+          mkdir "$RUNNER_TEMP/try" && tar xzf dist/vpp-macos-arm64.tar.gz -C "$RUNNER_TEMP/try"
+          find "$RUNNER_TEMP/try/bin" -type f | while read -r f; do
+            if file -b "$f" | grep -q Mach-O; then lipo "$f" -verify_arch arm64 || { echo "$f"; exit 1; }; fi
+          done
+          codesign --verify --verbose "$RUNNER_TEMP/try/bin/vpp"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-macos-arm64-from-intel
+          path: dist/vpp-*
+          if-no-files-found: error
+      - name: Add it to the release, unless an Apple chip did
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          sleep 600
+          gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qx vpp-macos-arm64.tar.gz && exit 0
+          cd dist && shasum -a 256 vpp-macos-arm64.tar.gz | cut -d' ' -f1 > vpp-macos-arm64.tar.gz.sha256
+          gh release upload "$GITHUB_REF_NAME" --clobber vpp-*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
   install:
     if: always() && startsWith(github.ref, 'refs/tags/')
     needs: build

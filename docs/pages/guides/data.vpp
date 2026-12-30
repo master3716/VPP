@@ -1,0 +1,63 @@
+with web-ui:
+    page("Change your data later", "/data").group("Guides"):
+        hero("Change your data later",
+             "Change the script. The server changes its tables at the next start, and keeps every row.")
+
+        section("Add a field"):
+            code("""
+                data Task:
+                    title: text
+                    priority: low | normal | high = normal
+                    due: date?
+            """).lang(vpp)
+            text("""
+                Rows that were there before need a value for a new field. Give it a default, or add
+                `?` so that it may be empty.
+            """)
+
+        section("Give something a new name"):
+            text("""
+                Without `was`, V++ cannot know that `summary` is the old `title`. It would make an
+                empty field and leave the old one alone.
+            """)
+            code("""
+                data Todo was Task:
+                    summary: text was title
+                    done: bool
+            """).lang(vpp)
+            text("You can take `was` out again when every database has been started once.")
+
+        section("See it first"):
+            code("vpp data").lang(shell)
+            code("""
+                The next start changes:
+                  tasks is now called todos
+                  todos.title is now called summary
+                Kept, but not used by the script:
+                  todos.notes
+            """)
+
+        section("Nothing is deleted by itself"):
+            text("""
+                When you take a field or a table out of the script, its data stays in the database.
+                Delete it with this command. It asks you first.
+            """)
+            code("vpp data --delete-unused").lang(shell)
+
+        section("When data does not fit"):
+            text("""
+                If a change would lose something, the server does not start, and nothing is
+                changed. It says which line to fix.
+            """)
+            code("""
+                The data does not fit the script, so nothing was changed:
+                  app.vpp:6: tasks.status does not have the choice any more, but 3 row(s) hold "waiting".
+                  app.vpp:8: tasks.owner is new, and 12 rows have no value for it. Add ? so it may be empty, or a default
+            """)
+
+        section("On your own server"):
+            text("""
+                The built server does the same at every start. Before you ship, look with
+                `server data`. When many copies start together, one makes the changes and the others
+                wait. Make a backup first, as you would before any change to a database.
+            """)

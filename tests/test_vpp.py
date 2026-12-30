@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from vpp import agents, agree, colors, compiler, deps, keywords, library, parts, pg, pick, race, resolve, review
+from vpp import agents, agree, broker, cli, colors, compiler, deps, keywords, library, parts, pg, pick, race, resolve, review, testing
 from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
@@ -243,9 +243,9 @@ with backend:
                 self.assertLess(body.index(check), changes.start(), fn)
         self.assertIn("may_change_club(&app, &session, input.club)", api.split("pub async fn update_score(")[1].split("\n}")[0])
         self.assertNotIn("session", api.split("pub async fn list_scores(")[1].split("{")[0])
-        sql = out.files["backend/src/schema.sql"].text()
-        self.assertIn('"club" BIGINT NOT NULL REFERENCES "clubs"(id) ON DELETE CASCADE', sql)
-        self.assertIn('ON "scores" ("club", "player")', sql)
+        sql = out.files["backend/src/schema.rs"].text()
+        self.assertRegex(sql, r'name: "club".*REFERENCES \\"clubs\\"\(id\) ON DELETE CASCADE')
+        self.assertIn('unique: &["club", "player"]', sql)
 
     def test_scripts_without_admins_have_no_trace_of_them(self):
         out = compiler.generate(self.app("login(User)", "crud(Club)"))
@@ -375,9 +375,9 @@ class Edits(Base):
 
     def test_what_an_edit_may_not_do(self):
         good = parts.web("AuthForm")
-        for old, new, message in (("setUser(await", 'api("/api/tasks/1", "DELETE"); setUser(await', '"/api/tasks/1"'), ('from "../lib"', 'from "../models"', "only import"),
-                                  ("export function AuthForm", "export function Other", "export AuthForm"), ("setUser(await", "const f = api; setUser(await", "asks the server"),
-                                  ("api, ", "api as other, ", "only import"), ("setUser(await", "document.cookie; setUser(await", "document.cookie")):
+        for old, new, message in (("setUser(got)", 'api("/api/tasks/1", "DELETE"); setUser(got)', '"/api/tasks/1"'), ('from "../lib"', 'from "../models"', "only import"),
+                                  ("export function AuthForm", "export function Other", "export AuthForm"), ("setUser(got)", "const f = api; setUser(got)", "asks the server"),
+                                  ("api, ", "api as other, ", "only import"), ("setUser(got)", "document.cookie; setUser(got)", "document.cookie")):
             self.assertIn(old, good)
             self.assertIn(message, " ".join(resolve.edit_problems(good.replace(old, new, 1), "AuthForm")), new)
 
@@ -526,6 +526,125 @@ class Tools(Base):
                 deps.npm()
 
 
+class Stable(Base):
+    """Scripts and lockfiles of released versions. They are never changed: a new V++ must not ask about them again."""
+    TEXT = "data Task:\n    title: text\nwith backend:\n    crud(Task)\n" + WEB + '        table(Task).edit("no lines")\n        widget("a clock")\n'
+
+    def test_old_scripts_need_no_ai_and_keep_their_approvals(self):
+        old = [p for p in (ROOT / "tests" / "stable").rglob("*.vpp") if Path(str(p) + ".lock").exists()]
+        self.assertGreater(len(old), 6)
+        for p in old:
+            with self.subTest(str(p.relative_to(ROOT))):
+                app = compiler.load(p, pending_ok=True)
+                self.assertEqual([r.word for r in app.pending], [])
+                compiler.generate(app)
+                was = json.loads(Path(str(p) + ".lock").read_text(encoding="utf-8"))["words"]
+                self.assertEqual(sum("review" in e for e in was.values()), sum(not v for v in [r in [x for x, _ in review.unsealed(app)] for r, _ in review.written(app)]))
+
+    def answered(self):
+        p = self.script(self.TEXT)
+        app = compiler.load(p, pending_ok=True)
+        for r in app.pending:
+            if r.kind in ("edit", "widget"):
+                v = app.lock.put(r, {"code": parts.web("Rows") if r.kind == "edit" else "export default function Widget() { return null; }", "notes": ""}, "me")
+                app.lock.words[r.id]["review"] = {"seal": review.seal(r, v), "passed": 3}
+        app.lock.save()
+        return p
+
+    def test_a_better_part_does_not_ask_again(self):
+        p = self.answered()
+        with mock.patch.object(parts, "web", lambda name, real=parts.web: real(name) + "// better\n"):
+            app = compiler.load(p)
+            self.assertEqual(review.unsealed(app), [])
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                cli.main(["explain", str(p)])
+            self.assertIn("a copy of an older ready-made part", out.getvalue())
+
+    def test_locked_never_asks(self):
+        p = self.answered()
+        self.addCleanup(setattr, resolve, "LOCKED", False)
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            cli.main(["check", str(p), "--locked"])
+        Path(str(p) + ".lock").unlink()
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit):
+            cli.main(["compile", str(p), "--locked", "--out", str(self.dir / "out")])
+        self.assertIn("--locked does not ask the AI", err.getvalue())
+
+    def test_again_forgets_one_line(self):
+        p = self.answered()
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            cli.main(["again", str(p), "8"])
+        self.assertEqual([r.kind for r in compiler.load(p, pending_ok=True).pending], ["widget"])
+
+    def test_a_lockfile_from_the_future(self):
+        p = self.answered()
+        lock = Path(str(p) + ".lock")
+        lock.write_text(lock.read_text(encoding="utf-8").replace('"vpp-lock": 1', '"vpp-lock": 2'), encoding="utf-8")
+        with self.assertRaisesRegex(VppError, "newer V"):
+            compiler.load(p)
+
+
+class DataChanges(Base):
+    """What a server does with old tables is tested on a real database, in tests/live.py."""
+
+    def test_was(self):
+        def app(text):
+            return compiler.load(self.script(text))
+        a = app("data Todo was Task:\n    name: text was title = \"x\"\nwith backend:\n    crud(Todo)\n")
+        out = compiler.generate(a).files["backend/src/schema.rs"].text()
+        self.assertIn('name: "todos", was: "tasks"', out)
+        self.assertIn('name: "name", was: "title"', out)
+        for text, message in (("data A: x was y, y\nwith backend:\n    crud(A)\n", "not possible"), ("data A was B: x\ndata B: y\nwith backend:\n    crud(A)\n    crud(B)\n", "still used")):
+            with self.assertRaisesRegex(VppError, message):
+                app(text)
+
+    def test_moving_a_line_changes_nothing(self):
+        mark = [re.search(r'MARK: &str = "(\w+)"', compiler.generate(compiler.load(self.script(text))).files["backend/src/schema.rs"].text())[1]
+                for text in ("data A: x\nwith backend:\n    crud(A)\n", "\n\n# a\ndata A: x\nwith backend:\n    crud(A)\n", "data A: x, y\nwith backend:\n    crud(A)\n")]
+        self.assertEqual(mark[0], mark[1])
+        self.assertNotEqual(mark[0], mark[2])
+
+
+class AppTests(Base):
+    """The rules of 'with tests:'. tests/live.py runs them on a real server."""
+    TEXT = "data User: name, email, password\ndata Task:\n    title: text\n    status: a | b = a\nwith backend:\n    login(User)\n    crud(Task).owned()\nwith tests:\n"
+
+    def test_the_ai_writes_steps_that_are_checked(self):
+        p = self.script(self.TEXT + '    test("mine are mine")\n')
+        r = [x for x in compiler.load(p, pending_ok=True).pending if x.kind == "test"][0]
+        self.assertIn("crud(Task).owned()", r.prompt)
+        for code, message in (('as("D")\nadd(Task)', "expects nothing"), ("expect(Tusk)", "no data called"), ('expect(Task, titel: "x")', "no field 'titel'"), ("expect(Task, status: c)", "cannot be 'c'"),
+                              ("jobs()\nexpect(Task)", "needs an every"), ('call("/api/x").refused()', "no route"), ("import os", "")):
+            bad = resolve.check(r, {"code": code, "notes": ""})
+            self.assertTrue(bad)
+            self.assertIn(message, bad[0])
+        good = {"code": 'as("D")\nadd(Task, title: "x").age(3 days)\nexpect(Task).count(1)', "notes": ""}
+        self.assertEqual(resolve.check(r, good), [])
+        app = compiler.load(p, pending_ok=True)
+        app.lock.put(r, good, "me")
+        app.lock.save()
+        app = compiler.load(p)
+        self.assertEqual([len(steps) for _, steps, _ in testing.tests_of(app)], [3])
+        self.assertEqual(len(review.unsealed(app)), 1)  # three agents check the steps too
+
+    def test_mistakes(self):
+        for text, message in (('    as("x")\n', "inside a test"), ('    test("a"):\n        wait(2)\n', "a length of time"), ('    test("a"):\n        jobs()\n    test("a"):\n        jobs()\n', "needs an every"),
+                              ('    test("a"):\n        add(Task).refuse()\n', "refused"), ('    test("a"):\n        change(Task)\n', "needs new values"), ('    test("a"):\n        expect-mail("x")\n', "needs a mail line")):
+            with self.assertRaisesRegex(VppError, message):
+                compiler.load(self.script(self.TEXT + text), pending_ok=True)
+
+
+class SmallQueue(Base):
+    def test_messages_wait_for_the_next_start(self):
+        b = broker.Broker(self.dir / "q.json")
+        b.queues["a"] = broker.Queue()
+        b.queues["a"].waiting.append((b"\x90", b"hello"))
+        b.stop()
+        again = broker.Broker(self.dir / "q.json")
+        self.addCleanup(again.stop)
+        self.assertEqual(list(again.queues["a"].waiting), [(b"\x90", b"hello")])
+
+
 class Icons(Base):
     def test_only_used_icons_are_shipped(self):
         out = compiler.generate(compiler.load(self.script(WEB + '        icon-button(trash, "Delete").to("/")\n')))
@@ -595,6 +714,9 @@ class Words(Base):
         prog = Program(Path("x"), data={n: Data(n, [Field("title", "text", [], False, None, at)], at) for n in ("Task", "User", "Score")})
         for (target, name), k in keywords.KEYWORDS.items():
             with self.subTest(f"{target} {name}"):
+                if name == "test":
+                    keywords.check_stmt(parse_block(logical_lines(k.example + '\n  as("Dana")', "x"), 0, 0)[0][0], target, prog)
+                    continue
                 extra = {"tabs": '\n  tab("a"):\n    text("b")', "static-table": '\n  line("a", "b")'}.get(name, '\n  text("a")')
                 if target == "tui" and name in ("screen", "row", "column"):
                     extra = '\n  heading("a")'
@@ -649,7 +771,7 @@ class Docs(Base):
         extra["User"] = "data User: email, password\n"
         n = 0
         for page, loc, code in self.blocks():
-            if page in ("/tutorial", "/backend", "/web-ui", "/helm", "/tui", "/shared"):
+            if page in ("/tutorial", "/backend", "/web-ui", "/helm", "/tui", "/tests", "/shared"):
                 continue
             with self.subTest(str(loc)):
                 n += 1
@@ -662,11 +784,13 @@ class Docs(Base):
                     target = "web-ui" if code.startswith(("UI", "page")) else "backend"
                     code = f"with {target}:\n    " + code.replace("\n", "\n    ")
                     code += '\n    page("a", "/"):\n        text("a")' if "\n    UI" in code else ""
-                text = "".join(d for name, d in extra.items() if f"data {name}" not in code) + code
+                text = "".join(d for name, d in extra.items() if f"data {name}" not in code and f"was {name}:" not in code) + code
                 need = ["login(User)"] if "login(" not in text and ("with backend" in text or "Task)" in text) else []
                 need += [f"crud({o})" for o in extra if o != "User" and f"crud({o})" not in text and re.search(rf"(table|board|create,) ?\(?{o}", text)]
                 if need:
                     text += "\nwith backend:\n    " + "\n    ".join(need)
+                if "\nwith " not in "\n" + text:
+                    text += f"\nwith backend:\n    login(User)\n    crud({code.split()[1].strip(':')})\n"
                 app = compiler.load(self.script(text), pending_ok=True)
                 for r in app.pending:
                     app.values[r.id] = {"code": "Ok(json!(null))", "notes": ""}

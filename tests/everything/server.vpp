@@ -1,0 +1,70 @@
+app("Try")
+data User: name, email, password
+data Club: name
+data Task:
+    title: text
+    status: todo | done = todo
+    due: date?
+    at: time?
+    club: Club?
+data Log: what
+with backend:
+    login(User).admins().google()
+    mail("Try <hello@example.com>").confirm()
+    crud(Club).write(admin)
+    crud(Task).owned()
+    crud(Log).public(write)
+    route("/api/stats").returns(open: int).does("count the tasks that are not done")
+    publish("made").on(create, Task)
+    consume("made").does("add a log with the title of the task")
+    route("/api/remind").takes(email: email).returns(sent: bool).does("email that address, with the subject Reminder and the words Do your tasks")
+    every(1 hour).does("delete tasks that are done and were made more than 30 days ago")
+with web-ui:
+    page("Home", "/"):
+        heading("Try")
+        show(signed-out):
+            form(login)
+        show(signed-in):
+            form(Task)
+            table(Task).edit().delete()
+    page("Join", "/join"):
+        form(register)
+with tests:
+    test("old done tasks go"):
+        as("Dana")
+        add(Task, title: "old", status: done).age(31 days)
+        add(Task, title: "new", status: done)
+        add(Task, title: "open").age(99 days)
+        jobs()
+        expect(Task).count(2)
+        expect(Task, title: "old").none()
+    test("people only see their own"):
+        as("Dana")
+        add(Club, name: "Chess")
+        add(Task, title: "hers", club: "Chess", due: 3 days, at: 2 hours ago)
+        expect(Task, due: 3 days, club: "Chess", at: 2 hours ago)
+        as("Noam")
+        add(Club).refused()
+        expect(Task).none()
+        change(Task, title: "x").where(title: "hers").refused()
+        remove(Task).refused()
+        call("/api/stats").returns(open: 0)
+        sign-out()
+        add(Task).refused()
+        call("/api/stats").refused()
+        as("Dana")
+        change(Task, status: done).where(title: "hers")
+        call("/api/stats").returns(open: 0)
+        remove(Task, title: "hers")
+        expect(Task).none()
+    test("a reminder goes out"):
+        as("Dana")
+        expect-mail("Dana").none()
+        call("/api/remind", email: "dana0@example.com").returns(sent: true)
+        expect-mail("Dana").says("do your tasks")
+        expect-mail("dana0@example.com").says("Reminder")
+    test("each new task is written down"):
+        as("Dana")
+        add(Task, title: "Milk")
+        expect(Log, what: "Milk").count(1)
+    test("the number of open tasks is only about your own")

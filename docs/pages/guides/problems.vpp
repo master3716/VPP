@@ -63,21 +63,24 @@ with web-ui:
                      "Code from the AI does not compile, also not on the second try",
                      "Use the suggested line, or build again for new code")
 
+                line("V006",
+                     "A test failed",
+                     "The message shows the step, and what was there instead. Change the app or the [test](/testing)")
+
         section("While it runs"):
             static-table("What you see", "What to do"):
                 line("PostgreSQL does not run as root",
                      "Run `vpp` as a normal user, or set `DATABASE_URL` to your own database.")
                 line("PostgreSQL did not start",
                      "The message shows the end of its log, and where the rest is.")
-                line("Docker did not start",
-                     "An app with a queue needs Docker. Open Docker, then run it again.")
                 line("set DATABASE_URL",
                      """You started the server yourself. Use `vpp run`, or give it the address of
                      your database.""")
                 line("Something went wrong",
                      "The server hides details from visitors. Look at its log.")
-                line("A new field does nothing",
-                     """Tables that exist are not changed yet. Change the table yourself, or
-                     start with an empty database.""")
+                line("The data does not fit the script",
+                     "Nothing was changed. The message names the line and says how to fix it. [Change your data later](/data)")
+                line("set APP_URL, set SMTP_URL",
+                     "An app with `mail` needs both on a real server. [Accounts and email](/accounts)")
                 line("Sign-in does not last on a plain HTTP address",
                      "Use HTTPS, or set `INSECURE_COOKIES=1` on a private network.")

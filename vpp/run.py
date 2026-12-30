@@ -5,15 +5,12 @@ import os
 import re
 import shutil
 import subprocess
-import sys
-import time
 from pathlib import Path
 
-from . import deps, pg, pick
+from . import broker, deps, pg
 from .parser import VppError
 
-NAMES = {"postgres": "PostgreSQL", "rabbitmq": "RabbitMQ"}
-PG_PORT, MQ_PORT = 55432, 55672  # away from the usual ports, so a database you already run is left alone
+PG_PORT = 55432  # away from the usual port, so a database you already run is left alone
 
 
 def exe(folder, part, name):
@@ -45,35 +42,6 @@ def docker_data(folder):
     return subprocess.run([shutil.which("docker"), "volume", "inspect", f"{name}_postgres"], capture_output=True).returncode == 0
 
 
-def start_docker():
-    """Docker is only needed for RabbitMQ. Starts it when it is installed, or offers to install it."""
-    if docker_works():
-        return
-    if deps.WINDOWS:
-        how = ["winget", "install", "--exact", "--id", "Docker.DockerDesktop", "--accept-package-agreements", "--accept-source-agreements"]
-    else:
-        how = ["brew", "install", "--cask", "docker"] if sys.platform == "darwin" else None
-    if not shutil.which("docker"):
-        said = VppError("this app needs RabbitMQ, which runs in Docker, and Docker is not installed",
-                        hint="install Docker from https://docs.docker.com/get-docker, or set RABBITMQ_URL to the address of your own")
-        if not how or not shutil.which(how[0]) or not pick.interactive() or os.environ.get("VPP_NO_INSTALL"):
-            raise said
-        print("This app needs RabbitMQ, which runs in Docker. Installing Docker asks for admin rights.")
-        if not pick.choose("Install Docker now?", ["Yes", "No"]).startswith("Yes"):
-            raise said
-        if subprocess.run(how).returncode:
-            raise VppError("Docker could not be installed", hint="get it from https://docs.docker.com/get-docker")
-        raise VppError("Docker is installed, and has to be opened once", hint="open Docker Desktop, finish its setup, then run this again in a new terminal")
-    print("Starting Docker, for RabbitMQ…", flush=True)
-    if deps.WINDOWS or sys.platform == "darwin":
-        subprocess.run([shutil.which("docker"), "desktop", "start"], capture_output=True)
-        for _ in range(60):
-            if docker_works():
-                return
-            time.sleep(2)
-    raise VppError("this app needs RabbitMQ, which runs in Docker, and Docker did not start", hint="start Docker, or set RABBITMQ_URL to the address of your own")
-
-
 def services(app, folder, env):
     """Starts what the server needs and fills in the addresses. Returns what to do at the end."""
     stops, docker = [], []
@@ -97,17 +65,15 @@ def services(app, folder, env):
                                hint="start Docker, or set DATABASE_URL to the address of your own")
     try:
         if app.mq and not env.get("RABBITMQ_URL"):
-            start_docker()
-            docker.append("rabbitmq")
+            env["RABBITMQ_URL"], queue = broker.start(pg.place(folder) / "queues.json")
+            stops.insert(0, queue.stop)
         if docker:
-            print("Starting " + " and ".join(NAMES[n] for n in docker) + " in Docker…", flush=True)
+            print("Starting PostgreSQL in Docker…", flush=True)
             exe = shutil.which("docker")
             if subprocess.run([exe, "compose", "up", "--detach", "--wait", *docker], cwd=folder).returncode:
-                raise VppError("Docker could not start " + " and ".join(NAMES[n] for n in docker))
+                raise VppError("Docker could not start PostgreSQL")
             stops.append(lambda: subprocess.run([exe, "compose", "stop", *docker], cwd=folder, capture_output=True))
-            for n in docker:
-                env.update([{"postgres": ("DATABASE_URL", f"postgres://app:local-only@localhost:{PG_PORT}/app"),
-                             "rabbitmq": ("RABBITMQ_URL", f"amqp://app:local-only@localhost:{MQ_PORT}/%2f")}[n]])
+            env["DATABASE_URL"] = f"postgres://app:local-only@localhost:{PG_PORT}/app"
     except BaseException:
         finish(stops)
         raise
@@ -119,10 +85,43 @@ def finish(stops):
         stop()
 
 
+def data(app, folder, delete, ask):
+    """Shows what the next start changes in the database, and what is stored but not used any more."""
+    env = dict(os.environ, RUST_LOG="error")
+    stops = services(app, folder, env)
+    program = str(exe(folder, "backend", "server").resolve())
+    try:
+        r = subprocess.run([program, "data"], cwd=folder, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            return r.returncode
+        lines = [ln.split(": ", 1) for ln in r.stdout.splitlines() if ": " in ln]
+        change, unused = ([x for k, x in lines if k == kind] for kind in ("change", "unused"))
+        print("The next start changes:\n" + "\n".join("  " + x for x in change) if change else "The database fits the script.")
+        if unused:
+            print("Kept, but not used by the script:\n" + "\n".join("  " + x for x in unused))
+        if not delete:
+            if unused:
+                print("Delete it for good with: vpp data --delete-unused")
+            return 0
+        if not unused:
+            print("There is nothing to delete.")
+            return 0
+        if not ask("This deletes the unused data above for good. Type delete to go on: "):
+            print("Nothing was deleted.")
+            return 1
+        r = subprocess.run([program, "data", "delete"], cwd=folder, env=env, stdout=subprocess.DEVNULL)
+        print("Deleted." if not r.returncode else "Nothing was deleted.")
+        return r.returncode
+    finally:
+        finish(stops)
+
+
 def server(app, folder, port):
     env = dict(os.environ)
     stops = services(app, folder, env)
     env["PORT"] = str(port or env.get("PORT") or app.port)
+    env.setdefault("APP_URL", f"http://localhost:{env['PORT']}")
+    env.setdefault("MAIL_PRINT", "1")
     env["WEB_DIR"] = str((Path(folder) / "web" / "dist").resolve())
     print(f"Open http://localhost:{env['PORT']} (press Ctrl+C to stop)", flush=True)
     try:

@@ -9,6 +9,9 @@ where
     F: Fn(App) -> Fut + Send + 'static,
     Fut: Future<Output = Result<(), AppError>> + Send,
 {
+    if crate::support::env("VPP_TEST", "") == "1" {
+        return; // tests start jobs themselves
+    }
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(seconds.clamp(1, 30) as u64));
         loop {

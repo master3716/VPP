@@ -1,0 +1,88 @@
+with web-ui:
+    page("Test your app", "/testing").group("Guides"):
+        hero("Test your app",
+             "Say what must be true. Every build tries it on the real server, and a build that fails does not ship.")
+
+        section("One line is enough"):
+            code("""
+                data User: name, email, password
+                data Task: title, done: bool
+
+                with backend:
+                    login(User)
+                    crud(Task).owned()
+                    every(1 day).does("delete tasks that are done and were made more than 30 days ago")
+
+                with tests:
+                    test("people only see their own tasks")
+                    test("old tasks that are done are deleted, and nothing else")
+            """).lang(vpp)
+            text("""
+                The AI writes the steps from your sentence. It does not see the code of the app, so
+                it cannot copy a mistake. Three agents check the steps, and the lockfile keeps them.
+            """)
+            code("vpp test").lang(shell)
+            text("""
+                This runs only the tests. `vpp build` and `vpp run` run them too, after everything
+                else has passed.
+            """)
+
+        section("Write the steps yourself"):
+            code("""
+                data User: name, email, password
+                data Task: title, done: bool
+
+                with backend:
+                    login(User)
+                    crud(Task).owned()
+                    every(1 day).does("delete tasks that are done and were made more than 30 days ago")
+
+                with tests:
+                    test("old tasks are deleted"):
+                        as("Dana")
+                        add(Task, title: "Old", done: true).age(31 days)
+                        add(Task, title: "New", done: true)
+                        jobs()
+                        expect(Task, title: "Old").none()
+                        expect(Task).count(1)
+                    test("people only see their own tasks"):
+                        as("Dana")
+                        add(Task, title: "Hers")
+                        as("Noam")
+                        expect(Task).none()
+                        change(Task, done: true).where(title: "Hers").refused()
+            """).lang(vpp)
+            static-table("Step", "What it does"):
+                line("`as(\"Dana\")`", "Dana does what follows. Her account is made for you. The first person is the admin.")
+                line("`sign-out()`", "A visitor does what follows.")
+                line("`add`, `change`, `remove`", "Changes rows through the server, with every rule of the app.")
+                line("`.age(31 days)`", "Makes the new row look 31 days old.")
+                line("`.refused()`", "The server must say no.")
+                line("`call(\"/api/stats\").returns(open: 1)`", "Calls a route, and checks the answer.")
+                line("`jobs()`", "Runs every timed job once, now.")
+                line("`expect(Task, ...)`", "This person must see such a row. Add `.count(2)` or `.none()`.")
+                line("`expect-mail(\"Dana\").says(\"...\")`", "Dana must have an email with these words.")
+            text("[Every test word](/tests)")
+
+        section("When a test fails"):
+            code("""
+                error[V006]: a test failed
+                  --> main.vpp:18
+                   |
+                18 | expect(Task).count(1)
+                   |
+                   = test: old tasks are deleted
+                   = found: there are 2
+                   = help: either the app or the test is wrong. Change the line of the one that is
+            """)
+
+        section("What it runs on"):
+            text("""
+                Each run gets an empty database of its own, and deletes it at the end. Your data is
+                never touched. Queues and emails are caught too, so nobody gets a real email.
+            """)
+            text("""
+                As root, for example in a container, V++ cannot start its own PostgreSQL. Set
+                `VPP_TEST_DATABASE` to the address of one where it may make databases.
+            """)
+            note("Tests cover the server. Pages and terminal apps are not tested yet, so look at those yourself.")

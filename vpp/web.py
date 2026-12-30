@@ -607,16 +607,26 @@ class Web:
             out.file("web/src/logo.ts").w(f"export const logo = {js(self.ui['logo'][0])};", self.ui["logo"][1])
         if "source" in self.ui or "other" in self.ui:
             f.w('import { icons } from "./icons";', self.ui["source" if "source" in self.ui else "other"][1])
+        account = (["ConfirmEmail"] if app.mail and app.mail.mod("confirm") else []) + (["GoogleProblem"] if app.google else []) + (["ResetPassword"] if app.mail else []) if app.login else []
+        if account:
+            at = [x.loc for x in (app.mail, app.google) if x]
+            out.runtime("web/src/account.tsx", "web/src/account.tsx", at, "pages for links in emails, and other ways to sign in", MAIL=js(bool(app.mail)), GOOGLE=js(bool(app.google)))
+            f.w(f'import {{ {", ".join(account)}, signIn }} from "./account";', at)
         f.w('import "./theme.css";\nimport "./base.css";\n\nconst pages = [', start)
         for i, s in enumerate(self.pages):
             g = s.mod("group")
             f.w(f"  {{ path: {js(s.args[1])}, title: {js(s.args[0])}, " + (f"group: {js(g.args[0])}, " if g else "")
                 + ("hidden: true, " if s.mod("hidden") else "") + ("isPrivate: true, " if s.mod("private") else "") + ("forAdmins: true, " if s.mod("private") and s.mod("private").args else "")
                 + ("guest: true, " if any(c.head == "form" and str(c.args[0]) in ("login", "register") for c in self.open_to_all(s.block)) else "") + f"view: Page{i} }},", s.loc)
+        for name in account:
+            path = "/" + {"ConfirmEmail": "confirm-email", "GoogleProblem": "google-problem", "ResetPassword": "reset-password"}[name]
+            if path in self.paths:
+                raise VppError(f"the page {path} is made for you", self.paths[path].loc, "give your page another path")
+            f.w(f"  {{ path: {js(path)}, title: {js(A.label(path[1:].replace('-', '_')))}, hidden: true, view: {name} }},", at)
         side = self.ui.get("layout")
         f.w("];\n\ncreateRoot(document.getElementById(\"root\")!).render(", start)
         props = [f"name={{{js(app.prog.name)}}}", "pages={pages}", f"hash={{{js(not self.has_backend)}}}", f"auth={{{js(bool(app.login))}}}", *["roles"] * bool(app.admins),
-                 f'layout="{side[0].text if side else "top"}"'] + ["index={index}"] * self.docs + ([f'themes="{self.ui["other-mode"][0]}"'] if "other" in self.ui else []) + ["logo={logo}"] * ("logo" in self.ui)
+                 f'layout="{side[0].text if side else "top"}"'] + ["index={index}"] * self.docs + ([f'themes="{self.ui["other-mode"][0]}"'] if "other" in self.ui else []) + ["logo={logo}"] * ("logo" in self.ui) + ["signIn={signIn}"] * bool(account)
         if "other" in self.ui:
             props.append("themeIcons={[" + ", ".join(self.icon(x, self.ui["other"][1]) for x in ("sun", "moon")) + "]}")
         if "source" in self.ui:

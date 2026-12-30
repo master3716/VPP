@@ -68,8 +68,8 @@ with web-ui:
             """)
             text("""
                 An edited part can only ask the server for what it asked for before, so who may do
-                what stays the same. When a new V++ improves a part, your change is written again
-                on top of it, and reviewed again.
+                what stays the same. An update of V++ leaves your copy as it is. [The
+                promise](/stability)
             """)
             text("[More about .does(), .edit() and widget()](/words)")
 

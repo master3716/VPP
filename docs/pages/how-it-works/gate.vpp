@@ -7,19 +7,22 @@ with web-ui:
 
         section("What has to pass"):
             text("""
-                `vpp build` and `vpp run` make both of these checks every time. No option skips
+                `vpp build` and `vpp run` make all of these checks every time. No option skips
                 them.
             """)
             static-table("Check", "Who does it", "How often"):
                 line("Every piece of code the AI wrote is correct, and its sentence is clear",
                      "3 agents, who must all agree",
                      "Once, until the sentence or the code changes")
+                line("Every [test](/testing) in the script passes on the real server",
+                     "The compiler itself",
+                     "Every build")
                 line("The script gives the same program every time",
                      "4 separate compiles, compared byte for byte",
                      "Every build")
             text("""
                 Scripts without a sentence in `.does()`, `.edit()` or `widget()` have no AI-written
-                code, so only the second check runs. It takes seconds and needs no AI.
+                code, so nobody has to review anything. The other checks take seconds and need no AI.
             """)
             text("""
                 After that, the real compilers check the program. If code from the AI does not
@@ -81,6 +84,6 @@ with web-ui:
             """)
 
         section("What it cannot promise"):
-            note("""Reviewers read the code. They do not run it, and all of them can miss the
-                 same bug. The gate also trusts the lockfile, so review changes to it as you
+            note("""Reviewers read the code, and all of them can miss the same bug. A
+                 [test](/testing) runs it, so write one for what matters. The gate also trusts the lockfile, so review changes to it as you
                  would any code.""").kind(warning)

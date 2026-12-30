@@ -1,0 +1,83 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "edit:0ae83edc3948": {
+      "by": "test",
+      "kind": "edit",
+      "value": {
+        "code": "import { useEffect, useState } from \"react\";\nimport { Empty, FormBox, Mark, Problem, allowed, api, changed, cx, query, type Field, type Row, type RowsProps, useApi, useApp, useLinks, useWish, words } from \"../lib\";\n\nexport function Rows({ model, columns, canEdit, canDelete, search, filter = {}, live, cards, look, line }: RowsProps) {\n  const [page, setPage] = useState(1);\n  const [q, setQ] = useState(\"\");\n  const [open, setOpen] = useState<number>();\n  const [error, setError] = useState<string>();\n  const { may } = useApp();\n  const links = useLinks(model);\n  const { data, error: failed } = useApi<{ items: Row[]; total: number; size: number }>(`${model.api}?${query({ ...filter, q, page })}`, model.api, live);\n  const { change, shown } = useWish(data?.items);\n  const fields = columns ? columns.map((c) => model.fields.find((f) => f.name === c)!) : model.fields;\n  const act = async (go: () => Promise<unknown>) => { setError(undefined); try { await go(); changed(model.api); } catch (e) { setError((e as Error).message); } };\n  const body = (r: Row) => Object.fromEntries(model.fields.map((f) => [f.name, r[f.name]]));\n  const remove = (r: Row) => act(() => api(`${model.api}/${r.id}`, \"DELETE\"));\n  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;\n  useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);\n  const edits = (r: Row) => !!canEdit && allowed(may, model, \"update\", r), deletes = (r: Row) => !!canDelete && allowed(may, model, \"delete\", r);\n  const any = !!shown?.some((r) => edits(r) || deletes(r));\n  const tools = (r: Row) => (\n    <span className=\"tools\">\n      {edits(r) && <button className=\"btn quiet\" onClick={() => setOpen(r.id)} aria-label={`Edit ${r[model.title]}`}>Edit</button>}\n      {deletes(r) && <DeleteButton name={String(r[model.title])} go={() => remove(r)} />}\n    </span>\n  );\n  const cell = (f: Field, r: Row) => change(r).text?.[f.name] ?? <Cell field={f} row={r} links={links} toggle={edits(r) ? () => act(() => api(`${model.api}/${r.id}`, \"PUT\", { ...body(r), [f.name]: !r[f.name] })) : undefined} />;\n  const editor = (r: Row) => <FormBox fields={model.fields} row={r} action=\"Save\" keep cancel={() => setOpen(undefined)}\n    submit={async (v) => { await api(`${model.api}/${r.id}`, \"PUT\", v); setOpen(undefined); changed(model.api); }} />;\n  return (\n    <div className={cx(\"stack\", look)} data-vpp={line}>\n      {search && <input className=\"input\" type=\"search\" placeholder=\"Search\" aria-label=\"Search\" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />}\n      <Problem error={error ?? failed?.message} />\n      {!data && !failed && <Empty>Loading…</Empty>}\n      {shown && !shown.length && <Empty>{q ? \"Nothing found.\" : \"All done, enjoy your day\"}</Empty>}\n      {shown && !shown.length && <Empty>{q ? \"Nothing matches.\" : \"Nothing here yet.\"}</Empty>}\n      {shown && shown.length > 0 && (cards ? (\n        <div className=\"grid\" style={{ \"--columns\": 3 } as React.CSSProperties}>{shown.map((r) => (\n          <div className={cx(\"card stack\", change(r).className)} key={r.id}>{open === r.id ? editor(r) : <>\n            <h3>{change(r).text?.[model.title] ?? String(r[model.title])}<Mark text={change(r).badge} /></h3>\n            <dl>{fields.filter((f) => f.name !== model.title).map((f) => <div key={f.name} data-field={f.name}><dt>{f.label}</dt><dd>{cell(f, r)}</dd></div>)}</dl>\n            {(edits(r) || deletes(r)) && tools(r)}</>}\n          </div>))}\n        </div>\n      ) : (\n        <div className=\"scroll\"><table>\n          <thead><tr>{fields.map((f) => <th key={f.name} scope=\"col\" data-field={f.name}>{f.label}</th>)}{any && <th scope=\"col\"><span className=\"hide\">Actions</span></th>}</tr></thead>\n          <tbody>{shown.map((r) => open === r.id\n            ? <tr key={r.id}><td colSpan={fields.length + 1}>{editor(r)}</td></tr>\n            : <tr key={r.id} className={change(r).className}>{fields.map((f, i) => <td key={f.name} data-field={f.name}>{cell(f, r)}{i === Math.max(0, fields.findIndex((x) => x.name === model.title)) && <Mark text={change(r).badge} />}</td>)}{any && <td>{tools(r)}</td>}</tr>)}</tbody>\n        </table></div>\n      ))}\n      {pages > 1 && <div className=\"row pager\"><button className=\"btn quiet\" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>\n        <span className=\"muted\">Page {page} of {pages}</span><button className=\"btn quiet\" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}\n    </div>\n  );\n}\n\nfunction Cell({ field: f, row, links, toggle }: { field: Field; row: Row; links: Record<string, Row[] | undefined>; toggle?: () => void }) {\n  const v = row[f.name];\n  if (f.type === \"bool\") return <input type=\"checkbox\" checked={v === true} disabled={!toggle} onChange={toggle} aria-label={f.label} />;\n  if (v === null || v === undefined || v === \"\") return <span className=\"muted\">–</span>;\n  if (f.options) return <span className=\"badge\">{words(String(v))}</span>;\n  if (f.link) return <>{String(links[f.link.api]?.find((r) => r.id === v)?.[f.link.label] ?? `#${v}`)}</>;\n  if (f.type === \"date\") return <>{new Date(`${v}T00:00`).toLocaleDateString()}</>;\n  if (f.type === \"time\") return <>{new Date(String(v)).toLocaleString()}</>;\n  if (f.type === \"url\") return <a href={String(v)} target=\"_blank\" rel=\"noreferrer\">{String(v)}</a>;\n  return <>{String(v)}</>;\n}\n\nfunction DeleteButton({ name, go }: { name: string; go: () => void }) {\n  const [sure, set] = useState(false);\n  useEffect(() => { if (!sure) return; const t = window.setTimeout(() => set(false), 4000); return () => window.clearTimeout(t); }, [sure]);\n  return <button className=\"btn quiet danger\" onClick={() => (sure ? go() : set(true))} aria-label={sure ? `Really delete ${name}` : `Delete ${name}`}>{sure ? \"Really?\" : \"Delete\"}</button>;\n}\n\nexport const css = `& .btn { border-radius: 999px; }`;\n",
+        "notes": ""
+      },
+      "word": "say All done, enjoy your day when there are no rows, and use round buttons"
+    },
+    "edit:80c5458208e9": {
+      "by": "test",
+      "kind": "edit",
+      "value": {
+        "code": "import { useState, type ReactNode } from \"react\";\nimport { A, Problem, api, changed, type Look } from \"../lib\";\n\nexport function Button({ text, icon, to, calls, look, line }: Look & { text: string; icon?: ReactNode; to?: string; calls?: string }) {\n  const [state, set] = useState<{ busy?: boolean; error?: string; done?: boolean }>({});\n  if (to) return <span className={look} data-vpp={line}><A to={to} className={icon ? \"btn icon\" : \"btn\"} label={icon ? text : undefined}>{icon ?? `→ ${text}`}</A></span>;\n  const run = async () => {\n    if (!calls) return;\n    set({ busy: true });\n    try { await api(calls, \"POST\"); set({ done: true }); changed(\"\"); } catch (e) { set({ error: (e as Error).message }); }\n  };\n  return <span className={look} data-vpp={line}><button className={icon ? \"btn icon\" : \"btn\"} title={icon ? text : undefined} aria-label={icon ? text : undefined} disabled={state.busy} onClick={run}>{icon ?? `→ ${text}`}</button>\n    <span role=\"status\" className=\"muted\">{state.done ? \" Done\" : \"\"}</span><Problem error={state.error} /></span>;\n}\n",
+        "notes": ""
+      },
+      "word": "put an arrow before the text"
+    },
+    "edit:b302216b4fba": {
+      "by": "test",
+      "kind": "edit",
+      "value": {
+        "code": "import { useId, useState, type FormEvent, type ReactNode } from \"react\";\nimport { A, Problem, api, changed, cx, finish, start, type Field, type Look, type Row, type User, useApi, useApp, words } from \"../lib\";\n\nexport function AuthForm({ mode, extra = [], after, other, look, line }: Look & { mode: \"login\" | \"register\"; extra?: Field[]; after?: string; other?: string }) {\n  const { user, setUser, go, path } = useApp();\n  if (user) return <p className={look} data-vpp={line}>You are signed in as {user.email}.</p>;\n  const fields: Field[] = mode === \"login\" || !extra.length ? [\n    { name: \"email\", label: \"Email\", type: \"email\", required: true }, { name: \"password\", label: \"Password\", type: \"password\", required: true }] : extra;\n  return <div className={cx(\"stack\", look)} data-vpp={line}>\n    <h2>Welcome back</h2>\n    <FormBox keep fields={fields} signUp={mode === \"register\"} action={mode === \"login\" ? \"Come in\" : \"Create account\"} submit={async (v) => {\n      setUser(await api<User>(`/api/auth/${mode}`, \"POST\", v)); changed(\"\"); if (after && after !== path) go(after);\n    }} />\n    {other && <p className=\"muted\">{mode === \"login\" ? <>No account yet? <A to={other}>Create one</A></> : <>Have an account? <A to={other}>Sign in</A></>}</p>}\n  </div>;\n}\n\nfunction FormBox({ fields, row, submit, action, cancel, signUp, look, line, keep }: Look & {\n  fields: Field[]; row?: Row; submit: (v: Record<string, unknown>) => Promise<string | void>; action: string; cancel?: () => void; signUp?: boolean; keep?: boolean;\n}) {\n  const [values, set] = useState(() => start(fields, row));\n  const [state, setState] = useState<{ busy?: boolean; error?: string; done?: string }>({});\n  const send = async (e: FormEvent) => {\n    e.preventDefault();\n    setState({ busy: true });\n    try {\n      const done = await submit(finish(fields, values));\n      if (!keep) set(start(fields));\n      setState({ done: done ?? undefined });\n    } catch (err) { setState({ error: (err as Error).message }); }\n  };\n  return (\n    <form className={cx(\"stack form\", look)} onSubmit={send} data-vpp={line}>\n      {fields.map((f) => <Input key={f.name} field={f} value={values[f.name]} signUp={signUp} set={(v) => set((o) => ({ ...o, [f.name]: v }))} />)}\n      <Problem error={state.error} />\n      <div className=\"row\"><button className=\"btn\" disabled={state.busy}>{action}</button>\n        {cancel && <button type=\"button\" className=\"btn quiet\" onClick={cancel}>Cancel</button>}\n        <span role=\"status\" className=\"muted\">{state.done}</span></div>\n    </form>\n  );\n}\n\nfunction Input({ field: f, value, set, signUp }: { field: Field; value: string | boolean; set: (v: string | boolean) => void; signUp?: boolean }) {\n  const id = useId();\n  const links = useApi<{ items: Row[] }>(f.link ? `${f.link.api}?size=100` : null, f.link?.api ?? \"-\");\n  if (f.type === \"bool\") return <label className=\"check\"><input type=\"checkbox\" checked={value === true} onChange={(e) => set(e.target.checked)} /> {f.label}</label>;\n  const v = String(value);\n  const props = { id, className: \"input\", value: v, required: f.required, name: f.name,\n    onChange: (e: { target: { value: string } }) => set(e.target.value) };\n  let el: ReactNode;\n  if (f.type === \"ints\" || f.type === \"numbers\") el = <textarea {...props} rows={3} placeholder=\"1, 2, 3\" />;\n  else if (f.type === \"long\") el = <textarea {...props} rows={4} maxLength={20000} />;\n  else if (f.options || f.link) {\n    const opts = f.options ? f.options.map((o) => [o, words(o)]) : (links.data?.items ?? []).map((r) => [String(r.id), String(r[f.link!.label])]);\n    el = <select {...props}><option value=\"\" disabled={f.required}>{f.required ? \"Choose…\" : \"None\"}</option>{opts.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>;\n  } else {\n    const type = { int: \"number\", number: \"number\", date: \"date\", time: \"datetime-local\", email: \"email\", url: \"url\", password: \"password\" }[f.type] ?? \"text\";\n    const auto = f.type === \"email\" ? \"email\" : f.type === \"password\" ? (signUp ? \"new-password\" : \"current-password\") : \"off\";\n    el = <input {...props} type={type} step={f.type === \"number\" ? \"any\" : undefined} minLength={signUp && f.type === \"password\" ? 8 : undefined} autoComplete={auto} />;\n  }\n  return <div className=\"field\"><label htmlFor={id}>{f.label}{!f.required && <span className=\"muted\"> (optional)</span>}</label>{el}</div>;\n}\n",
+        "notes": ""
+      },
+      "word": "say Welcome back above the fields and call the button Come in"
+    },
+    "extra:e811eb66b37d": {
+      "by": "test",
+      "kind": "extra",
+      "value": {
+        "code": "import type { Change, Row } from \"../lib\";\nexport function change(row: Row): Change { return row.done === true ? {} : { badge: \"Open\" }; }",
+        "notes": ""
+      },
+      "word": "mark tasks that are not done as Open"
+    },
+    "palette:2a0e026005de": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 180,
+        "background": "neutral",
+        "background_hue": 255,
+        "colors": {
+          "accent": "#007a6b",
+          "background": "#f9f9f9",
+          "border": "#dbdbdb",
+          "danger": "#c13c36",
+          "muted": "#5d5d5d",
+          "on_primary": "#ffffff",
+          "primary": "#2a6cba",
+          "raised": "#f0f0f0",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#1f1f1f"
+        },
+        "mode": "light",
+        "primary_hue": 255,
+        "vividness": "balanced"
+      },
+      "word": "plain"
+    },
+    "style:bac7e77f2185": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "system",
+        "radius": 8,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "plain"
+    }
+  }
+}

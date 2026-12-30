@@ -107,8 +107,8 @@ with web-ui:
                     """).lang(shell)
 
             text("""
-                An app with a `queue` also needs RabbitMQ, which runs in Docker. V++ starts Docker
-                when it is installed, and offers to install it on Windows and Mac.
+                An app with queues gets a small queue from V++ too, so you do not have to install
+                RabbitMQ to try it. On a real server the app uses RabbitMQ.
             """)
 
         section("Set up your editor"):

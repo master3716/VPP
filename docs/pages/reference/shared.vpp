@@ -8,6 +8,9 @@ with web-ui:
             static-table("Word", "What it does"):
                 line("`app(\"My app\")`", "Names the app.")
                 line("`data Task:`", "Describes something the app stores.")
+                line("`title: text was name`",
+                     """This field was called name before. Its rows are kept. Also works as `data
+                     Todo was Task:`.""")
                 line("`with backend:`", "Starts a block for one target.")
                 line("`include(\"more.vpp\")`", "Adds another file.")
 

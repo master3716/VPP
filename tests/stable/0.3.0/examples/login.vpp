@@ -1,0 +1,19 @@
+# The example from the spec: one login, a Rust backend and a React frontend.
+app("Login")
+
+data User: email, password
+
+with backend:
+    login(User).limit(5 per minute)
+
+with web-ui:
+    UI.palette("sunset")
+    page("Sign in", "/"):
+        card("Welcome back"):
+            form(login).style("apple")
+    page("Create account", "/register"):
+        card("Create your account"):
+            form(register).style("apple")
+    page("Home", "/home").private():
+        heading("You are in")
+        button(logout)

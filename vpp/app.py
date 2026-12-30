@@ -51,6 +51,7 @@ class Model:
         self.table = plural(self.snake)
         self.api = "/api/" + self.table.replace("_", "-")
         self.crud = None
+        self.was = plural(snake(data.was)) if data.was else ""
 
     def field(self, name, loc, why):
         for f in self.fields:
@@ -181,11 +182,15 @@ class App:
     def check_data(self):
         tables = {}
         for m in self.models.values():
-            if m.table in tables or m.table in ("sessions", "login_attempts", "job_runs"):
+            if m.table in tables or (m.table in ("sessions", "login_attempts", "job_runs", "files", "links", "outbox") or m.table.startswith("vpp_")):
                 raise VppError(f"{m.name} would use the table name {m.table!r}, which is taken", m.loc, "rename it")
             tables[m.table] = m
             seen = set()
+            if m.was in [x.table for x in self.models.values()]:
+                raise VppError(f"{m.name}: the old name is still used by other data", m.loc, "remove was, or give the other data another name")
             for f in m.fields:
+                if f.was and (f.was in [x.name for x in m.fields] or f.type == "password"):
+                    raise VppError(f"{f.name}: was {f.was} is not possible here", f.loc, "was names a field that is no longer there")
                 if f.name in RESERVED or f.name in RUST_NO:
                     raise VppError(f"the field name {f.name!r} is reserved", f.loc)
                 if f.name in seen:
@@ -231,6 +236,8 @@ class App:
         self.routes, self.publishes, self.consumes, self.jobs = [], [], [], []
         self.user = None
         self.admins = self.login and self.login.mod("admins")
+        self.mail, self.google = self.one(b, "mail"), self.login and self.login.mod("google")
+        self.accounts_need_email = bool(self.google or self.login and self.mail and self.mail.mod("confirm"))
         if self.login:
             self.user = u = self.models[self.login.args[0].text]
             types = {f.name: f.type for f in u.fields}
@@ -257,6 +264,19 @@ class App:
                 if self.user and f.type == self.user.name:
                     raise VppError(f"fields cannot link to {self.user.name} yet", f.loc,
                                    "use crud(...).owned() to give each user their own rows")
+        if self.mail:
+            if not re.fullmatch(r"(?:[^<>@\r\n]*<[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>|[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)", self.mail.args[0]):
+                raise VppError(f"{self.mail.args[0]!r} is not a sender", self.mail.loc, 'write it like "Tasks <hello@example.com>"')
+            if self.mail.mod("confirm") and not self.login:
+                raise VppError(".confirm() needs login", self.mail.loc)
+            out.decide(self.mail.loc, "The server needs SMTP_URL, the address of your mail server, and APP_URL, the address that people open. 'vpp run' prints emails instead of sending them.")
+            if self.login:
+                out.decide(self.mail.loc, "People can ask for a link to choose a new password. It works once, for an hour.")
+        if self.google:
+            for f in self.user.fields:
+                if f.type != "password" and f.name != "email" and f is not self.google_name() and not f.optional and f.default is None and f.type != "bool":
+                    raise VppError(f"Google does not tell us {f.name!r}", f.loc, "add ? or a default to it, or remove .google()")
+            out.decide(self.google.loc, "The server needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from console.cloud.google.com, and APP_URL, the address that people open.")
         need_pg = need_mq = None
         for s in b:
             if s.head in ("crud", "login", "every") or (s.head == "consume" and s.mod("does")):
@@ -363,6 +383,10 @@ class App:
         self.mq = self.mq or need_mq
         self.pg = self.pg or need_pg
 
+    def google_name(self):
+        """The field that gets the name from someone's Google account."""
+        return next((f for f in self.user.fields if f.type == "text" and f.name in ("name", "full_name", "nickname", "username", "title")), None)
+
     def check_guard(self, m):
         g, s = m.guard, m.crud
         if not self.admins:
@@ -456,6 +480,23 @@ class App:
                 self.ask_edit(s)
 
         self.ask_terminal()
+        self.ask_tests()
+
+    def ask_tests(self):
+        from . import testing
+        self.tests, names = [], set()  # tests that the AI writes: (stmt, request id)
+        for s in self.block("tests"):
+            if s.head != "test":
+                raise VppError(f"{s.head} belongs inside a test", s.loc, 'write test("what must be true"): above it')
+            if not self.pg and not self.routes:
+                raise VppError("tests need a backend with something in it", s.loc)
+            if s.args[0] in names:
+                raise VppError("two tests have the same name", s.loc)
+            names.add(s.args[0])
+            for step in s.block:
+                testing.check(self, step)
+            if not s.block:
+                self.tests.append((s, self.request(testing.request(self, s))))
 
     def ask_terminal(self):
         from . import terminal
@@ -508,6 +549,8 @@ class App:
         from .backend import schema_sql
         tables = schema_sql(self)
         publish = ('- app.mq.publish("queue.name", &json).await? sends a message' if self.mq else "")
+        if self.mail:
+            publish += ("\n" if publish else "") + '- app.mail.send("to@example.com", "Subject", "Text").await? sends an email in plain text. app.mail.link("/page") is the full address of a page'
         word = s.mod("does").args[0]
         line = f"{s.head}({json.dumps(s.args[0]) if isinstance(s.args[0], str) else '...'}) ... .does(...)"
         r = resolve.Request("rust", word, s.loc, resolve.RUST_PROMPT.format(

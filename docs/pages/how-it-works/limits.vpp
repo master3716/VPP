@@ -3,11 +3,9 @@ with web-ui:
         hero("What does not work yet", "This is version 0.3. These are the gaps to know about.")
             .picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
         list(
-            """**Changing data later.** Tables are created when they are missing, but an existing
-            table is not changed when you change its fields.""",
             """**Links to users.** A field cannot link to the login data. Use `.owned()` to give
             each user their own rows.""",
-            "**Accounts.** There is no password reset, email check or sign-in with other services.",
+            "**Accounts.** Google is the only other service people can sign in with.",
             "**Files.** There are no uploads.",
             """**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the
             message is lost. The log says so.""",
@@ -15,11 +13,10 @@ with web-ui:
             and terminal apps are always Rust, and pages are always React.""",
             "**Databases in Kubernetes.** The chart runs one copy, without backups.",
             """**AI code.** Three agents review code from `.does()`, `.edit()` and `widget()`, but
-            they read it and do not run it. Test what matters to you.""",
+            they read it and do not run it. Write a [test](/testing) for what matters. Tests
+            cover servers, and not pages or terminal apps.""",
             """**Terminal apps are for one person.** They keep their rows in a file on the
             computer, and cannot use the accounts or the database of a web app.""",
-            """**Queues need Docker.** `vpp run` brings its own PostgreSQL, but RabbitMQ runs in
-            Docker.""",
             """**Fixed words use templates.** The AI writes the open words. The code for fixed
             words comes from the compiler itself.""",
         )

@@ -1,4 +1,7 @@
 """Generates the Rust server."""
+import hashlib
+import re
+
 from . import app as A
 from . import race
 from .parser import VppError
@@ -102,6 +105,10 @@ def schema_lines(app):
                       m.crud.mod("owned").loc))
         if m is app.user and app.admins:
             L.append(("    is_admin BOOLEAN NOT NULL DEFAULT false,", app.admins.loc))
+        if m is app.user and app.accounts_need_email:
+            L.append(("    email_ok BOOLEAN NOT NULL DEFAULT false,", app.login.loc))
+        if m is app.user and app.google:
+            L.append(("    google_id TEXT UNIQUE,", app.google.loc))
         L.append(("    created_at TIMESTAMPTZ NOT NULL DEFAULT now()", m.loc))
         L.append((");", m.loc))
         if m is app.user and app.admins:
@@ -118,6 +125,14 @@ def schema_lines(app):
         for f in m.fields:
             if f.type in app.models:
                 L.append((f'CREATE INDEX IF NOT EXISTS "{m.table}_{f.name}" ON "{m.table}" ("{f.name}");', f.loc))
+    L += fixed_lines(app)
+    if not L:
+        L.append(("SELECT 1;", start))
+    return L
+
+
+def fixed_lines(app):
+    L = []
     if app.login:
         l = app.login.loc
         L += [("CREATE TABLE IF NOT EXISTS sessions (", l), ("    token_hash TEXT PRIMARY KEY,", l),
@@ -125,12 +140,66 @@ def schema_lines(app):
               ("    expires_at TIMESTAMPTZ NOT NULL", l), (");", l),
               ("CREATE TABLE IF NOT EXISTS login_attempts (key TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());", l),
               ("CREATE INDEX IF NOT EXISTS login_attempts_key ON login_attempts (key);", l)]
+    if app.login and app.mail:
+        L.append((f'CREATE TABLE IF NOT EXISTS links (token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE, '
+                  "kind TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);", app.mail.loc))
     if app.jobs:
         L.append(("CREATE TABLE IF NOT EXISTS job_runs (name TEXT PRIMARY KEY, last_run TIMESTAMPTZ NOT NULL);",
                   app.jobs[0].loc))
-    if not L:
-        L.append(("SELECT 1;", start))
     return L
+
+
+def default_sql(f):
+    d = default_of(f)
+    return "" if d is None else str(d).upper() if isinstance(d, bool) else q(d) if isinstance(d, str) else str(d)
+
+
+def tables(app, f):
+    """What the database must look like. The server compares it with what is there, and changes only what differs."""
+    start = app.pg.loc if app.pg else app.start
+    f.w("//! The tables this app needs.\nuse crate::migrate::{Col, Table};\n\npub static TABLES: &[Table] = &[", start)
+    models = ([app.user] if app.user else []) + [m for m in ordered(app) if m is not app.user]
+
+    def col(name, kind, loc, was="", empty=False, default="", choices=(), link="", unique=False):
+        f.w(f"        Col {{ name: {rs(name)}, was: {rs(was)}, kind: {rs(kind)}, empty: {str(empty).lower()}, default: {rs(default)}, "
+            f"choices: &[{', '.join(map(rs, choices))}], link: {rs(link)}, unique: {str(unique).lower()}, at: {rs(str(loc))} }},", loc)
+    for m in models:
+        u = m.crud and m.crud.mod("unique")
+        f.w(f"    Table {{ name: {rs(m.table)}, was: {rs(m.was)}, at: {rs(str(u.loc if u else m.loc))}, unique: &[{', '.join(rs(a.text) for a in u.args) if u else ''}], cols: &[", m.loc)
+        for x in m.fields:
+            if x.type == "password":
+                col("password_hash", "TEXT", x.loc)
+            elif x.type in app.models:
+                gone = " ON DELETE SET NULL" if x.optional else " ON DELETE CASCADE" if m.guard and m.guard.name == "follows" and m.guard.args[0].text == x.name else ""
+                col(x.name, "BIGINT", x.loc, x.was, x.optional, link=f'REFERENCES "{app.models[x.type].table}"(id){gone}')
+            else:
+                col(x.name, SQL[x.type], x.loc, x.was, x.optional, default_sql(x), x.options, unique=m is app.user and x.name == "email")
+        if owned(m):
+            col("owner_id", "BIGINT", m.crud.mod("owned").loc, link=f'REFERENCES "{app.user.table}"(id) ON DELETE CASCADE')
+        if m is app.user and app.admins:
+            col("is_admin", "BOOLEAN", app.admins.loc, default="FALSE")
+        if m is app.user and app.accounts_need_email:
+            col("email_ok", "BOOLEAN", app.login.loc, default="FALSE")
+        if m is app.user and app.google:
+            col("google_id", "TEXT", app.google.loc, empty=True, unique=True)
+        f.w("    ] },", m.loc)
+    f.w("];", start)
+
+
+def rest_lines(app):
+    """Tables of the runtime, which only it uses."""
+    L = []
+    if app.admins:
+        t = app.user.table
+        L.append((f'UPDATE "{t}" SET is_admin = true WHERE id = (SELECT MIN(id) FROM "{t}") AND NOT EXISTS (SELECT 1 FROM "{t}" WHERE is_admin);', app.admins.loc))
+    for m in app.models.values():
+        if m.guard and m.guard.name == "admins":
+            if m.was:
+                L.append((f'ALTER TABLE IF EXISTS "{m.was}_admins" RENAME TO "{m.table}_admins";', m.loc))
+            L.append((f'CREATE TABLE IF NOT EXISTS "{m.table}_admins" (row_id BIGINT NOT NULL REFERENCES "{m.table}"(id) ON DELETE CASCADE, '
+                      f'user_id BIGINT NOT NULL REFERENCES "{app.user.table}"(id) ON DELETE CASCADE, PRIMARY KEY (row_id, user_id));', m.guard.loc))
+    L += fixed_lines(app)
+    return L or [("SELECT 1;", app.pg.loc)]
 
 
 def schema_sql(app):
@@ -141,24 +210,40 @@ def generate(app):
     out, start = app.out, app.loc("backend")
     L = lambda s: s.loc
     ver = [app.pg.loc, start] if app.pg else [start]
-    out.runtime("backend/Cargo.toml", "backend/Cargo.toml", ver + ([app.mq.loc] if app.mq else []),
-                "the libraries the server needs", FEATURES='"rabbitmq"' if app.mq else "")
+    out.runtime("backend/Cargo.toml", "backend/Cargo.toml", ver + [x.loc for x in (app.mq, app.mail, app.google) if x],
+                "the libraries the server needs", FEATURES=", ".join(f'"{n}"' for n, x in (("rabbitmq", app.mq), ("mail", app.mail), ("google", app.google)) if x))
     out.runtime("backend/Cargo.lock", "backend/Cargo.lock", ver, "exact versions of the libraries")
     out.runtime("backend/src/support.rs", "backend/src/support.rs", [start], "support code for every server")
     if app.pg:
         f = out.file("backend/src/schema.sql")
-        f.w("-- Runs at every start. Creates what is missing and changes nothing that exists.", start)
-        f.w("SELECT pg_advisory_xact_lock(7221001);", start, "keeps two copies from creating tables at once")
-        for t, loc in schema_lines(app):
+        f.w("-- Tables that only the server itself uses.", start)
+        for t, loc in rest_lines(app):
             f.w(t, loc)
-        out.decide(app.pg.loc, "Tables are created when missing. Changing a field later does not change an existing table.")
+        out.runtime("backend/src/migrate.rs", "backend/src/migrate.rs", [app.pg.loc], "changes the tables when the script changes")
+        g = out.file("backend/src/schema.rs")
+        tables(app, g)
+        text = re.sub(r', at: "[^"]*"', "", g.text()) + f.text()  # a line that only moved changes nothing
+        g.w(f'pub const MARK: &str = "{hashlib.sha256(text.encode()).hexdigest()[:16]}";', app.pg.loc)
+        out.decide(app.pg.loc, "When data changes in the script, the server changes its tables at the next start. It never deletes data by itself.")
     if app.login:
         lim, ses = app.login.mod("limit"), app.login.mod("session")
         rate = lim.args[0] if lim else None
         days = A.seconds(ses.args[0]) if ses else 7 * 86400
         out.runtime("backend/src/auth.rs", "backend/src/auth.rs", [L(app.login)], "accounts and sessions",
                     USER=app.user.name, TABLE=f'\\"{app.user.table}\\"', SESSION=str(days),
-                    LIMIT=str(int(rate.value) if rate else 5), WINDOW=str(A.SECONDS[rate.unit] if rate else 60))
+                    LIMIT=str(int(rate.value) if rate else 5), WINDOW=str(A.SECONDS[rate.unit] if rate else 60),
+                    **confirming(app))
+        t = f'\\"{app.user.table}\\"'
+        if app.mail:
+            confirm = CONFIRM.replace("@@TABLE@@", t).replace("@@USER@@", app.user.name) if app.mail.mod("confirm") else ""
+            out.runtime("backend/src/links.rs", "backend/src/links.rs", [app.mail.loc], "links in emails", USER=app.user.name, TABLE=t, APP=rs(app.prog.name),
+                        CONFIRM=confirm, NOW_OK=", email_ok = true" if app.accounts_need_email else "")
+        if app.google:
+            name = app.google_name()
+            out.runtime("backend/src/google.rs", "backend/src/google.rs", [app.google.loc], "sign-in with Google", USER=app.user.name, TABLE=t,
+                        CLOSED=str(bool(app.login.mod("closed"))).lower(), NAME=f'{rs(name.name)}: name,' if name else "")
+    if app.mail:
+        out.runtime("backend/src/mail.rs", "backend/src/mail.rs", [app.mail.loc], "sends email", FROM=rs(app.mail.args[0]))
     if app.admins:
         out.runtime("backend/src/roles.rs", "backend/src/roles.rs", [app.admins.loc], "admins",
                     TABLE=f'\\"{app.user.table}\\"', NAME=f'\\"{app.user.title_field().name}\\"')
@@ -171,6 +256,34 @@ def generate(app):
     api(app)
     ai(app)
     main_rs(app)
+
+
+CONFIRM = """
+#[derive(serde::Deserialize)]
+pub struct Confirm {
+    token: String,
+}
+
+pub async fn confirm(State(app): State<App>, Body(input): Body<Confirm>) -> Result<Response, AppError> {
+    let id = take(&app, &input.token, "confirm-email").await?;
+    sqlx::query("UPDATE @@TABLE@@ SET email_ok = true WHERE id = $1").bind(id).execute(&app.db).await?;
+    auth::start(&app, @@USER@@::find(&app, id).await?, StatusCode::OK).await
+}"""
+
+
+def confirming(app):
+    """The parts of auth.rs that ask people to prove their address."""
+    if not (app.mail and app.mail.mod("confirm")):
+        return {"EMAIL_OK": "", "BOOL": "", "OK": "", "UNCONFIRMED": "", "SIGNED_UP": "start(&app, user, StatusCode::CREATED).await"}
+    return {"EMAIL_OK": ", email_ok", "BOOL": ", bool", "OK": ", email_ok",
+            "UNCONFIRMED": """
+    if !email_ok {
+        crate::links::confirm_later(&app, id, &email).await?;
+        return Err(AppError::bad("Open the link that we sent to your email first"));
+    }""", "SIGNED_UP": """if let Err(e) = crate::links::confirm_later(&app, user.id, &user.email).await {
+        tracing::error!("a link was not sent: {e}"); // signing in sends another one
+    }
+    Ok((StatusCode::ACCEPTED, Json(serde_json::json!({ "sent": "Almost done. Open the link that we sent to your email" }))).into_response())"""}
 
 
 def models(app):
@@ -342,7 +455,9 @@ def crud(app, f, m):
         flt = filters(app, m)
         search = [a.text for a in c.mod("search").args] if c.mod("search") else []
         size = c.mod("page").args[0] if c.mod("page") else 20
-        f.w(f"#[derive(Deserialize)]\npub struct {T}Query {{\n    page: Option<i64>,\n    size: Option<i64>,\n    q: Option<String>,", c.loc)
+        f.w(f"#[derive(Deserialize)]\npub struct {T}Query {{\n    page: Option<i64>,\n    size: Option<i64>,", c.loc)
+        if search:
+            f.w("    q: Option<String>,", c.mod("search").loc)
         for x in flt:
             f.w(f"    {ident(x.name)}: Option<{rust_type(x)}>,", x.loc)
         f.w("}\n", c.loc)
@@ -630,33 +745,60 @@ def main_rs(app):
     f.w("use tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};\n\nmod ai;\nmod api;", start)
     if app.login:
         f.w("mod auth;", app.login.loc)
+    if app.google:
+        f.w("mod google;", app.google.loc)
+    if app.login and app.mail:
+        f.w("mod links;", app.mail.loc)
+    if app.mail:
+        f.w("mod mail;", app.mail.loc)
     if computes(app):
         f.w("mod compute;", computes(app)[0][0].loc)
     if app.jobs:
         f.w("mod jobs;", app.jobs[0].loc)
+    if app.pg:
+        f.w("mod migrate;", app.pg.loc)
     f.w("mod model;", start)
     if app.mq:
         f.w("mod mq;", app.mq.loc)
     if app.admins:
         f.w("mod roles;", app.admins.loc)
+    if app.pg:
+        f.w("mod schema;", app.pg.loc)
     f.w("mod support;\n\nuse support::env;\n\n#[derive(Clone)]\npub struct App {", start)
     if app.pg:
         f.w("    pub db: PgPool,", app.pg.loc)
     if app.mq:
         f.w("    pub mq: mq::Mq,", app.mq.loc)
+    if app.mail:
+        f.w("    pub mail: mail::Mail,", app.mail.loc)
+    if app.google:
+        f.w("    pub google: google::Google,", app.google.loc)
     f.w("}\n\n#[tokio::main]\nasync fn main() -> Result<(), Box<dyn std::error::Error>> {\n"
         '    tracing_subscriber::fmt().with_env_filter(env("RUST_LOG", "info")).init();', start)
     pool = app.pg.mod("pool") if app.pg and app.pg.head == "postgres" else None
     if app.pg:
         f.w('    let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;\n'
             f"    let db = PgPoolOptions::new().max_connections({pool.args[0] if pool else 10}).connect(&url).await?;\n"
-            '    sqlx::raw_sql(include_str!("schema.sql")).execute(&db).await?;', app.pg.loc)
+            '    let command = match std::env::args().skip(1).collect::<Vec<_>>().join(" ").as_str() {\n        "" => "",\n        "data" => "show",\n        "data delete" => "delete",\n'
+            + ('        "jobs" => "jobs",\n' if app.jobs else "") +
+            '        other => return Err(format!("there is no command {other}. Use: server, server data, server data delete, or server jobs").into()),\n    };\n'
+            '    let ok = migrate::migrate(&db, schema::TABLES, include_str!("schema.sql"), schema::MARK, if command == "jobs" { "" } else { command }).await?;\n'
+            '    if !ok { std::process::exit(3); }\n    if ["show", "delete"].contains(&command) { return Ok(()); }', app.pg.loc)
     f.w("    let app = App {", start)
     if app.pg:
         f.w("        db,", app.pg.loc)
     if app.mq:
         f.w('        mq: mq::Mq::new(&env("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/%2f")),', app.mq.loc)
+    if app.mail:
+        f.w("        mail: mail::Mail::new()?,", app.mail.loc)
+    if app.google:
+        f.w("        google: google::Google::new()?,", app.google.loc)
     f.w("    };", start)
+    if app.jobs:
+        f.w('    if command == "jobs" {  // each job once, now', app.jobs[0].loc)
+        for s in app.jobs:
+            f.w(f"        ai::{app.code[id(s)][1]}(&app, serde_json::Value::Null, None).await.map_err(|e| e.to_string())?;", s.loc)
+        f.w("        return Ok(());\n    }", app.jobs[0].loc)
     for s in app.consumes:
         if s.mod("log"):
             f.w(f'    app.mq.consume({rs(s.args[0])}, |message| async move {{\n        tracing::info!(queue = {rs(s.args[0])}, "{{message}}");\n        Ok(())\n    }});', s.loc)
@@ -680,6 +822,12 @@ def main_rs(app):
             '        .route("/api/auth/me", get(auth::me))', l)
         if not app.login.mod("closed"):
             f.w('        .route("/api/auth/register", post(auth::sign_up))', l)
+        if app.mail:
+            f.w('        .route("/api/auth/forgot", post(links::forgot))\n        .route("/api/auth/reset", post(links::reset))', app.mail.loc)
+            if app.mail.mod("confirm"):
+                f.w('        .route("/api/auth/confirm", post(links::confirm))', app.mail.mod("confirm").loc)
+        if app.google:
+            f.w('        .route("/api/auth/google", get(google::leave))\n        .route("/api/auth/google/back", get(google::back))', app.google.loc)
         if app.admins:
             f.w('        .route("/api/auth/may", get(api::may))\n        .route("/api/auth/people", get(roles::people))\n'
                 '        .route("/api/auth/people/{id}", axum::routing::put(roles::set_admin))', app.admins.loc)

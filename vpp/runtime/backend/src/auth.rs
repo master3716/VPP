@@ -26,19 +26,26 @@ pub struct Session {
     pub user_id: i64,
 }
 
-fn token_hash(token: &str) -> String {
+pub fn token_hash(token: &str) -> String {
     Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn cookie(headers: &HeaderMap) -> Option<&str> {
+#[allow(dead_code)]
+pub fn new_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';'))
-        .find_map(|p| p.trim().strip_prefix("session="))
+        .find_map(|p| p.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
 impl FromRequestParts<App> for Session {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, AppError> {
-        let token = cookie(&parts.headers).ok_or(AppError::SignIn)?;
+        let token = cookie(&parts.headers, "session").ok_or(AppError::SignIn)?;
         let row: Option<(i64,)> = sqlx::query_as("SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > now()")
             .bind(token_hash(token)).fetch_optional(&app.db).await?;
         row.map(|(user_id,)| Session { user_id }).ok_or(AppError::SignIn)
@@ -51,17 +58,29 @@ fn set_cookie(value: &str, seconds: i64) -> String {
     format!("session={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}")
 }
 
-async fn start(app: &App, user: @@USER@@, status: StatusCode) -> Result<Response, AppError> {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+/// Starts a session, and returns its cookie.
+pub async fn session(app: &App, user_id: i64) -> Result<String, AppError> {
+    let token = new_token();
     sqlx::query("DELETE FROM sessions WHERE expires_at <= now()").execute(&app.db).await?;
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))")
-        .bind(token_hash(&token)).bind(user.id).bind(SESSION_SECONDS as f64).execute(&app.db).await?;
-    Ok((status, [(header::SET_COOKIE, set_cookie(&token, SESSION_SECONDS))], Json(user)).into_response())
+        .bind(token_hash(&token)).bind(user_id).bind(SESSION_SECONDS as f64).execute(&app.db).await?;
+    Ok(set_cookie(&token, SESSION_SECONDS))
 }
 
-async fn hash(password: String) -> Result<String, AppError> {
+pub async fn start(app: &App, user: @@USER@@, status: StatusCode) -> Result<Response, AppError> {
+    let cookie = session(app, user.id).await?;
+    Ok((status, [(header::SET_COOKIE, cookie)], Json(user)).into_response())
+}
+
+pub fn strong(password: &str) -> Result<(), AppError> {
+    match password.chars().count() {
+        0..=7 => Err(AppError::bad("Use a password with at least 8 characters")),
+        8..=1000 => Ok(()),
+        _ => Err(AppError::bad("That password is too long")),
+    }
+}
+
+pub async fn hash(password: String) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || {
         Argon2::default().hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng)).map(|h| h.to_string())
     }).await.map_err(|e| AppError::Internal(e.to_string()))?.map_err(|e| AppError::Internal(e.to_string()))
@@ -74,7 +93,7 @@ async fn matches(password: String, hash: String) -> Result<bool, AppError> {
 }
 
 /// Counts attempts in the database, so the limit holds across every running copy.
-async fn slow_down(app: &App, email: &str, addr: SocketAddr) -> Result<(), AppError> {
+pub async fn slow_down(app: &App, email: &str, addr: SocketAddr) -> Result<(), AppError> {
     let key = token_hash(&format!("{email}|{}", addr.ip()));
     sqlx::query("DELETE FROM login_attempts WHERE at < now() - make_interval(secs => $1)").bind(LIMIT_SECONDS).execute(&app.db).await?;
     sqlx::query("INSERT INTO login_attempts (key) VALUES ($1)").bind(&key).execute(&app.db).await?;
@@ -91,16 +110,16 @@ pub struct SignIn {
 pub async fn sign_in(State(app): State<App>, ConnectInfo(addr): ConnectInfo<SocketAddr>, Body(input): Body<SignIn>) -> Result<Response, AppError> {
     let email = input.email.trim().to_lowercase();
     slow_down(&app, &email, addr).await?;
-    let row: Option<(i64, String)> = sqlx::query_as("SELECT id, password_hash FROM @@TABLE@@ WHERE email = $1")
+    let row: Option<(i64, String@@BOOL@@)> = sqlx::query_as("SELECT id, password_hash@@EMAIL_OK@@ FROM @@TABLE@@ WHERE email = $1")
         .bind(&email).fetch_optional(&app.db).await?;
-    let Some((id, stored)) = row else {
+    let Some((id, stored@@OK@@)) = row.filter(|r| r.1 != "!") else {
         // Do the same work for unknown emails, so timing does not reveal which emails exist.
         hash(input.password).await?;
         return Err(AppError::bad("Wrong email or password"));
     };
     if !matches(input.password, stored).await? {
         return Err(AppError::bad("Wrong email or password"));
-    }
+    }@@UNCONFIRMED@@
     start(&app, @@USER@@::find(&app, id).await?, StatusCode::OK).await
 }
 
@@ -109,16 +128,14 @@ pub async fn sign_up(State(app): State<App>, ConnectInfo(addr): ConnectInfo<Sock
     input.email = input.email.trim().to_lowercase();
     input.check()?;
     slow_down(&app, &input.email, addr).await?;
-    if input.password.chars().count() < 8 {
-        return Err(AppError::bad("Use a password with at least 8 characters"));
-    }
+    strong(&input.password)?;
     let hashed = hash(std::mem::take(&mut input.password)).await?;
     let user = input.insert(&app, hashed).await?;
-    start(&app, user, StatusCode::CREATED).await
+    @@SIGNED_UP@@
 }
 
 pub async fn sign_out(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
-    if let Some(token) = cookie(&headers) {
+    if let Some(token) = cookie(&headers, "session") {
         sqlx::query("DELETE FROM sessions WHERE token_hash = $1").bind(token_hash(token)).execute(&app.db).await?;
     }
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, set_cookie("", 0))]).into_response())

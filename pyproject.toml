@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "vpp-lang"
 version = "0.3.0"
 description = "V++: a declarative language with an AI model as part of its compiler"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []
 

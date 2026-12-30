@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agents, agree, compiler, deps, editor, keywords, lsp, project, race, resolve, review, run, update
+from . import __version__, agents, agree, compiler, deps, editor, keywords, lsp, project, race, resolve, review, run, testing, update
 from .parser import VppError, source
 
 def folder_for(a):
@@ -14,6 +14,8 @@ def folder_for(a):
 
 
 def ask(a):
+    if resolve.LOCKED:
+        return None
     return agents.current(getattr(a, "agent_command", None), a.model)
 
 
@@ -106,11 +108,46 @@ def cmd_build(a):
             if last or not ask(a):
                 raise review.Refused(messages)
             print("Code from the AI does not compile. Asking for new code…", flush=True)
+    run_tests(app, folder_for(a))
     for what, where in done:
         print(f"{what}: {where}")
     review.write_pass(folder_for(a), passed)
     print(f"fingerprint {passed['fingerprint']}")
     return app
+
+
+def run_tests(app, folder):
+    tests = app.block("tests")
+    if tests:
+        print(f"Running {len(tests)} test(s) on the real server…", flush=True)
+    bad = testing.run(app, folder)
+    if bad:
+        raise review.Refused(bad)
+    loose = testing.untested(app)
+    if loose:
+        print(f"note: no test covers the code the AI wrote for {loose[0].loc}" + (f" and {len(loose) - 1} more" if len(loose) > 1 else "") + '. Add \'with tests:\' and a line such as test("what must be true")')
+
+
+def cmd_test(a):
+    app = compiled(a)
+    if not app.block("tests"):
+        raise VppError("this script has no tests", hint='add \'with tests:\' and under it a line such as test("people only see their own tasks")')
+    compiler.cargo(app, folder_for(a), "backend")
+    run_tests(app, folder_for(a))
+    print("All tests passed. Only 'vpp build' can make the program ready to ship.")
+
+
+def cmd_data(a):
+    app = cmd_build(a)
+    if not app.pg:
+        raise VppError("this script stores no data")
+
+    def sure(question):
+        try:
+            return a.yes or input(question).strip() == "delete"
+        except EOFError:
+            return False
+    sys.exit(run.data(app, folder_for(a), a.delete_unused, sure))
 
 
 def cmd_gate(a):
@@ -171,8 +208,26 @@ def cmd_explain(a):
         for r, e in words:
             v = compute_line(e["value"]) if r.kind == "compute" else "code" if "code" in e["value"] else ", ".join(f"{k} {x}" for k, x in e["value"].items() if k != "colors")
             seal = e.get("review", {}).get("seal") == review.seal(r, e["value"]) if "code" in e["value"] else None
+            if e.get("source") and e["source"] != r.source:
+                v += ", a copy of an older ready-made part"
             v += "" if seal is None else ", approved by 3 agents" if seal else ", NOT approved yet"
             print(f"  {str(r.loc):<18} {r.kind} {r.word!r} by {e['by']}: {v}")
+
+
+def cmd_again(a):
+    app = compiler.load(a.file, pending_ok=True)
+    path, _, line = a.where.replace("\\", "/").rpartition(":")
+    if not line.isdigit():
+        raise VppError("name the line, such as 12 or pages/home.vpp:12")
+    hit = [r for r in app.requests if r.id in app.values and r.loc.line == int(line) and (not path or Path(r.loc.file).name == Path(path).name)
+           and app.lock.words[r.id]["by"] != "V++ library"]
+    if not hit:
+        raise VppError(f"the AI wrote nothing for {a.where}", hint="'vpp explain' lists what it wrote")
+    for r in hit:
+        del app.lock.words[r.id]
+        app.lock.used.discard(r.id)
+        print(f"Forgot the answer for {r.word!r}. The next build asks again.")
+    app.lock.save()
 
 
 def compute_line(v):
@@ -251,6 +306,7 @@ def main(argv=None):
         c = sub.add_parser(name, help=text, description=text)
         if file:
             c.add_argument("file", nargs=None if name == "new" else "?", help="the .vpp script" + ("" if name == "new" else " (default: main.vpp of this project)"))
+            c.add_argument("--locked", action="store_true", help="never ask the AI: fail when the lockfile lacks an answer or an approval")
             c.add_argument("--model", default=os.environ.get("VPP_MODEL"), help="use another model this time")
         if out:
             c.add_argument("--out", help="folder for the result (default: build/<name>)")
@@ -265,11 +321,15 @@ def main(argv=None):
     u = cmd("run", cmd_run, "build the script, then run it", out=True)
     u.add_argument("--port", type=int, help="port for the web app (default: 8080, or what the script says)")
     u.add_argument("--only", choices=["web", "tui"], help="which part to run, when a script makes both")
+    t = cmd("test", cmd_test, "run the tests of the script, without the other checks", out=True)
+    d = cmd("data", cmd_data, "show how the database differs from the script", out=True)
+    d.add_argument("--delete-unused", action="store_true", help="delete what the script does not use any more, after a question")
+    d.add_argument("--yes", action="store_true", help="do not ask")
     g = cmd("gate", cmd_gate, "only check if the script may ship")
     v = cmd("review", cmd_review, "have agents review the code the AI wrote")
-    for x in (c, u, g):
+    for x in (c, u, g, d):
         x.add_argument("-n", "--agents", type=int, default=review.AGENTS, help=f"how many agents compile it (at least {review.AGENTS})")
-    for x in (c, u, g, v):
+    for x in (c, u, g, v, d, t):
         x.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer (default: the agent from 'vpp compiler agent')")
     v.add_argument("--prepare", metavar="FOLDER", help="only make the folders, to start your own reviewers in")
     v.add_argument("--check", metavar="FOLDER", help="count the votes of reviewers you started")
@@ -284,6 +344,7 @@ def main(argv=None):
     c.add_argument("--prepare", metavar="FOLDER", help="only make the folders, to start your own agents in")
     c.add_argument("--check", metavar="FOLDER", help="compare the results of agents you started")
     cmd("explain", cmd_explain, "list every decision made for you")
+    cmd("again", cmd_again, "forget what the AI wrote for one line, so that the next build asks again").add_argument("where", help="the line, such as 12 or pages/home.vpp:12")
     cmd("trace", cmd_trace, "go from generated code to the script line, or back").add_argument("where")
     cmd("ask", cmd_ask, "print the questions the AI still has to answer, for an agent")
     c = cmd("answer", cmd_answer, "check and lock an agent's answers")
@@ -304,6 +365,7 @@ def main(argv=None):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8")
     deps.known()
+    resolve.LOCKED = getattr(a, "locked", False)
     try:
         if "file" in a and a.fn is not cmd_new:
             a.file = project.find(a.file)

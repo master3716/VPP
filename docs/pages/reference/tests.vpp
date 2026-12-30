@@ -1,0 +1,123 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Tests", "/tests").group("Reference"):
+        hero("Tests words",
+             """Words under `with tests:`. Every build runs them on the real server. [How to
+             write one](/testing)""")
+        static-table("Group", "Words"):
+            line("Tests", "[test](/tests#test)")
+            line("Who does it", "[as](/tests#as) [sign-out](/tests#sign-out)")
+            line("Do something",
+                 """[add](/tests#add) [change](/tests#change) [remove](/tests#remove)
+                 [call](/tests#call) [jobs](/tests#jobs) [wait](/tests#wait)""")
+            line("Look", "[expect](/tests#expect) [expect-mail](/tests#expect-mail)")
+
+        section("test"):
+            text("""
+                Something that must be true of the app. Write the steps under it, or leave them out
+                and the AI writes them from the name. Every build runs it on the real server, with
+                an empty database of its own.
+            """)
+            code("""
+                test("people only see their own tasks"):
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`name`", "Text in quotes")
+
+        section("as"):
+            text("""
+                What follows is done by this person. The account is made for you, and the first one
+                is the admin.
+            """)
+            code("""
+                as("Dana")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`name`", "Text in quotes")
+
+        section("sign-out"):
+            text("What follows is done by a visitor.")
+            code("sign-out()").lang(vpp)
+
+        section("add"):
+            text("Adds a row through the server. Fields you leave out get a fitting value.")
+            code("""
+                add(Task, title: "Milk").age(31 days)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`field:`", "The values, by the names of their fields.")
+            static-table("Add", "What it does"):
+                line("`.age()`", "The row was made this long ago.")
+                line("`.refused()`", "The server must say no.")
+
+        section("change"):
+            text("Changes rows.")
+            code("""
+                change(Task, done: true).where(title: "Milk")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`field:`", "The values, by the names of their fields.")
+            static-table("Add", "What it does"):
+                line("`.where()`", "Which rows, by the values of their fields.")
+                line("`.refused()`", "The server must say no.")
+
+        section("remove"):
+            text("Deletes rows.")
+            code("""
+                remove(Task, title: "Milk").refused()
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`field:`", "The values, by the names of their fields.")
+            static-table("Add", "What it does"):
+                line("`.refused()`", "The server must say no.")
+
+        section("call"):
+            text("Calls a route of the script, and checks its answer.")
+            code("""
+                call("/api/stats").returns(open: 1)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`path`", "Text in quotes")
+                line("`field:`", "The values, by the names of their fields.")
+            static-table("Add", "What it does"):
+                line("`.returns()`", "Values the route answers with, with their types.")
+                line("`.refused()`", "The server must say no.")
+
+        section("jobs"):
+            text("Runs every timed job once, now.")
+            code("jobs()").lang(vpp)
+
+        section("wait"):
+            text("""
+                Waits. Messages in a queue are waited for by themselves, so this is rarely needed.
+            """)
+            code("wait(1 second)").lang(vpp)
+            static-table("Value", "What to write"):
+                line("`length`", "A length of time such as 7 days")
+
+        section("expect"):
+            text("This person must see such a row.")
+            code("""
+                expect(Task, title: "Milk").count(1)
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`data`", "The name of your data")
+                line("`field:`", "The values, by the names of their fields.")
+            static-table("Add", "What it does"):
+                line("`.count()`", "Exactly this many.")
+                line("`.none()`", "There is no such row.")
+
+        section("expect-mail"):
+            text("This person got an email since the test began.")
+            code("""
+                expect-mail("Dana").says("is done")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`to`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.says()`", "The email has these words in it.")
+                line("`.none()`", "There is no such row.")

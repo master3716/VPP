@@ -23,6 +23,7 @@ class Request:
         self.shown = {"widget": "widget()", "edit": ".edit()"}.get(kind, ".does()")  # what the user wrote
         h = hashlib.sha256(json.dumps([kind, word, context]).encode()).hexdigest()[:12]
         self.id = f"{kind}:{h}"
+        self.source = self.old_id = None  # only for edits
 
     def as_dict(self):
         return {"id": self.id, "kind": self.kind, "word": self.word, "line": str(self.loc),
@@ -197,8 +198,15 @@ def edit_request(line, word, name, about, loc):
     source = parts.web(name)
     r = Request("edit", word, loc, EDIT_PROMPT.format(
         line=line, word=word, about=about, name=name, source=source, lib=", ".join(n for n, (k, _) in parts.library().items() if k not in ("type", "interface"))),
-        CODE_SCHEMA, json.dumps([line, about, source]))
+        CODE_SCHEMA, json.dumps([line, about]))
     r.part = name
+    return from_source(r, source, [line, about, source])
+
+
+def from_source(r, source, old_context):
+    """An edit is a changed copy of a part. When a new V++ has a better part, the copy stays as it is: an update never asks the AI again."""
+    r.source = hashlib.sha256(source.encode()).hexdigest()[:12]
+    r.old_id = Request(r.kind, r.word, r.loc, "", None, json.dumps(old_context)).id  # the id in version 0.3
     return r
 
 
@@ -415,6 +423,14 @@ def tidy(value):
     return json.loads(json.dumps(value, sort_keys=True))
 
 
+FORMAT = 1  # of the lockfile
+
+
+def seal(rid, value):
+    """What reviewers approved: this question, and exactly this code."""
+    return hashlib.sha256(json.dumps([rid, value["code"], *([value["language"]] if "language" in value else [])]).encode()).hexdigest()[:24]
+
+
 class Lock:
     """The lockfile. Everything the AI ever decided for this script."""
 
@@ -423,13 +439,30 @@ class Lock:
         self.words = {}
         if path.exists():
             try:
-                self.words = json.loads(path.read_text(encoding="utf-8"))["words"]
-            except (ValueError, KeyError):
+                held = json.loads(path.read_text(encoding="utf-8"))
+                self.words = held["words"]
+                newer = held.get("vpp-lock", 1) > FORMAT
+            except (ValueError, KeyError, TypeError, AttributeError):
                 raise VppError(f"{path.name} is damaged", hint="restore it from git, or delete it to start over")
+            if newer:
+                raise VppError(f"{path.name} was written by a newer V++", hint="run 'vpp update'")
         self.used = set()
 
+    def adopt(self, req):
+        """Finds the answer to an edit under the id that version 0.3 gave it. An approval still counts, because the code is the same."""
+        same = [k for k, e in self.words.items() if e.get("kind") == req.kind and e.get("word") == req.word and "source" not in e]
+        old = req.old_id if req.old_id in same else same[0] if len(same) == 1 else None
+        if not old or check_locked(req, self.words[old]["value"]):
+            return None
+        e = json.loads(json.dumps(self.words[old]))
+        if (e.get("review") or {}).get("seal") == seal(old, e["value"]):
+            e["review"]["seal"] = seal(req.id, e["value"])
+        e["source"] = req.source if old == req.old_id else "0.3"
+        self.words[req.id] = e
+        return e
+
     def get(self, req):
-        e = self.words.get(req.id)
+        e = self.words.get(req.id) or (self.adopt(req) if req.source else None)
         if not e:
             return None
         self.used.add(req.id)
@@ -443,16 +476,19 @@ class Lock:
             value = {**value, "colors": colors.derive(value)}
         value = tidy(value)
         # A new answer starts without a seal: agents have to review it.
-        self.words[req.id] = {"kind": req.kind, "word": req.word, "by": by, "value": value}
+        self.words[req.id] = {"kind": req.kind, "word": req.word, "by": by, "value": value, **({"source": req.source} if req.source else {})}
         self.used.add(req.id)
         return value
 
     def save(self):
         """Only words the script still uses are kept, in a fixed order."""
         kept = {k: self.words[k] for k in sorted(self.used)}
-        text = json.dumps({"vpp-lock": 1, "words": kept}, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        text = json.dumps({"vpp-lock": FORMAT, "words": kept}, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
         if not self.path.exists() or self.path.read_text(encoding="utf-8") != text:
             self.path.write_text(text, encoding="utf-8", newline="\n")
+
+
+LOCKED = False  # set by --locked: the lockfile must hold every answer
 
 
 def resolve(reqs, lock, ask=None, pending_ok=False):
@@ -470,6 +506,8 @@ def resolve(reqs, lock, ask=None, pending_ok=False):
                 if r.id not in [p.id for p in pending]:
                     pending.append(r)
                 continue
+            elif LOCKED:
+                raise VppError(f"{r.word!r} is not in {lock.path.name}, and --locked does not ask the AI", r.loc, "build once without --locked, then commit the lockfile")
             elif ask is None:
                 raise VppError(f"{r.word!r} needs the AI, and no agent is set", r.loc,
                                "choose one with 'vpp compiler agent', or let an agent answer with 'vpp ask' and 'vpp answer'")

@@ -1,0 +1,64 @@
+with web-ui:
+    page("Accounts and email", "/accounts").group("Guides"):
+        hero("Accounts and email", "New passwords, real addresses, sign-in with Google, and email of your own.")
+
+        section("Forgotten passwords"):
+            code("""
+                data User: name, email, password
+
+                with backend:
+                    login(User)
+                    mail("Tasks <hello@example.com>")
+
+                with web-ui:
+                    page("Sign in", "/"):
+                        form(login)
+            """).lang(vpp)
+            text("""
+                With `mail`, every sign-in form gets a link for people who forgot their password.
+                The email holds a link that works once, for an hour. A new password signs out all
+                other devices.
+            """)
+            text("Add `.confirm()` to `mail`, and new accounts have to open a link in an email before they can sign in.")
+
+        section("Where email goes"):
+            text("With `vpp run`, emails are printed in your terminal. A real server needs two settings:")
+            static-table("Setting", "What it holds"):
+                line("`SMTP_URL`", "Your mail server, such as `smtps://name:password@smtp.example.com`. Any email service gives you one.")
+                line("`APP_URL`", "The address people open, such as `https://tasks.example.com`. Links in emails start with it.")
+
+        section("Send your own"):
+            code("""
+                data User: name, email, password
+                data Task: title, due: date?
+
+                with backend:
+                    login(User)
+                    mail("Tasks <hello@example.com>")
+                    crud(Task).owned()
+                    every(1 day).does("email each user the titles of their tasks that are due today, with the subject Today. Send nothing to people without such tasks")
+
+                with tests:
+                    test("people get an email about what is due today, and only then")
+            """).lang(vpp)
+
+        section("Sign in with Google"):
+            code("""
+                data User: name, email, password
+
+                with backend:
+                    login(User).google()
+
+                with web-ui:
+                    page("Sign in", "/"):
+                        form(login)
+            """).lang(vpp)
+            steps("Open [the credentials page](https://console.cloud.google.com/apis/credentials) of Google Cloud, and make an OAuth client for a web application.",
+                  "As the redirect address, give `https://your-address/api/auth/google/back`. To try it at home, also add `http://localhost:8080/api/auth/google/back`.",
+                  "Start the app with `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `APP_URL`.")
+            text("""
+                A Google account opens the account with the same email. If nobody had proved that
+                they own that address, its old password stops working, because a stranger may have
+                made it.
+            """)
+            note("Data for `login` can hold more than a name. Give the other fields a default or `?`, because Google does not know them.")

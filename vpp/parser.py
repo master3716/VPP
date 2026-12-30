@@ -79,6 +79,7 @@ class Field:
     optional: bool
     default: object
     loc: Loc
+    was: str = ""
 
 
 @dataclass
@@ -86,6 +87,7 @@ class Data:
     name: str
     fields: list
     loc: Loc
+    was: str = ""
 
 
 @dataclass
@@ -107,7 +109,7 @@ TOKEN = re.compile(
 )
 SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800}
 SIZES = {"kb", "mb", "gb", "tb"}
-TARGETS = ("backend", "web-ui", "helm", "tui")
+TARGETS = ("backend", "web-ui", "helm", "tui", "tests")
 
 
 def unescape(s):
@@ -256,7 +258,7 @@ def parse_value(t: Tokens):
                 return Quantity("range", x, upper=num(hi))
             if singular(u) in SECONDS:
                 t.next()
-                return Quantity("duration", x, singular(u))
+                return Quantity("duration", -x if t.eat("ago") else x, singular(u))
             if u.lower() in SIZES:
                 t.next()
                 return Quantity("size", x, u.lower())
@@ -293,6 +295,17 @@ def parse_args(t: Tokens):
     return args, kwargs
 
 
+def parse_was(t, pattern):
+    """The name that something had before: title: text was name"""
+    if not (t.at("was") and t.peek()[0] == "name"):
+        return ""
+    t.next()
+    k, name, loc = t.next()
+    if k != "name" or not re.fullmatch(pattern, name or ""):
+        raise VppError("was needs the old name", loc, "title: text was name")
+    return name
+
+
 def parse_field(t: Tokens):
     k, name, loc = t.next()
     if k != "name":
@@ -314,11 +327,12 @@ def parse_field(t: Tokens):
             ftype = "choice"
     if t.eat("?"):
         optional = True
+    was = parse_was(t, r"[a-z][a-z0-9_]*")
     if t.eat("="):
         default = parse_value(t)
     if ftype is None:
         ftype = {"email": "email", "password": "password"}.get(name, "text")
-    return Field(name, ftype, options, optional, default, loc)
+    return Field(name, ftype, options, optional, default, loc, was)
 
 
 def parse_stmt(toks, loc):
@@ -392,6 +406,7 @@ def _parse_into(prog, path, label, seen):
                 raise VppError("data needs a name that starts with a capital letter", l2)
             if name in prog.data:
                 raise VppError(f"data {name} already exists", l2, f"first defined at {prog.data[name].loc}")
+            was = parse_was(t, r"[A-Z][A-Za-z0-9]*")
             t.need(":", " after the data name")
             fields = []
             i += 1
@@ -413,7 +428,7 @@ def _parse_into(prog, path, label, seen):
                     fields.append(parse_field(t))
                 if not t.done():
                     raise VppError(f"unexpected {t.peek()[1]!r}", t.peek()[2])
-            prog.data[name] = Data(name, fields, loc)
+            prog.data[name] = Data(name, fields, loc, was)
         elif word == "with":
             t.next()
             k, target, l2 = t.next()

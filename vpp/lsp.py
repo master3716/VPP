@@ -20,11 +20,11 @@ TOP = {
     "include": ('include("$1.vpp")', "Adds another file."),
     "UI": ("UI.", "A rule for the whole app."),
 }
-WITH = {"backend": "A server.", "web-ui": "A web app or a website.", "helm": "A Helm chart for Kubernetes.", "tui": "A terminal app."}
+WITH = {"backend": "A server.", "web-ui": "A web app or a website.", "helm": "A Helm chart for Kubernetes.", "tui": "A terminal app.", "tests": "What must be true of the app. Every build checks it."}
 KIND = {"keyword": 14, "snippet": 15, "method": 2, "class": 7, "field": 5, "value": 12, "file": 17, "color": 16}
 DUMMY = {"style": library.STYLES["plain"], "rust": {"code": "Ok(json!(null))", "notes": ""},
          "widget": {"code": "export default function Widget() { return null; }", "notes": ""},
-         "extra": {"code": "export const css = ``;", "notes": ""}, "edit": {"code": "", "notes": ""}, "tui-does": {"code": "", "notes": ""}, "tui-edit": {"code": "", "notes": ""}, "tui-widget": {"code": "", "notes": ""},
+         "extra": {"code": "export const css = ``;", "notes": ""}, "edit": {"code": "", "notes": ""}, "tui-does": {"code": "", "notes": ""}, "tui-edit": {"code": "", "notes": ""}, "tui-widget": {"code": "", "notes": ""}, "test": {"code": "", "notes": ""},
          "compute": {"language": "rust", "code": "", "notes": "", "race": {"inputs": 0, "times_ns": {}, "out": {}}}}
 
 
@@ -230,13 +230,13 @@ def complete(doc, line, col):
             return out + [item("with " + t, "keyword", d, insert=f"with {t}:\n    $0") for t, d in WITH.items()]
         around = heads[0][0] if heads else ""
         here = [k for (t, _), k in keywords.KEYWORDS.items() if t == target]
-        first = {"web-ui": "page", "tui": "screen"}.get(target)
+        first = {"web-ui": "page", "tui": "screen", "tests": "test"}.get(target)
         if first:
             here = [k for k in here if (k.name == first) == (around == "with")]
         special = {"tabs": "tab", "static-table": "line"}
         here = [k for k in here if (k.name == special[around] if around in special else k.name not in special.values())]
         out = [item(k.name, "keyword", k.summary, f"{k.summary}\n```vpp\n{k.example}\n```", call(k.name, k.sig, k.block == "required")) for k in here]
-        return out + ([item("UI", "keyword", "A rule for the whole app.", insert="UI.")] if around == "with" and first else [])
+        return out + ([item("UI", "keyword", "A rule for the whole app.", insert="UI.")] if around == "with" and first and target != "tests" else [])
     return []
 
 

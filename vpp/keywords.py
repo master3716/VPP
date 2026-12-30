@@ -39,6 +39,9 @@ MODS = {
     "session": Mod("length:duration", "How long a sign-in lasts. Default 7 days."),
     "closed": Mod("", "Turns off public registration."),
     "admins": Mod("", "In login: the first account is the admin, and admins can make others admins. In crud: each row also has its own admins, who can change it and what follows it."),
+    "google": Mod("", "Adds a button to sign in with a Google account."),
+    "confirm": Mod("", "New accounts have to open a link in an email first, so every address is real."),
+    "says": Mod("text:str", "The email has these words in it."),
     "write": Mod("who:admin", "Only admins can add, change and delete rows. Needs login(...).admins()."),
     "follows": Mod("link:name", "Whoever can change the linked row can change these rows, and they go when it goes."),
     "unique": Mod("*fields:name", "No two rows can have the same values in these fields."),
@@ -86,6 +89,11 @@ MODS = {
     "schedule": Mod("cron:str", "When to run, in cron format."),
     "storage": Mod("size:size", "Disk size. Default 5gb."),
     "every": Mod("gap:duration", "How often to run again. Default 5 seconds."),
+    "age": Mod("length:duration", "The row was made this long ago."),
+    "where": Mod("", "Which rows, by the values of their fields.", "*"),
+    "refused": Mod("", "The server must say no."),
+    "count": Mod("rows:int", "Exactly this many."),
+    "none": Mod("", "There is no such row."),
 }
 
 _K = [
@@ -94,7 +102,7 @@ _K = [
     Keyword("backend", "rabbitmq", "", "Uses RabbitMQ. Added for you when something needs it.", "rabbitmq()"),
     Keyword("backend", "port", "number:int", "Port the server listens on. Default 8080.", "port(3000)"),
     Keyword("backend", "login", "users:data", "Accounts, sign-in and sessions, stored in the data you name.",
-            "login(User).limit(5 per minute).session(7 days)", ("limit", "session", "closed", "admins")),
+            "login(User).limit(5 per minute).session(7 days)", ("limit", "session", "closed", "admins", "google")),
     Keyword("backend", "crud", "data:data", "An API to list, create, update and delete rows.",
             "crud(Task).owned().search(title).sort(-created)",
             ("owned", "public", "only", "search", "sort", "page", "write", "admins", "follows", "unique")),
@@ -111,6 +119,8 @@ _K = [
             'consume("tasks.created").log()', ("log", "does")),
     Keyword("backend", "every", "gap:duration", "Runs a job on a timer, once even when many copies run.",
             'every(1 hour).does("delete tasks that were done more than 30 days ago")', ("does",)),
+    Keyword("backend", "mail", "from:str", "Sends email from this address. People can then ask for a new password, and your own code can send mail.",
+            'mail("Tasks <hello@example.com>")', ("confirm",)),
     Keyword("backend", "cors", "*origins:str", "Lets pages on other sites call the API.",
             'cors("https://example.com")'),
 
@@ -228,6 +238,20 @@ _K = [
             'command("uptime").every(5 seconds)', ("every", "title") + TUI),
     Keyword("tui", "widget", "what:str", "Something of your own, described in words. The AI writes it, and it can answer keys.",
             'widget("a pomodoro timer of 25 minutes")', STYLED),
+
+    Keyword("tests", "test", "name:str", "Something that must be true of the app. Write the steps under it, or leave them out and the AI writes them from the name. Every build runs it on the real server, with an empty database of its own.",
+            'test("people only see their own tasks"):', (), "optional"),
+    Keyword("tests", "as", "name:str", "What follows is done by this person. The account is made for you, and the first one is the admin.", 'as("Dana")'),
+    Keyword("tests", "sign-out", "", "What follows is done by a visitor.", "sign-out()"),
+    Keyword("tests", "add", "data:data", "Adds a row through the server. Fields you leave out get a fitting value.",
+            'add(Task, title: "Milk").age(31 days)', ("age", "refused"), kwargs="*"),
+    Keyword("tests", "change", "data:data", "Changes rows.", 'change(Task, done: true).where(title: "Milk")', ("where", "refused"), kwargs="*"),
+    Keyword("tests", "remove", "data:data", "Deletes rows.", 'remove(Task, title: "Milk").refused()', ("refused",), kwargs="*"),
+    Keyword("tests", "call", "path:str", "Calls a route of the script, and checks its answer.", 'call("/api/stats").returns(open: 1)', ("returns", "refused"), kwargs="*"),
+    Keyword("tests", "jobs", "", "Runs every timed job once, now.", "jobs()"),
+    Keyword("tests", "expect-mail", "to:str", "This person got an email since the test began.", 'expect-mail("Dana").says("is done")', ("says", "none")),
+    Keyword("tests", "wait", "length:duration", "Waits. Messages in a queue are waited for by themselves, so this is rarely needed.", "wait(1 second)"),
+    Keyword("tests", "expect", "data:data", "This person must see such a row.", 'expect(Task, title: "Milk").count(1)', ("count", "none"), kwargs="*"),
 ]
 for _k in _K:  # everything on a page that has a look also takes a wish
     if _k.target == "web-ui" and "style" in _k.mods and _k.name != "widget":
@@ -277,7 +301,7 @@ def _fits(v, t, prog):
     if t == "data":
         return isinstance(v, Name) and v.text in prog.data
     if t in ("rate", "duration", "range", "size", "percent"):
-        return isinstance(v, Quantity) and v.kind == t
+        return isinstance(v, Quantity) and v.kind == t and v.value >= 0
     return isinstance(v, Name) and v.text in t.split("|")
 
 

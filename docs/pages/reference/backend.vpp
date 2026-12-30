@@ -6,7 +6,7 @@ with web-ui:
         static-table("Group", "Words"):
             line("Services",
                  """[postgres](/backend#postgres) [rabbitmq](/backend#rabbitmq)
-                 [port](/backend#port) [cors](/backend#cors)""")
+                 [mail](/backend#mail) [port](/backend#port) [cors](/backend#cors)""")
             line("Accounts and data", "[login](/backend#login) [crud](/backend#crud)")
             line("Your own logic",
                  "[route](/backend#route) [compute](/backend#compute) [every](/backend#every)")
@@ -23,7 +23,16 @@ with web-ui:
                 code("""
                     let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;
                     let db = PgPoolOptions::new().max_connections(20).connect(&url).await?;
-                    sqlx::raw_sql(include_str!("schema.sql")).execute(&db).await?;
+                    let command = match std::env::args().skip(1).collect::<Vec<_>>().join(" ").as_str() {
+                        "" => "",
+                        "data" => "show",
+                        "data delete" => "delete",
+                        "jobs" => "jobs",
+                        other => return Err(format!("there is no command {other}. Use: server, server data, server data delete, or server jobs").into()),
+                    };
+                    let ok = migrate::migrate(&db, schema::TABLES, include_str!("schema.sql"), schema::MARK, if command == "jobs" { "" } else { command }).await?;
+                    if !ok { std::process::exit(3); }
+                    if ["show", "delete"].contains(&command) { return Ok(()); }
                 """).lang(rust).title("backend/src/main.rs")
 
         section("rabbitmq"):
@@ -39,6 +48,20 @@ with web-ui:
                           name: {{ include "chart.name" . }}-rabbitmq
                           key: url
                 """).lang(yaml).title("helm/templates/app.yaml")
+
+        section("mail"):
+            text("""
+                Sends email from this address. People can then ask for a new password, and your own
+                code can send mail.
+            """)
+            code("""
+                mail("Tasks <hello@example.com>")
+            """).lang(vpp)
+            static-table("Value", "What to write"):
+                line("`from`", "Text in quotes")
+            static-table("Add", "What it does"):
+                line("`.confirm()`",
+                     "New accounts have to open a link in an email first, so every address is real.")
 
         section("port"):
             text("Port the server listens on. Default 8080.")
@@ -68,17 +91,22 @@ with web-ui:
                      """In login: the first account is the admin, and admins can make others
                      admins. In crud: each row also has its own admins, who can change it and
                      what follows it.""")
+                line("`.google()`", "Adds a button to sign in with a Google account.")
             details("What it becomes"):
                 text("This line from `examples/login.vpp`:")
                 code("login(User).limit(5 per minute)").lang(vpp)
                 code("""
-                    .route("/ready", get(|axum::extract::State(app): axum::extract::State<App>| async move {
-                        sqlx::query("SELECT 1").execute(&app.db).await.map(|_| "ok").map_err(support::AppError::from)
-                    }))
-                    .route("/api/auth/login", post(auth::sign_in))
-                    .route("/api/auth/logout", post(auth::sign_out))
-                    .route("/api/auth/me", get(auth::me))
-                    .route("/api/auth/register", post(auth::sign_up))
+                    let url = std::env::var("DATABASE_URL").map_err(|_| "set DATABASE_URL to a PostgreSQL address")?;
+                    let db = PgPoolOptions::new().max_connections(10).connect(&url).await?;
+                    let command = match std::env::args().skip(1).collect::<Vec<_>>().join(" ").as_str() {
+                        "" => "",
+                        "data" => "show",
+                        "data delete" => "delete",
+                        other => return Err(format!("there is no command {other}. Use: server, server data, server data delete, or server jobs").into()),
+                    };
+                    let ok = migrate::migrate(&db, schema::TABLES, include_str!("schema.sql"), schema::MARK, if command == "jobs" { "" } else { command }).await?;
+                    if !ok { std::process::exit(3); }
+                    if ["show", "delete"].contains(&command) { return Ok(()); }
                 """).lang(rust).title("backend/src/main.rs")
 
         section("crud"):
@@ -113,7 +141,6 @@ with web-ui:
                     pub struct ProjectQuery {
                         page: Option<i64>,
                         size: Option<i64>,
-                        q: Option<String>,
                     }
 
                     pub async fn list_projects(State(app): State<App>, session: Session, Query(query): Query<ProjectQuery>) -> Result<Json<Page<Project>>, AppError> {
@@ -127,7 +154,8 @@ with web-ui:
                         Ok(Json(Page { items, total, page, size }))
                     }
 
-                    … 3 more lines
+                    pub async fn create_project(State(app): State<App>, session: Session, Body(input): Body<ProjectInput>) -> Result<(StatusCode, Json<Project>), AppError> {
+                    … 2 more lines
                 """).lang(rust).title("backend/src/api.rs")
 
         section("route"):

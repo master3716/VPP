@@ -19,7 +19,7 @@ from vpp.library import PALETTES, STYLES  # noqa: E402
 EXAMPLES = ["login.vpp", "tasks.vpp", "shop.vpp", "todo-tui.vpp", "calculator.vpp"]
 PAGES = {
     "backend": ("Backend", "/backend", "Words under `with backend:`. They become a compiled server.", [
-        ("Services", ["postgres", "rabbitmq", "port", "cors"]), ("Accounts and data", ["login", "crud"]),
+        ("Services", ["postgres", "rabbitmq", "mail", "port", "cors"]), ("Accounts and data", ["login", "crud"]),
         ("Your own logic", ["route", "compute", "every"]), ("Messages", ["publish", "consume"])]),
     "web-ui": ("Web", "/web-ui", "Words under `with web-ui:`. They become a web app. Elements go inside a page.", [
         ("Pages and layout", ["page", "hero", "section", "card", "row", "column", "grid", "tabs", "tab", "details", "show"]),
@@ -32,6 +32,8 @@ PAGES = {
         ("Screens and layout", ["screen", "hero", "card", "row", "column", "grid", "tabs", "tab", "details"]),
         ("Text", ["heading", "subheading", "text", "list", "steps", "code", "note", "quote", "badge", "divider", "static-table", "line"]),
         ("Actions and data", ["button", "link", "form", "table", "cards", "board", "ranking", "stat", "gauge", "chart", "command", "widget"])]),
+    "tests": ("Tests", "/tests", "Words under `with tests:`. Every build runs them on the real server. [How to write one](/testing)", [
+        ("Tests", ["test"]), ("Who does it", ["as", "sign-out"]), ("Do something", ["add", "change", "remove", "call", "jobs", "wait"]), ("Look", ["expect", "expect-mail"])]),
 }
 # Elements that can be shown for real on a page without a backend.
 LIVE = {
@@ -51,7 +53,7 @@ LIVE = {
     "icon-button": ['icon-button(settings, "Settings").to("/start")', 'icon-button(heart, "Like").to("/start").style("friendly")', 'icon-button(github, "GitHub").to("https://github.com")'],
     "button": ['button("Start").to("/start")', 'button("Start").to("/start").style("friendly")', 'button("Start").to("/start").style("brutalist")'],
 }
-ARGS = {"class": "Ingress class. Default nginx.", "tls": "yes to use HTTPS.", "cpu": "For example 250m, or 70% in autoscale.",
+ARGS = {"field": "The values, by the names of their fields.", "class": "Ingress class. Default nginx.", "tls": "yes to use HTTPS.", "cpu": "For example 250m, or 70% in autoscale.",
         "memory": "For example 256Mi.", "by": "The field to go by: one with choices, or the points of a ranking.", "of": "The link to the rows that each get a leaderboard.", "light": "A palette for light mode.", "dark": "A palette for dark mode."}
 LANG = {".c": "c", ".cpp": "c", ".rs": "rust", ".tsx": "tsx", ".ts": "tsx", ".sql": "sql", ".yaml": "yaml", ".toml": "text"}
 
@@ -137,7 +139,7 @@ for target, (title, path, intro, groups) in PAGES.items():
             for p in k.sig.split():
                 a, t = p.split(":", 1)
                 rows.append((a.strip("*"), wants(t) + (", one or more" if a[0] == "*" else "") + (" (optional)" if t.endswith("?") else "")))
-            rows += [(f"{x}:", ARGS[x]) for x in k.kwargs.split()]
+            rows += [(f"{x}:", ARGS[x]) for x in k.kwargs.replace("*", "field").split()]
             if rows:
                 out.append('            static-table("Value", "What to write"):')
                 out += [f"                line({q(f'`{a}`')}, {q(w[:1].upper() + w[1:])})" for a, w in rows]
@@ -158,6 +160,7 @@ out = ['    page("Shared", "/shared").group("Reference"):',
         '        hero("Shared words", "Words that work in more than one place.")',
         '        section("Top level"):', '            static-table("Word", "What it does"):',
         '                line("`app(\\"My app\\")`", "Names the app.")', '                line("`data Task:`", "Describes something the app stores.")',
+        '                line("`title: text was name`", "This field was called name before. Its rows are kept. Also works as `data Todo was Task:`.")',
         '                line("`with backend:`", "Starts a block for one target.")', '                line("`include(\\"more.vpp\\")`", "Adds another file.")',
         '        section("Field types"):', '            code("data Task:\\n    title: text\\n    status: todo | doing | done = todo\\n    due: date?").lang(vpp)',
         '            static-table("Type", "What it holds"):']

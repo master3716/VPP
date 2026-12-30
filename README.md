@@ -216,7 +216,7 @@ vpp run            # builds it and starts it on http://localhost:8080
 
 You don't have to install anything else. If Node.js, Rust, a C compiler or PostgreSQL is missing, `vpp` downloads it into its own folder and leaves the rest of your computer alone. `vpp init --kind site` starts a website and `--kind tui` a terminal app.
 
-The first build takes a few minutes. To use a PostgreSQL of your own, set `DATABASE_URL`. Only an app with a queue needs Docker, for RabbitMQ.
+The first build takes a few minutes. To use a PostgreSQL of your own, set `DATABASE_URL`. Queues and email work without installing anything too.
 
 ## Choose your agent
 
@@ -280,3 +280,7 @@ Vee is the V++ mascot. She is a vervet, a small and clever monkey whose name sta
 The logo, Vee and the colors are in [brand](brand). `python brand/make_brand.py` draws them all from one set of shapes.
 
 <br clear="left">
+
+## License
+
+[MIT](LICENSE). The programs you make with V++ are yours.

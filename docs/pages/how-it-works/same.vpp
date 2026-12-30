@@ -23,7 +23,7 @@ with web-ui:
                      "`.style(\"90s arcade\")`, `.does(\"...\")`, `.edit(\"...\")`, `widget(\"...\")`")
                 line("Who decides", "The language", "The AI, once")
                 line("Can it change?",
-                     "Never, within one version of V++",
+                     "Only with a new version of V++. [What is promised](/stability)",
                      "Not while it is in the lockfile")
 
         section("Keep the lockfile"):
@@ -31,7 +31,7 @@ with web-ui:
                  asked again, and the answers can differ.""").kind(warning)
             text("""
                 You can edit it. Change a color there and every later build uses yours. To ask again
-                about one word, delete its entry.
+                about line 12, run `vpp again 12`.
             """)
 
         section("Check it yourself"):

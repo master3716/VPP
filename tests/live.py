@@ -1,0 +1,273 @@
+"""Runs generated servers for real: the tests of tests/everything/server.vpp, and what happens to data when a script changes.
+
+    python tests/live.py
+
+It needs PostgreSQL. V++ brings its own, or set VPP_TEST_DATABASE to an address where databases can be made."""
+import base64
+import http.client
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from vpp import backend, compiler, deps, pg, pgwire, testing  # noqa: E402
+
+CACHE = Path(os.environ.get("VPP_LIVE_CACHE") or ROOT / "build" / "check" / "live")
+# Speed of the server does not matter here, speed of the compiler does.
+os.environ.update(CARGO_PROFILE_RELEASE_LTO="off", CARGO_PROFILE_RELEASE_OPT_LEVEL="0", CARGO_PROFILE_RELEASE_STRIP="none", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="256")
+bad = []
+
+OLD = """data User: name, email, password
+data Club: name
+data Task: title, status: todo | doing | done = todo, points: number = 1, due: date?, note: long?, club: Club?
+data Old: name
+with backend:
+    login(User)
+    crud(Club)
+    crud(Task)
+    crud(Old)
+"""
+RENAMED = """data User: name, email, password, city = "none"
+data Group was Club: name
+data Todo was Task:
+    summary: text was title
+    status: todo | doing | done | later = todo
+    points: int = 0
+    due: date?
+    note: long = "-"
+    group: Group? was club
+    tag: text?
+with backend:
+    login(User)
+    crud(Group)
+    crud(Todo).unique(summary)
+"""
+IMPOSSIBLE = """data User: name, email, password
+data Group was Club: name
+data Todo was Task:
+    summary: text
+    status: todo | doing = todo
+    points: date?
+    due: date
+    must: text
+    group: Group?
+with backend:
+    login(User)
+    crud(Group)
+    crud(Todo).owned()
+"""
+
+
+def ok(what, good, more=""):
+    print(("  ok    " if good else "  FAIL  ") + what + ("" if good else f"\n{more}"), flush=True)
+    if not good:
+        bad.append(what)
+
+
+def build(name, text=None):
+    """Compiles a script to a server, and returns a copy of the program."""
+    src = CACHE / f"{name}.vpp"
+    CACHE.mkdir(parents=True, exist_ok=True)
+    if text:
+        src.write_text(text, encoding="utf-8")
+    else:
+        src = ROOT / "tests" / "everything" / f"{name}.vpp"
+    app = compiler.load(src)
+    compiler.write(compiler.generate(app), CACHE / "app")
+    compiler.cargo(app, CACHE / "app", "backend")
+    return app
+
+
+def data():
+    base = os.environ.get("VPP_TEST_DATABASE")
+    stop = None
+    if not base:
+        base, stop = pg.start(deps.postgres(), CACHE / "app")
+    root = pgwire.Connection(base)
+    root.run("DROP DATABASE IF EXISTS vpp_live WITH (FORCE)")
+    root.run("CREATE DATABASE vpp_live")
+    url = re.sub(r"/[^/?]*(\?.*)?$", "/vpp_live", base)
+    db = pgwire.Connection(url)
+
+    def server(*args):
+        program = CACHE / "app/backend/target/release" / ("server.exe" if os.name == "nt" else "server")
+        if os.environ.get("CARGO_TARGET_DIR"):
+            program = Path(os.environ["CARGO_TARGET_DIR"]) / "release" / program.name
+        r = subprocess.run([str(program), *args], env={**os.environ, "DATABASE_URL": url, "RUST_LOG": "error"}, capture_output=True, text=True, encoding="utf-8")
+        return r.returncode, r.stdout + r.stderr
+    try:
+        (CACHE / "old.vpp").write_text(OLD, encoding="utf-8")
+        old = compiler.load(CACHE / "old.vpp")
+        db.run(backend.schema_sql(old))  # the way version 0.3 made its tables
+        db.run("INSERT INTO users (name, email, password_hash) VALUES ('a', 'a@x.com', 'x'); INSERT INTO clubs (name) VALUES ('Chess'); INSERT INTO olds (name) VALUES ('keep me');"
+               "INSERT INTO tasks (title, status, points, due, note, club) VALUES ('one', 'todo', 2, '2026-01-02', NULL, 1), ('two', 'done', 5, NULL, 'hi', NULL)")
+        build("renamed", RENAMED)
+        code, said = server("data")
+        ok("looking changes nothing", code == 0 and "tasks is now called todos" in said and db.run("SELECT count(*) FROM tasks") == [["2"]], said)
+        code, said = server("data", "delete")
+        rows = db.run('SELECT summary, status, points, due, note, "group", tag FROM todos ORDER BY id')
+        ok("names, types and new fields change, and every row stays",
+           code == 0 and rows == [["one", "todo", "2", "2026-01-02", "-", "1", None], ["two", "done", "5", None, "hi", None, None]], f"{said}\n{rows}")
+        ok("a table that only version 0.3 knew is never deleted", db.run("SELECT name FROM olds") == [["keep me"]])
+        code, said = server("data")
+        ok("the second time there is nothing to do", code == 0 and "change:" not in said, said)
+        build("impossible", IMPOSSIBLE)
+        code, said = server("data", "delete")
+        for part in ('hold "done"', "cannot become a date", "is empty in 1 rows", "2 rows have no value", "belong to nobody"):
+            ok(f"refused, with the line: {part}", code == 3 and part in said, said)
+        ok("a refused change leaves everything as it was", db.run("SELECT count(*) FROM todos WHERE tag IS NULL") == [["2"]])
+        less = RENAMED.replace("    tag: text?\n", "").replace("    note: long = \"-\"\n", "")
+        build("less", less)
+        code, said = server("data")
+        ok("a field that is gone from the script is kept", code == 0 and "unused: todos.note" in said and "unused: todos.tag" in said, said)
+        server("data", "delete")
+        ok("it is deleted only on request", db.run("SELECT count(*) FROM information_schema.columns WHERE table_name = 'todos' AND column_name IN ('note', 'tag')") == [["0"]])
+    finally:
+        db.close()
+        root.run("DROP DATABASE IF EXISTS vpp_live WITH (FORCE)")
+        root.close()
+        if stop:
+            stop()
+
+
+def everything_app():
+    app = build("server")
+    if os.environ.get("CARGO_TARGET_DIR"):
+        target = CACHE / "app/backend/target/release"
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(Path(os.environ["CARGO_TARGET_DIR"]) / "release/server", target / "server")
+    return app
+
+
+def everything():
+    app = everything_app()
+    for message in testing.run(app, CACHE / "app"):
+        bad.append(message)
+        print(message)
+
+
+class Browser:
+    """Keeps cookies, and shows where it is sent instead of going there."""
+
+    def __init__(self, port):
+        self.port, self.cookies = port, {}
+
+    def __call__(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        c.request(method, path, None if body is None else body if isinstance(body, bytes) else json.dumps(body),
+                  {"content-type": "application/json", "cookie": "; ".join(f"{k}={v}" for k, v in self.cookies.items()), **(headers or {})})
+        r = c.getresponse()
+        for h in r.headers.get_all("set-cookie") or []:
+            name, value = h.split(";")[0].split("=", 1)
+            self.cookies[name] = value
+            if not value:
+                del self.cookies[name]
+        data = r.read()
+        self.headers = r.headers
+        try:
+            return r.status, json.loads(data) if data else None
+        except ValueError:
+            return r.status, data
+
+
+class Google(http.server.BaseHTTPRequestHandler):
+    """Stands in for Google: gives out whatever the test wants to be true about a person."""
+    who, asked = {}, {}
+
+    def do_POST(self):
+        Google.asked = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers["content-length"])).decode()))
+        part = base64.urlsafe_b64encode(json.dumps({"iss": "https://accounts.google.com", "aud": "test", "exp": int(time.time()) + 60, "email_verified": True, **Google.who}).encode()).decode().rstrip("=")
+        body = json.dumps({"id_token": f"x.{part}.x"}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+def accounts():
+    """Passwords, links in emails and Google, the way a browser and an attacker use them."""
+    app = everything_app()
+    fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Google)
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    os.environ["GOOGLE_TOKEN_URL"] = f"http://127.0.0.1:{fake.server_port}/token"
+    with testing.Session(app, CACHE / "app") as s:
+        def mails(to):
+            time.sleep(.3)
+            return [m for m in (json.loads(f.read_text(encoding="utf-8")) for f in sorted(s.mail.glob("*.json"))) if m["to"] == to]
+
+        def token(m, page):
+            return re.search(rf"http://localhost/{page}#(\w{{64}})", m["text"])[1]
+
+        def google(b, **who):
+            Google.who = who
+            code, _ = b("GET", "/api/auth/google")
+            go = urllib.parse.urlsplit(b.headers["location"])
+            q = dict(urllib.parse.parse_qsl(go.query))
+            code, _ = b("GET", f"/api/auth/google/back?code=c&state={q['state']}")
+            return b.headers["location"]
+        ann, eve = Browser(s.port), Browser(s.port)
+        me = {"name": "Ann", "email": "ann@x.com", "password": "first password"}
+        code, said = ann("POST", "/api/auth/register", me)
+        ok("a new account waits for its email", code == 202 and "sent" in said and not ann.cookies, said)
+        ok("no sign-in before that", ann("POST", "/api/auth/login", me)[0] == 400)
+        link = token(mails("ann@x.com")[0], "confirm-email")
+        ok("a link for one thing does not do another", eve("POST", "/api/auth/reset", {"token": link, "password": "evil password"})[0] == 400)
+        ok("the link signs in", ann("POST", "/api/auth/confirm", {"token": link})[0] == 200 and ann("GET", "/api/auth/me")[1]["email"] == "ann@x.com")
+        ok("the link works once", eve("POST", "/api/auth/confirm", {"token": link})[0] == 400)
+        s.db.run("DELETE FROM login_attempts")
+        known, unknown = eve("POST", "/api/auth/forgot", {"email": "Ann@x.com "}), eve("POST", "/api/auth/forgot", {"email": "nobody@x.com"})
+        ok("asking for a new password does not tell who has an account", known == unknown == (204, None))
+        link = token([m for m in mails("ann@x.com") if "password" in m["subject"]][0], "reset-password")
+        ok("nobody else got a mail", not mails("nobody@x.com"))
+        ok("a short password is refused, and the link still works", eve("POST", "/api/auth/reset", {"token": link, "password": "short"})[0] == 400)
+        new = Browser(s.port)
+        ok("the link sets a new password", new("POST", "/api/auth/reset", {"token": link, "password": "second password"})[0] == 200)
+        ok("other devices are signed out", ann("GET", "/api/auth/me")[0] == 401 and new("GET", "/api/auth/me")[0] == 200)
+        ok("the old password is gone", ann("POST", "/api/auth/login", me)[0] == 400 and ann("POST", "/api/auth/login", {**me, "password": "second password"})[0] == 200)
+        s.db.run("UPDATE links SET expires_at = now() - interval '1 second'")
+        for _ in range(6):
+            last = eve("POST", "/api/auth/forgot", {"email": "ann@x.com"})[0]
+        ok("too many tries are stopped", last == 429)
+        s.db.run("DELETE FROM login_attempts")
+        for _ in range(4):
+            eve("POST", "/api/auth/forgot", {"email": "ann@x.com"})
+        ok("nobody can fill a mailbox", len([m for m in mails("ann@x.com") if "password" in m["subject"]]) == 4)
+        # Google
+        ben = Browser(s.port)
+        at = google(ben, sub="1", email="ben@g.com", name="Ben")
+        ok("Google makes an account", at == "/" and ben("GET", "/api/auth/me")[1]["name"] == "Ben", (at, s.said()))
+        ok("the secret of the sign-in is sent along", len(Google.asked["code_verifier"]) == 64 and Google.asked["redirect_uri"] == "http://localhost/api/auth/google/back")
+        ok("the same person comes back to the same account", google(Browser(s.port), sub="1", email="new@g.com") == "/" and s.db.run("SELECT count(*) FROM users WHERE google_id = '1'") == [["1"]])
+        ok("a password never opens a Google account", eve("POST", "/api/auth/login", {"email": "ben@g.com", "password": "!"})[0] == 400)
+        s.db.run("DELETE FROM login_attempts")
+        eve("POST", "/api/auth/register", {"name": "Eve", "email": "cat@g.com", "password": "evil password"})
+        ok("whoever took an address first loses it to its owner", google(Browser(s.port), sub="2", email="cat@g.com") == "/" and
+           eve("POST", "/api/auth/login", {"email": "cat@g.com", "password": "evil password"})[0] == 400)
+        ok("an address that Google did not check is refused", "google-problem" in google(Browser(s.port), sub="3", email="ann@x.com", email_verified=False))
+        ok("a token for another app is refused", "google-problem" in google(Browser(s.port), sub="3", email="ann@x.com", aud="other"))
+        x = Browser(s.port)
+        x("GET", "/api/auth/google")
+        x("GET", "/api/auth/google/back?code=c&state=" + "0" * 64)
+        ok("a sign-in that someone else started is refused", "google-problem" in x.headers["location"] and "session" not in x.cookies)
+    fake.shutdown()
+
+
+if __name__ == "__main__":
+    deps.known()
+    for part in sys.argv[1:] or ("data", "everything", "accounts"):
+        {"data": data, "everything": everything, "accounts": accounts}[part]()
+    print("\nFAILED" if bad else "\nLive servers behave.")
+    sys.exit(bool(bad))

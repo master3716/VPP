@@ -5,7 +5,6 @@ Two checks, and `vpp build` has no way to skip them:
   2. AGENTS separate compiles of the script give the same program, byte for byte.
 An approval is a seal in the lockfile. It covers one sentence and one exact piece of code, so changing either voids it.
 """
-import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,6 +20,7 @@ CODES = {
     "V003": "this sentence can mean more than one thing",
     "V004": "agents got different programs from the same script",
     "V005": "code written by the AI does not compile",
+    "V006": "a test failed",
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reason", "verdict", "suggestion"],
           "properties": {"reason": {"type": "string"}, "verdict": {"type": "string", "enum": ["pass", "wrong", "unclear"]}, "suggestion": {"type": "string"}}}
@@ -58,7 +58,7 @@ that the next author cannot get this wrong. If it was unclear, use the reading t
 
 
 def seal(req, value):
-    return hashlib.sha256(json.dumps([req.id, value["code"], *([value["language"]] if "language" in value else [])]).encode()).hexdigest()[:24]
+    return resolve.seal(req.id, value)
 
 
 def written(app):
@@ -244,7 +244,7 @@ def gate(src, ask=None, agents=AGENTS, show=print):
     for last in (False, True):  # code that is thrown away gets one more try
         if not unsealed(app):
             break
-        if ask is None:
+        if ask is None or resolve.LOCKED:
             raise Refused([fail("V001", r.loc, app, [f"{REVIEWERS} agents must approve it before it can ship"],
                                 "choose an agent with 'vpp compiler agent', or start your own with 'vpp review --prepare'") for r, v in unsealed(app)])
         show(f"{REVIEWERS} agents review {len(unsealed(app))} piece(s) of AI-written code…")
