@@ -8,10 +8,14 @@ umask 077
 keep=@@KEEP@@
 gap=@@GAP@@
 
-# Writes to a .part first and reads it back, so a file called .dump is always whole.
+# Writes to a .part first and reads it back, so a file called .dump is always whole. mv -n never replaces a file.
 save() {
   made="/backups/$1$(date -u +%Y-%m-%d-%H%M%S)"
-  pg_dump --format=custom --file="$made.part" && pg_restore --list "$made.part" > /dev/null && mv "$made.part" "$made.dump" || { rm -f "$made.part"; echo "error: the backup failed" >&2; return 1; }
+  while [ -e "$made.dump" ] || [ -e "$made.part" ]; do  # never write over another backup
+    sleep 1
+    made="/backups/$1$(date -u +%Y-%m-%d-%H%M%S)"
+  done
+  pg_dump --format=custom --file="$made.part" && pg_restore --list "$made.part" > /dev/null && mv -n "$made.part" "$made.dump" || { rm -f "$made.part"; echo "error: the backup failed" >&2; return 1; }
   echo "saved $(basename "$made.dump"), $(du -h "$made.dump" | cut -f1)"
 }
 
@@ -43,7 +47,9 @@ restore)
     pause=60
     newest=$(find /backups -maxdepth 1 -name '2*.dump' -printf '%T@\n' | sort -n | tail -n 1 | cut -d. -f1)
     if [ $(($(date +%s) - ${newest:-0})) -ge "$gap" ]; then
-      if save ""; then trim 2 "$keep"; else pause=10; fi
+      # A new database without tables is not worth the first backup.
+      if [ "$(psql -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" 2> /dev/null || echo 0)" = 0 ]; then pause=10
+      elif save ""; then trim 2 "$keep"; else pause=10; fi
     fi
     sleep "$pause" &
     wait $!

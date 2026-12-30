@@ -645,6 +645,27 @@ class SmallQueue(Base):
         self.assertEqual(list(again.queues["a"].waiting), [(b"\x90", b"hello")])
 
 
+@unittest.skipIf(os.name == "nt", "it runs in a Linux container")
+class Backups(Base):
+    def test_a_backup_never_replaces_another(self):
+        """A restore saves the data of now first. In the same second, that once wrote over the backup to restore."""
+        tools, saved = self.dir / "bin", self.dir / "saved"
+        tools.mkdir()
+        saved.mkdir()
+        for name, does in (("pg_dump", 'for a; do case $a in --file=*) echo $$ > "${a#--file=}";; esac; done'), ("pg_restore", ":"), ("psql", ":")):
+            (tools / name).write_text("#!/bin/sh\n" + does + "\n")
+            (tools / name).chmod(0o755)
+        text = (ROOT / "vpp/runtime/host/backup.sh").read_text(encoding="utf-8").replace("/backups", str(saved)).replace("@@KEEP@@", "3").replace("@@GAP@@", "86400")
+        script = self.script(text, "backup.sh")
+        env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+        subprocess.run(["sh", str(script), "now"], env=env, check=True, capture_output=True)
+        first = next(saved.iterdir())
+        was = first.read_text()
+        subprocess.run(["sh", str(script), "restore", first.name], env=env, check=True, capture_output=True)
+        self.assertEqual(first.read_text(), was)
+        self.assertEqual(len(list(saved.glob("*.dump"))), 2)
+
+
 class Icons(Base):
     def test_only_used_icons_are_shipped(self):
         out = compiler.generate(compiler.load(self.script(WEB + '        icon-button(trash, "Delete").to("/")\n')))
