@@ -16,6 +16,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15]
         python: ["3.10", "3.13"]
+        include:
+          - os: macos-15-intel  # there are usually enough of these
+            python: "3.13"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -32,12 +35,16 @@ jobs:
         with:
           name: fingerprints-${{ matrix.os }}-${{ matrix.python }}
           path: fingerprints.txt
+  # Also when GitHub had no Apple chip to spare: the other computers still have to agree.
   compare:
     needs: compile
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
       - name: Every computer must agree
         run: |
+          test "$(ls -d fingerprints-*/ | wc -l)" -ge 5  # Linux, Windows and a Mac
+          ls -d fingerprints-macos-*/
           cat fingerprints-*/fingerprints.txt | tr -d '\r' | sort | uniq -c
           test "$(for f in fingerprints-*/fingerprints.txt; do tr -d '\r' < "$f" | sha256sum; done | sort -u | wc -l)" = 1

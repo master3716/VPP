@@ -1,0 +1,17 @@
+# The server, and who may change what.
+with backend:
+    # The first person who registers is the admin, and can make others admins.
+    login(User).admins()
+
+    # Anyone can read, also without an account. Only admins add and delete games and tables.
+    crud(Game).public().write(admin).sort(name).unique(name)
+
+    # A table can have admins of its own. They can rename it and change its scores.
+    crud(Table).public().admins().unique(game, name)
+
+    # Whoever can change a table can change its scores.
+    crud(Score)
+        .public()
+        .follows(table)
+        .sort(-points)
+        .unique(table, player)

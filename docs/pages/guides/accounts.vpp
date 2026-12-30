@@ -24,7 +24,7 @@ with web-ui:
         section("Where email goes"):
             text("With `vpp run`, emails are printed in your terminal. A real server needs two settings:")
             static-table("Setting", "What it holds"):
-                line("`SMTP_URL`", "Your mail server, such as `smtps://name:password@smtp.example.com`. Any email service gives you one.")
+                line("`SMTP_URL`", "Your mail server, such as `smtps://name:password@smtp.example.com`. Any email service gives you one. A password is only sent over an encrypted connection.")
                 line("`APP_URL`", "The address people open, such as `https://tasks.example.com`. Links in emails start with it.")
 
         section("Send your own"):

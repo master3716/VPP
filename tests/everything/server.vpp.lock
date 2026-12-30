@@ -27,15 +27,6 @@
       },
       "word": "plain"
     },
-    "rust:085a37b0daf1": {
-      "by": "V++ tests",
-      "kind": "rust",
-      "value": {
-        "code": "app.mail.send(input[\"email\"].as_str().unwrap_or(\"\"), \"Reminder\", \"Do your tasks\").await?;\nOk(json!({\"sent\": true}))",
-        "notes": ""
-      },
-      "word": "email that address, with the subject Reminder and the words Do your tasks"
-    },
     "rust:29381735c37d": {
       "by": "V++ tests",
       "kind": "rust",
@@ -53,6 +44,15 @@
         "notes": ""
       },
       "word": "add a log with the title of the task"
+    },
+    "rust:4273f9188436": {
+      "by": "V++ tests",
+      "kind": "rust",
+      "value": {
+        "code": "app.mail.send(input[\"email\"].as_str().unwrap_or(\"\"), \"Reminder שלום\", \"Do your tasks משימות\").await?;\nOk(json!({\"sent\": true}))",
+        "notes": ""
+      },
+      "word": "email that address, with the subject Reminder שלום and the words Do your tasks משימות"
     },
     "rust:509ed04da871": {
       "by": "V++ tests",
@@ -79,7 +79,7 @@
       },
       "word": "plain"
     },
-    "test:24430a4f9a04": {
+    "test:b6fb1ae39717": {
       "by": "V++ tests",
       "kind": "test",
       "value": {

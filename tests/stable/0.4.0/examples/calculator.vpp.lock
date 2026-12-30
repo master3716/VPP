@@ -1,0 +1,142 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "compute:3425e3a5f9b6": {
+      "by": "claude-opus-5-6",
+      "kind": "compute",
+      "review": {
+        "passed": 3,
+        "seal": "30292e351424792856f6ed9b"
+      },
+      "value": {
+        "code": "#include <stddef.h>\n#include <stdint.h>\n\n/* Kadane's scan. The running sum only overflows when the true best sum does. */\nstatic int32_t streak_checked(const int64_t *d, size_t n, int64_t *out) {\n    int64_t cur = d[0], best = d[0];\n    for (size_t i = 1; i < n; i++) {\n        int64_t base = cur > 0 ? cur : 0;\n        if (d[i] > INT64_MAX - base) return 1;\n        cur = base + d[i];\n        best = cur > best ? cur : best;\n    }\n    *out = best;\n    return 0;\n}\n\nstatic inline int64_t larger(int64_t a, int64_t b) { return a > b ? a : b; }\n\nint32_t compute_best_streak(const int64_t *in_days, size_t in_days_len, int64_t *out_best) {\n    const int64_t *d = in_days;\n    size_t n = in_days_len;\n    if (n == 0) return 1;\n    if (n > 131072) return streak_checked(d, n, out_best);\n\n    /* cur is the best sum that ends just before i, or 0 when that is negative. */\n    int64_t cur = 0, best = INT64_MIN;\n    size_t i = 0;\n    for (; i + 32 <= n; i += 32) {\n        uint64_t seen = 0, total = 0, below = 0;\n        for (size_t j = 0; j < 32; j++) {\n            uint64_t x = (uint64_t)d[i + j];\n            seen |= x + 35184372088832u;\n            total += x;\n            below += x & (0 - (x >> 63));\n        }\n        /* Outside [-2^45, 2^45) a sum might overflow, so take the careful scan. */\n        if (seen >> 46) return streak_checked(d, n, out_best);\n        int64_t sum = (int64_t)total, neg = (int64_t)below;\n        if (cur + neg >= 0) {\n            /* The streak cannot break here, and cannot rise above cur + sum - neg. */\n            if (cur + sum - neg <= best) {\n                cur += sum;\n                continue;\n            }\n            if (neg == 0) {\n                cur += sum;\n                best = cur;\n                continue;\n            }\n            /* No break, so only the highest running sum matters. */\n            for (size_t j = i; j < i + 32; j += 4) {\n                int64_t s1 = d[j] + d[j + 1], s2 = d[j + 2] + d[j + 3];\n                int64_t p1 = larger(d[j], s1), p2 = larger(d[j + 2], s2);\n                best = larger(best, cur + larger(p1, s1 + p2));\n                cur += s1 + s2;\n            }\n            continue;\n        }\n        /* Four days at a time: best start, best end and best middle of each group. */\n        for (size_t j = i; j < i + 32; j += 4) {\n            int64_t x = d[j], y = d[j + 1], z = d[j + 2], w = d[j + 3];\n            int64_t s1 = x + y, s2 = z + w;\n            int64_t p1 = larger(x, s1), p2 = larger(z, s2);\n            int64_t e1 = larger(y, s1), e2 = larger(w, s2);\n            int64_t in = larger(larger(larger(x, e1), larger(z, e2)), e1 + p2);\n            int64_t start = larger(p1, s1 + p2), end = larger(e2, s2 + e1);\n            best = larger(best, larger(in, cur + start));\n            cur = larger(larger(cur + s1 + s2, end), 0);\n        }\n    }\n    for (; i < n; i++) {\n        if (d[i] >= 35184372088832 || d[i] < -35184372088832) return streak_checked(d, n, out_best);\n        cur += d[i];\n        best = larger(best, cur);\n        cur = larger(cur, 0);\n    }\n    *out_best = best;\n    return 0;\n}\n",
+        "language": "c",
+        "notes": "The best streak has at least one day, so a list of only negative days gives its largest day. There is no answer only when the best sum itself does not fit in 64 bits.",
+        "race": {
+          "inputs": 366,
+          "out": {},
+          "times_ns": {
+            "c": 8876.9,
+            "cpp": 8888.1,
+            "rust": 10781.4
+          }
+        }
+      },
+      "word": "the largest sum of one or more neighbouring days. No answer for an empty list"
+    },
+    "compute:6178f84d40a1": {
+      "by": "claude-opus-5-6",
+      "kind": "compute",
+      "review": {
+        "passed": 3,
+        "seal": "c8c2151973649afe620b7aa4"
+      },
+      "value": {
+        "code": "#include <math.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n/* Puts the k-th smallest of a[lo..hi) at a[k], with nothing larger before it and nothing smaller after it. */\nstatic void pick(double *a, size_t lo, size_t hi, size_t k) {\n    uint64_t seed = 88172645463325252u;\n    while (hi - lo > 12) {\n        size_t len = hi - lo, i = lo, j = lo;\n        seed = seed * 6364136223846793005u + 1442695040888963407u;\n        double x = a[lo + (size_t)((seed >> 40) * (uint64_t)len >> 24)];\n        double y = a[lo + (size_t)(((seed >> 16) & 0xffffff) * (uint64_t)len >> 24)];\n        double z = a[lo + len / 2];\n        double small = x < y ? x : y, big = x < y ? y : x;\n        double p = z < small ? small : (z > big ? big : z);\n        for (; i < hi; i++) {\n            double t = a[i];\n            a[i] = a[j];\n            a[j] = t;\n            j += t < p;\n        }\n        if (k < j) {\n            hi = j;\n            continue;\n        }\n        if (j - lo < len / 8) {\n            /* Few are smaller, so the pivot may be repeated: move its copies together. */\n            size_t m = j;\n            for (i = j; i < hi; i++) {\n                double t = a[i];\n                a[i] = a[m];\n                a[m] = t;\n                m += t <= p;\n            }\n            if (k < m) return;\n            j = m;\n        }\n        lo = j;\n    }\n    for (size_t i = lo + 1; i < hi; i++) {\n        double t = a[i];\n        size_t j = i;\n        for (; j > lo && a[j - 1] > t; j--) a[j] = a[j - 1];\n        a[j] = t;\n    }\n}\n\n/* The mean of two finite values. Adding 0.0 turns -0.0 into 0.0. */\nstatic double middle(double a, double b) {\n    double s = a + b;\n    return (isfinite(s) ? s * 0.5 : a * 0.5 + b * 0.5) + 0.0;\n}\n\n/* Reorders a and returns its median. */\nstatic double median_of(double *a, size_t n) {\n    size_t k = n / 2;\n    pick(a, 0, n, k);\n    double high = a[k];\n    if (n % 2 == 1) return high + 0.0;\n    double low = a[0];\n    for (size_t i = 1; i < k; i++) low = a[i] > low ? a[i] : low;\n    return middle(low, high);\n}\n\nint32_t compute_median(const double *in_values, size_t in_values_len, double *out_median) {\n    enum { SMALL = 1024, ROOM = 8192, STEP = 512 };\n    const double *v = in_values;\n    size_t n = in_values_len;\n    double buf[ROOM];\n    if (n == 0) return 1;\n    if (n <= SMALL) {\n        memcpy(buf, v, n * sizeof *v);\n        *out_median = median_of(buf, n);\n        return 0;\n    }\n\n    /* A sample gives two values, lo and hi, that almost surely enclose the median. */\n    size_t want = n / 32 + 256 < 2048 ? n / 32 + 256 : 2048, gap = n / want;\n    uint64_t seed = 88172645463325252u;\n    for (size_t i = 0; i < want; i++) {\n        seed = seed * 6364136223846793005u + 1442695040888963407u;\n        buf[i] = v[i * n / want + (size_t)((seed >> 40) * (uint64_t)gap >> 24)];\n    }\n    size_t slack = (size_t)(1.35 * sqrt((double)want)) + 1;\n    pick(buf, 0, want, want / 2 - slack);\n    double lo = buf[want / 2 - slack];\n    pick(buf, want / 2 - slack, want, want / 2 + slack);\n    double hi = buf[want / 2 + slack];\n\n    /* Count the values up to lo, and keep only what lies strictly between lo and hi.\n       Doubles of one sign are ordered like their bits, so one unsigned compare tests both ends.\n       When lo and hi differ in sign, flipping the bits of negative values gives that order. */\n    hi += 0.0;\n    lo += 0.0;\n    if (hi == 0.0) hi = -hi;\n    uint64_t base, top, width = 0;\n    memcpy(&base, &lo, sizeof base);\n    memcpy(&top, &hi, sizeof top);\n    int mixed = lo < 0.0 && hi > 0.0;\n    if (mixed) base = ~base + ((uint64_t)1 << 63);\n    if (lo < 0.0 && !mixed) {\n        uint64_t t = base;\n        base = top;\n        top = t;\n    }\n    if (lo < hi) width = top - base - 1;\n    base++;\n    size_t start = 0, kept = 0, i = 0;\n    while (i < n && kept <= ROOM - STEP) {\n        size_t end = n - i < STEP ? n : i + STEP, j = i;\n        for (; j + 64 <= end; j += 64) {\n            uint64_t upto = 0;\n            for (size_t l = 0; l < 64; l++) upto += v[j + l] <= lo;\n            start += (size_t)upto;\n        }\n        for (; j < end; j++) start += v[j] <= lo;\n        if (mixed) {\n            for (; i < end; i++) {\n                uint64_t x;\n                memcpy(&x, &v[i], sizeof x);\n                buf[kept] = v[i];\n                kept += (x ^ ((0 - (x >> 63)) >> 1)) - base < width;\n            }\n        } else {\n            for (; i < end; i++) {\n                uint64_t x;\n                memcpy(&x, &v[i], sizeof x);\n                buf[kept] = v[i];\n                kept += x - base < width;\n            }\n        }\n    }\n    if (i == n) {\n        /* In order: smaller than lo, copies of lo, kept, copies of hi, larger than hi. */\n        size_t k = n / 2, first = n % 2 == 1 ? k : k - 1, stop = start + kept;\n        size_t under = 0, over = 0;\n        if (first < start) {\n            for (size_t j = 0; j < n; j++) under += v[j] < lo;\n        }\n        if (k >= stop) {\n            for (size_t j = 0; j < n; j++) over += v[j] > hi;\n        }\n        if (first >= under && k < n - over) {\n            double low = lo, high = hi;\n            if (k < start) high = lo;\n            else if (k < stop) {\n                pick(buf, 0, kept, k - start);\n                high = buf[k - start];\n            }\n            if (first >= stop) low = hi;\n            else if (first >= start) {\n                /* The largest kept value up to first. */\n                for (size_t j = 0; j <= first - start; j++) low = buf[j] > low ? buf[j] : low;\n            }\n            *out_median = first == k ? high + 0.0 : middle(low, high);\n            return 0;\n        }\n    }\n\n    double *copy = (double *)malloc(n * sizeof *copy);\n    if (!copy) return 1;\n    memcpy(copy, v, n * sizeof *copy);\n    *out_median = median_of(copy, n);\n    free(copy);\n    return 0;\n}\n",
+        "language": "c",
+        "notes": "An even count averages the two middle values without overflowing for huge numbers, and a result of -0.0 is returned as 0.0. There is also no answer in C and C++ if memory for a rare fallback copy cannot be allocated.",
+        "race": {
+          "inputs": 366,
+          "out": {},
+          "times_ns": {
+            "c": 20510.1,
+            "cpp": 20432.3,
+            "rust": 21588.4
+          }
+        }
+      },
+      "word": "the median of the values: the middle one after sorting, or the average of the two middle ones when their count is even. No answer for an empty list"
+    },
+    "compute:a4930ba59fe9": {
+      "by": "claude-opus-5-6",
+      "kind": "compute",
+      "review": {
+        "passed": 3,
+        "seal": "1c8d034a21e3c111f6345e24"
+      },
+      "value": {
+        "code": "#include <math.h>\n#include <stdint.h>\n#include <string.h>\n\n/* Counts primes without sieving up to the limit (Legendre and Meissel, on odd numbers).\n   smalls[i]: numbers in 3..2i+1 not crossed out yet. larges[k]: the same for 3..n/roughs[k].\n   roughs: the numbers up to sqrt(n) without a prime factor used so far. inv: their reciprocals.\n   (a + 0.5) * inv is never close to a whole number, so cutting it off is exactly a / rough. */\nint32_t compute_primes(int64_t in_limit, int64_t *out_count) {\n    static const uint8_t primes[25] = {3,  5,  7,  11, 13, 17, 19, 23, 29, 31, 37, 41, 43,\n                                       47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101};\n    if (in_limit > 100000000) return 1;\n    if (in_limit < 3) {\n        *out_count = in_limit == 2 ? 1 : 0;\n        return 0;\n    }\n    uint32_t n = (uint32_t)in_limit;\n    uint32_t v = (uint32_t)sqrt((double)n);\n    while (v * v > n) v--;\n    while ((v + 1) * (v + 1) <= n) v++;\n\n    uint16_t smalls[5008], roughs[5008];\n    uint32_t larges[5008];\n    double inv[5008];\n    uint8_t skip[10008];\n    uint32_t half = (v + 1) / 2, s = 0, pc = 0;\n    larges[0] = 0;\n    double nd = (double)n + 0.5;\n    memset(skip, 0, v + 1);\n\n    if (v < 121) {\n        s = half;\n        for (uint32_t i = 0; i < s; i++) {\n            smalls[i] = (uint16_t)i;\n            roughs[i] = (uint16_t)(2 * i + 1);\n            inv[i] = 1.0 / (double)(int32_t)(2 * i + 1);\n            larges[i] = (n / (2 * i + 1) - 1) / 2;\n        }\n    } else {\n        /* Start with 3, 5 and 7 already used: their pattern repeats every 105 odd numbers. */\n        uint16_t count[105];\n        uint8_t gap[48];\n        uint32_t c = 0, last = 0;\n        for (uint32_t i = 0; i < 105; i++) {\n            uint32_t x = 2 * i + 1;\n            if (x % 3 != 0 && x % 5 != 0 && x % 7 != 0) {\n                if (c > 0) gap[c - 1] = (uint8_t)(x - last);\n                last = x;\n                c++;\n            }\n            count[i] = (uint16_t)(c + 2);\n        }\n        gap[47] = 2;\n        for (uint32_t base = 0, add = 0; base < half; base += 105, add += 48) {\n            uint32_t len = half - base < 105 ? half - base : 105;\n            for (uint32_t i = 0; i < len; i++) smalls[base + i] = (uint16_t)(count[i] + add);\n        }\n        smalls[0] = 0;\n        smalls[1] = 1;\n        smalls[2] = 2;\n        for (uint32_t r = 1, g = 0; r <= v; g = g == 47 ? 0 : g + 1) {\n            roughs[s++] = (uint16_t)r;\n            r += gap[g];\n        }\n        for (uint32_t k = 0; k < s; k++) inv[k] = 1.0 / (double)(int32_t)roughs[k];\n        for (uint32_t k = 0; k < s; k++) {\n            uint32_t i = ((uint32_t)(int32_t)(nd * inv[k]) - 1) >> 1, turn = i / 105;\n            larges[k] = turn * 48 + count[i - turn * 105];\n        }\n        pc = 3;\n    }\n\n    for (;; pc++) {\n        uint32_t p = primes[pc];\n        if (p * p > v) break;\n        skip[p] = 1;\n        for (uint32_t i = p * p; i <= v; i += 2 * p) skip[i] = 1;\n        uint32_t ns = 0, k = 0, edge = v / p;\n        double np = (double)(n / p) + 0.5;\n        for (; k < s && roughs[k] <= edge; k++) {\n            uint32_t r = roughs[k];\n            uint32_t left = larges[k] - larges[smalls[(r * p) >> 1] - pc] + pc;\n            larges[ns] = left;\n            roughs[ns] = (uint16_t)r;\n            inv[ns] = inv[k];\n            ns += (uint32_t)(skip[r] ^ 1);\n        }\n        for (; k < s; k++) {\n            uint32_t r = roughs[k];\n            double f = inv[k];\n            larges[ns] = larges[k] - smalls[((uint32_t)(int32_t)(np * f) - 1) >> 1] + pc;\n            roughs[ns] = (uint16_t)r;\n            inv[ns] = f;\n            ns += (uint32_t)(skip[r] ^ 1);\n        }\n        s = ns;\n        uint32_t end = half;\n        for (uint32_t j = (edge - 1) | 1; j >= p; j -= 2) {\n            uint16_t c = (uint16_t)(smalls[j >> 1] - pc);\n            uint32_t from = (j * p) >> 1;\n            for (uint32_t i = from; i < end; i++) smalls[i] = (uint16_t)(smalls[i] - c);\n            end = from;\n        }\n    }\n\n    /* Every rough number left is 1 or a prime above the fourth root of n. */\n    int64_t total = larges[0] + ((int64_t)s + 2 * ((int64_t)pc - 1)) * ((int64_t)s - 1) / 2;\n    for (uint32_t k = 1; k < s; k++) total -= larges[k];\n    for (uint32_t l = 1; l < s; l++) {\n        uint32_t q = roughs[l], m = n / q;\n        uint32_t e = smalls[(m / q - 1) >> 1] - pc, t = 0;\n        if (e < l + 1) break;\n        double md = (double)m + 0.5;\n        for (uint32_t k = l + 1; k <= e; k++) t += smalls[((uint32_t)(int32_t)(md * inv[k]) - 1) >> 1];\n        total += (int64_t)t - (int64_t)(e - l) * (int64_t)(pc + l - 1);\n    }\n    *out_count = total + 1;\n    return 0;\n}\n",
+        "language": "c",
+        "notes": "Negative limits count as below 2 and give 0. Exactly 100 million is still answered.",
+        "race": {
+          "inputs": 366,
+          "out": {},
+          "times_ns": {
+            "c": 558.4,
+            "cpp": 566.4,
+            "rust": 2962.9
+          }
+        }
+      },
+      "word": "how many prime numbers are smaller than or equal to the limit, 0 when the limit is below 2. No answer when the limit is above 100 million"
+    },
+    "palette:bf64c9fcf3c6": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 330,
+        "background": "strong",
+        "background_hue": 300,
+        "colors": {
+          "accent": "#e76edf",
+          "background": "#140e1d",
+          "border": "#3c3549",
+          "danger": "#fd7468",
+          "muted": "#ada7bb",
+          "on_primary": "#131019",
+          "primary": "#b688fe",
+          "raised": "#2a2437",
+          "success": "#62bb78",
+          "surface": "#1e1829",
+          "text": "#f0ecf7"
+        },
+        "mode": "dark",
+        "primary_hue": 300,
+        "vividness": "vivid"
+      },
+      "word": "dark purple"
+    },
+    "palette:c7d7eda10db3": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 330,
+        "background": "tinted",
+        "background_hue": 300,
+        "colors": {
+          "accent": "#b139ab",
+          "background": "#faf8ff",
+          "border": "#dcd8e4",
+          "danger": "#c13c36",
+          "muted": "#5f5c65",
+          "on_primary": "#ffffff",
+          "primary": "#864ad2",
+          "raised": "#f1eef8",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#201e25"
+        },
+        "mode": "light",
+        "primary_hue": 300,
+        "vividness": "vivid"
+      },
+      "word": "lavender"
+    },
+    "style:f72dddc8ccee": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "roomy",
+        "fill": "solid",
+        "font": "rounded",
+        "radius": 16,
+        "shadow": "lifted",
+        "tracking": "normal",
+        "weight": 700
+      },
+      "word": "friendly"
+    }
+  }
+}

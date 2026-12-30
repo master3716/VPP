@@ -1,6 +1,6 @@
 //! Sends email. Fixed code that ships with the V++ compiler.
 #![allow(dead_code)]
-use lettre::{message::Mailbox, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::{message::{header::ContentType, Mailbox}, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 use crate::support::AppError;
 
@@ -29,7 +29,11 @@ impl Mail {
         }
         let way = if let Some(folder) = set("MAIL_DIR") {
             Way::Folder(folder)
-        } else if let Some(url) = set("SMTP_URL") {
+        } else if let Some(mut url) = set("SMTP_URL") {
+            // smtp:// alone would send the password as plain text. With one, the server has to offer encryption first.
+            if url.starts_with("smtp://") && url.contains('@') && !url.contains("tls=") {
+                url += if url.contains('?') { "&tls=required" } else { "?tls=required" };
+            }
             Way::Smtp(AsyncSmtpTransport::<Tokio1Executor>::from_url(&url).map_err(|e| format!("SMTP_URL is not valid: {e}"))?.build())
         } else if set("MAIL_PRINT").is_some() {
             Way::Print
@@ -59,7 +63,7 @@ impl Mail {
             }
             Way::Smtp(smtp) => {
                 let mail = Message::builder().from(FROM.parse().map_err(|_| AppError::Internal("the sender in mail(...) is not an address".into()))?)
-                    .to(to).subject(subject).body(text.to_string()).map_err(|e| AppError::Internal(e.to_string()))?;
+                    .to(to).subject(subject).message_id(None).header(ContentType::TEXT_PLAIN).body(text.to_string()).map_err(|e| AppError::Internal(e.to_string()))?;
                 smtp.send(mail).await.map_err(|e| AppError::Internal(format!("the mail server said: {e}")))?;
             }
         }

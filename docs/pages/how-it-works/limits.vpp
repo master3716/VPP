@@ -10,7 +10,8 @@ with web-ui:
             "**Agents.** Claude is tested and supported. The others are best effort.",
             "**Accounts.** Google is the only other service people can sign in with.",
             """**Files.** They are kept in the database, up to 10 MB each. That suits pictures and
-            documents, not videos.""",
+            documents, not videos. A person can upload as many as they like, so watch your disk
+            when strangers can join.""",
             """**Lost messages.** If RabbitMQ is down when a row is saved, the row stays and the
             message is lost. The log says so.""",
             """**Choosing the language.** Only `compute` picks its language by racing. Servers

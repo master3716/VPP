@@ -1,0 +1,125 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "palette:2a0e026005de": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 180,
+        "background": "neutral",
+        "background_hue": 255,
+        "colors": {
+          "accent": "#007a6b",
+          "background": "#f9f9f9",
+          "border": "#dbdbdb",
+          "danger": "#c13c36",
+          "muted": "#5d5d5d",
+          "on_primary": "#ffffff",
+          "primary": "#2a6cba",
+          "raised": "#f0f0f0",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#1f1f1f"
+        },
+        "mode": "light",
+        "primary_hue": 255,
+        "vividness": "balanced"
+      },
+      "word": "plain"
+    },
+    "palette:e2adc683f1df": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 195,
+        "background": "tinted",
+        "background_hue": 270,
+        "colors": {
+          "accent": "#16bbbc",
+          "background": "#0f1118",
+          "border": "#363942",
+          "danger": "#fd7468",
+          "muted": "#a7abb4",
+          "on_primary": "#0e111b",
+          "primary": "#839ffc",
+          "raised": "#242730",
+          "success": "#62bb78",
+          "surface": "#191c23",
+          "text": "#eceef3"
+        },
+        "mode": "dark",
+        "primary_hue": 270,
+        "vividness": "balanced"
+      },
+      "word": "midnight"
+    },
+    "style:6c9bed791885": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 3,
+        "case": "upper",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "mono",
+        "radius": 0,
+        "shadow": "hard",
+        "tracking": "normal",
+        "weight": 800
+      },
+      "word": "brutalist"
+    },
+    "style:f72dddc8ccee": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 0,
+        "case": "normal",
+        "density": "roomy",
+        "fill": "solid",
+        "font": "rounded",
+        "radius": 16,
+        "shadow": "lifted",
+        "tracking": "normal",
+        "weight": 700
+      },
+      "word": "friendly"
+    },
+    "tui-does:de0731b648b5": {
+      "by": "test",
+      "kind": "tui-does",
+      "value": {
+        "code": "use crate::engine::*;\n\nfn late(row: &Record, now: NaiveDateTime) -> bool {\n    row.get(\"done\").and_then(Value::as_bool) != Some(true)\n        && row.get(\"due\").and_then(Value::as_str).is_some_and(|d| d < now.format(\"%Y-%m-%d\").to_string().as_str())\n}\n\npub fn change(row: &Record, now: NaiveDateTime, theme: &Theme) -> Change {\n    if late(row, now) { Change { badge: Some(\"Late\".into()), color: Some(theme.danger), ..Change::default() } } else { Change::default() }\n}\n\npub fn below(a: &Around) -> Vec<Line<'static>> {\n    let open = a.rows.iter().filter(|r| r.get(\"done\").and_then(Value::as_bool) != Some(true)).count();\n    vec![Line::styled(format!(\" {open} not done\"), Style::new().fg(a.theme.muted))]\n}\n\npub const KEYS: &str = \"p raise priority\";\n\npub fn key(key: char, row: Option<&Record>, _a: &Around) -> Vec<Act> {\n    if key != 'p' { return vec![]; }\n    let next = match row.and_then(|r| r.get(\"priority\")).and_then(Value::as_str) { Some(\"low\") => \"normal\", Some(\"normal\") => \"high\", _ => return vec![Act::Say(\"It is as high as it goes\".into())] };\n    vec![Act::Set(\"priority\", json!(next)), Act::Say(format!(\"Priority is now {next}\"))]\n}",
+        "notes": ""
+      },
+      "word": "mark tasks past their due date as Late in the danger color, let me press p to raise the priority of a task, and show under the table how many are not done"
+    },
+    "tui-does:e00a9a77bef4": {
+      "by": "test",
+      "kind": "tui-does",
+      "value": {
+        "code": "use crate::engine::*;\nuse chrono::Timelike;\n\npub fn above(a: &Around) -> Vec<Line<'static>> {\n    let words = match a.now.hour() { 5..=11 => \"Good morning\", 12..=17 => \"Good afternoon\", _ => \"Good evening\" };\n    vec![Line::styled(format!(\" {words}\"), Style::new().fg(a.theme.accent).add_modifier(Modifier::BOLD)), Line::default()]\n}",
+        "notes": ""
+      },
+      "word": "greet me with good morning, good afternoon or good evening at the top"
+    },
+    "tui-edit:143ad0de58cf": {
+      "by": "test",
+      "kind": "tui-edit",
+      "value": {
+        "code": "use ratatui::{\n    buffer::Buffer,\n    layout::{Constraint, Layout, Rect},\n    style::{Modifier, Style},\n    text::{Line, Span},\n    widgets::{Clear, Gauge, Paragraph, Row, StatefulWidget, Table, TableState, Widget},\n};\n\nuse crate::engine::*;\n\npub fn draw(cx: &Cx, item: &Item, area: Rect, buf: &mut Buffer) {\n    let Item::Stat { label, data, filter } = item else { return };\n    let count = cx.rows[*data].iter().filter(|r| hits(r, filter)).count();\n    Paragraph::new(vec![Line::styled(if count > 0 { format!(\"{count}!\") } else { \"0\".into() }, cx.strong(if count > 0 { cx.theme.danger } else { cx.theme.primary })), Line::styled(cx.case(label), Style::new().fg(cx.theme.muted))])\n        .centered().block(cx.frame(String::new())).render(area, buf);\n}\n",
+        "notes": ""
+      },
+      "word": "show the number in the danger color when it is above zero, with an exclamation mark"
+    },
+    "tui-widget:9a6762e4cf75": {
+      "by": "test",
+      "kind": "tui-widget",
+      "value": {
+        "code": "use crate::engine::*;\nuse ratatui::widgets::{Paragraph, Widget as _};\n\npub struct Widget { count: i64 }\nimpl Widget { pub fn new() -> Self { Widget { count: 0 } } }\nimpl Part for Widget {\n    fn height(&self, _width: u16) -> u16 { 3 }\n    fn draw(&self, cx: &Cx, area: Rect, buf: &mut Buffer) {\n        Paragraph::new(format!(\"{}{}\", self.count, if cx.on { \"   ↑/↓\" } else { \"\" })).centered().block(cx.frame(\" Counter \".into())).render(area, buf);\n    }\n    fn key(&mut self, key: KeyCode) -> bool {\n        match key { KeyCode::Up => self.count = self.count.saturating_add(1), KeyCode::Down => self.count = self.count.saturating_sub(1), _ => return false }\n        true\n    }\n}",
+        "notes": ""
+      },
+      "word": "a counter that goes up with the up arrow and down with the down arrow"
+    }
+  }
+}

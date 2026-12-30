@@ -145,7 +145,8 @@ class Failed(Exception):
 class Session:
     """One running server with an empty database."""
 
-    def __init__(self, app, folder):
+    def __init__(self, app, folder, more=None):
+        self.more = more or {}
         self.app, self.folder, self.stops = app, folder, []
         self.db = self.server = None
 
@@ -182,6 +183,7 @@ class Session:
             self.stops.append(self.queue.stop)
         self.port = pg.free_port()
         env.update(PORT=str(self.port), RUST_LOG="warn", MAIL_DIR=str(self.mail), VPP_TEST="1")
+        env.update(self.more)
         env["WEB_DIR"] = str((Path(self.folder) / "web" / "dist").resolve())
         self.env, self.log = env, tempfile.TemporaryFile()
         self.program = str((Path(self.folder) / "backend/target/release" / ("server.exe" if os.name == "nt" else "server")).resolve())

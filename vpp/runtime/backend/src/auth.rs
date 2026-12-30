@@ -67,6 +67,14 @@ impl FromRequestParts<App> for Visitor {
     }
 }
 
+/// One connection. IPv6 gives every home 2^64 addresses, so only the part that names the connection counts.
+fn place(from: IpAddr) -> String {
+    match from.to_canonical() {
+        IpAddr::V6(a) => a.segments()[..4].iter().map(|s| format!("{s:x}:")).collect(),
+        a => a.to_string(),
+    }
+}
+
 fn set_cookie(value: &str, seconds: i64) -> String {
     // Browsers accept Secure cookies on localhost over plain HTTP. INSECURE_COOKIES=1 is for other plain HTTP hosts.
     let secure = if env("INSECURE_COOKIES", "") == "1" { "" } else { "; Secure" };
@@ -114,6 +122,7 @@ async fn matches(password: String, hash: String) -> Result<bool, AppError> {
 
 /// Counts attempts in the database, so the limit holds across every running copy.
 pub async fn slow_down(app: &App, email: &str, from: IpAddr) -> Result<(), AppError> {
+    let from = place(from);
     let key = token_hash(&format!("{email}|{from}"));
     sqlx::query("DELETE FROM login_attempts WHERE at < now() - make_interval(secs => $1)").bind(LIMIT_SECONDS).execute(&app.db).await?;
     sqlx::query("INSERT INTO login_attempts (key) VALUES ($1)").bind(&key).execute(&app.db).await?;

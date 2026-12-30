@@ -1,0 +1,47 @@
+{
+  "vpp-lock": 1,
+  "words": {
+    "palette:2a0e026005de": {
+      "by": "V++ library",
+      "kind": "palette",
+      "value": {
+        "accent_hue": 180,
+        "background": "neutral",
+        "background_hue": 255,
+        "colors": {
+          "accent": "#007a6b",
+          "background": "#f9f9f9",
+          "border": "#dbdbdb",
+          "danger": "#c13c36",
+          "muted": "#5d5d5d",
+          "on_primary": "#ffffff",
+          "primary": "#2a6cba",
+          "raised": "#f0f0f0",
+          "success": "#1d7d3e",
+          "surface": "#ffffff",
+          "text": "#1f1f1f"
+        },
+        "mode": "light",
+        "primary_hue": 255,
+        "vividness": "balanced"
+      },
+      "word": "plain"
+    },
+    "style:bac7e77f2185": {
+      "by": "V++ library",
+      "kind": "style",
+      "value": {
+        "border": 1,
+        "case": "normal",
+        "density": "cozy",
+        "fill": "solid",
+        "font": "system",
+        "radius": 8,
+        "shadow": "none",
+        "tracking": "normal",
+        "weight": 600
+      },
+      "word": "plain"
+    }
+  }
+}

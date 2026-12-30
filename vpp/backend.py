@@ -612,7 +612,7 @@ def crud(app, f, m):
             f.w(f"/// Adds points in the database, so two people who press at the same time both count.\n"
                 f"pub async fn add_{by}_to_{A.snake(T)}(State(app): State<App>, {sess}Path(id): Path<i64>, Body(points): Body<Points>) -> Result<Json<{T}>, AppError> {{", c.loc)
             guard("points")
-            f.w(f"    if points.add.abs() > 1_000_000 {{\n        return Err(AppError::bad(\"That is too many points at once\"));\n    }}\n"
+            f.w(f"    if !(-1_000_000..=1_000_000).contains(&points.add) {{\n        return Err(AppError::bad(\"That is too many points at once\"));\n    }}\n"
                 f"    let row: {T} = sqlx::query_as({rs(sql)}).bind(points.add).bind(id){'.bind(session.user_id)' if own else ''}.fetch_one(&app.db).await?;", c.loc)
             tell("update", "row")
             f.w("    Ok(Json(row))\n}\n", c.loc)

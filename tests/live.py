@@ -4,12 +4,15 @@
 
 It needs PostgreSQL. V++ brings its own, or set VPP_TEST_DATABASE to an address where databases can be made."""
 import base64
+import email
+import email.policy
 import http.client
 import http.server
 import json
 import os
 import re
 import shutil
+import socketserver
 import subprocess
 import sys
 import threading
@@ -307,6 +310,67 @@ def terminal():
         t.close()
 
 
+class Post(socketserver.StreamRequestHandler):
+    """A small mail server without encryption. Keeps everything it hears."""
+    heard, got = [], []
+
+    def handle(self):
+        def say(s):
+            self.wfile.write(s.encode() + b"\r\n")
+        say("220 here")
+        while line := self.rfile.readline():
+            Post.heard.append(line)
+            word = line.split()[0].upper() if line.split() else b""
+            if word == b"EHLO":
+                say("250-here\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME")
+            elif word == b"DATA":
+                say("354 go on")
+                body = b""
+                while (part := self.rfile.readline()) != b".\r\n":
+                    body += part
+                Post.got.append(email.message_from_bytes(body, policy=email.policy.default))
+                say("250 kept")
+            elif word == b"QUIT":
+                say("221 bye")
+                return
+            else:
+                say("250 ok")
+
+
+def post():
+    """Email over a real SMTP connection, the way a mail program reads it."""
+    app = everything_app()
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Post)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    for url, sends in ((f"smtp://127.0.0.1:{port}", True), (f"smtp://dana:secret@127.0.0.1:{port}", False)):
+        Post.heard, Post.got = [], []
+        with testing.Session(app, CACHE / "app", {"SMTP_URL": url, "MAIL_DIR": ""}) as s:
+            b = Browser(s.port)
+            code, _ = b("POST", "/api/auth/register", {"name": "Dana", "email": "dana@x.com", "password": "password1"})
+            s.db.run("UPDATE users SET email_ok = true")
+            b("POST", "/api/auth/login", {"email": "dana@x.com", "password": "password1"})
+            b("POST", "/api/remind", {"email": "dana@x.com"})
+            if sends:
+                ok("two emails arrive", code == 202 and len(Post.got) == 2, s.said())
+                m = Post.got[1]
+                ok("a mail program can read letters of every language", m.get_content_type() == "text/plain" and m.get_content_charset() == "utf-8" and "\u05e9\u05dc\u05d5\u05dd" in m["subject"] and "\u05de\u05e9\u05d9\u05de\u05d5\u05ea" in m.get_content(), m)
+                ok("it says who it is from, and when", m["from"] == "Try <hello@example.com>" and m["date"] and m["message-id"], m)
+            else:
+                ok("a password is never sent without encryption", not Post.got and not any(b"AUTH" in x for x in Post.heard), Post.heard)
+    server.shutdown()
+
+
+def places():
+    """Guesses are counted for a connection, not for one of its many addresses."""
+    with testing.Session(everything_app(), CACHE / "app", {"TRUST_PROXY": "1"}) as s:
+        def tries(address):
+            return [Browser(s.port)("POST", "/api/auth/login", {"email": "x@x.com", "password": "guess guess"}, {"x-forwarded-for": address(i)})[0] for i in range(8)]
+        ok("switching IPv6 addresses gives no more guesses", tries(lambda i: f"2001:db8:1:2::{i + 1}")[-1] == 429)
+        ok("a made-up address in front of the real one gives none either", tries(lambda i: f"9.9.9.{i}, 8.8.8.8")[-1] == 429)
+        ok("other people can still sign in", tries(lambda i: "2001:db8:1:3::1")[0] == tries(lambda i: "7.7.7.7")[0] == 400)
+
+
 def accounts():
     """Passwords, links in emails and Google, the way a browser and an attacker use them."""
     app = everything_app()
@@ -385,7 +449,7 @@ def accounts():
 
 if __name__ == "__main__":
     deps.known()
-    for part in sys.argv[1:] or ("data", "everything", "accounts", "files", "terminal"):
-        {"data": data, "everything": everything, "accounts": accounts, "files": files, "terminal": terminal}[part]()
+    for part in sys.argv[1:] or ("data", "everything", "accounts", "files", "terminal", "post", "places"):
+        {"data": data, "everything": everything, "accounts": accounts, "files": files, "terminal": terminal, "post": post, "places": places}[part]()
     print("\nFAILED" if bad else "\nLive servers behave.")
     sys.exit(bool(bad))

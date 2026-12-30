@@ -22,7 +22,7 @@ with backend:
     route("/api/stats").returns(open: int).does("count the tasks that are not done")
     publish("made").on(create, Task)
     consume("made").does("add a log with the title of the task")
-    route("/api/remind").takes(email: email).returns(sent: bool).does("email that address, with the subject Reminder and the words Do your tasks")
+    route("/api/remind").takes(email: email).returns(sent: bool).does("email that address, with the subject Reminder שלום and the words Do your tasks משימות")
     every(1 hour).does("delete tasks that are done and were made more than 30 days ago")
 with web-ui:
     page("Home", "/"):
