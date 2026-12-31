@@ -132,6 +132,24 @@ def fill(x, values):
     return re.sub(r"\{([\w.]+)\}", put, x)
 
 
+class Straight(urllib.request.HTTPHandler):
+    """Goes to the address of localhost that answered. Windows tries the other one first, and waits two seconds each time."""
+
+    def __init__(self, world):
+        super().__init__()
+        self.world = world
+
+    def http_open(self, req):
+        world = self.world
+
+        class Connection(http.client.HTTPConnection):
+            def connect(self):
+                if self.host != "localhost" or not world.address:
+                    return super().connect()
+                self.sock = socket.create_connection((world.address, self.port), self.timeout)
+        return self.do_open(Connection, req)
+
+
 def outside():
     """The environment for other programs. The installed vpp brings libraries of its own, and other programs must not use those."""
     env = dict(os.environ)
@@ -164,7 +182,7 @@ class Person:
         self.world, self.name, self.what = world, name, what
         self.jar = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(secure_protocols=("https", "http") if world.local else ("https",)))
         self.kept, self.roles, self.account = {}, set(), False
-        self.open = urllib.request.build_opener(urllib.request.ProxyHandler({}) if world.local else urllib.request.ProxyHandler(), Stay(), urllib.request.HTTPCookieProcessor(self.jar))
+        self.open = urllib.request.build_opener(urllib.request.ProxyHandler({}) if world.local else urllib.request.ProxyHandler(), Stay(), urllib.request.HTTPCookieProcessor(self.jar), Straight(world))
 
     def send(self, step, values=None):
         v = {**self.world.values, **self.kept, **(values or {})}
@@ -255,6 +273,7 @@ class World:
     def __init__(self, plan, door, folder, mine=False, say=lambda t: None):
         self.plan, self.door, self.folder, self.yours, self.say = plan, door, Path(folder), mine, say
         self.values, self.results, self.count, self.proc, self.logfile = {}, [], 0, None, None
+        self.address = None  # which address of localhost the app listens on
         self.dice = random.Random()
         self.port = self.free_port() if "{port}" in door.url or door.start else None
         self.values["port"] = self.port
@@ -299,8 +318,16 @@ class World:
 
     def wait(self):
         end = time.time() + (START if self.proc else 5)
-        opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if self.local else []), Stay())
+        opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if self.local else []), Stay(), Straight(self))
+        at = urllib.parse.urlsplit(self.base)
         while True:
+            for ip in ("127.0.0.1", "::1") if at.hostname == "localhost" and not self.address else ():
+                try:
+                    socket.create_connection((ip, at.port or 80), 1).close()
+                    self.address = ip
+                    break
+                except OSError:
+                    pass
             try:
                 opener.open(self.base + self.door.ready, timeout=10).close()
                 return

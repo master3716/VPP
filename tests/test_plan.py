@@ -234,6 +234,38 @@ class Check(Base):
         self.save(door)
         self.assertIn("not the app's own address", json.dumps(check(app)))
 
+    def test_both_addresses_of_localhost(self):
+        """Some apps listen only on 127.0.0.1, and some only on ::1."""
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import socket
+        import threading
+
+        class Six(HTTPServer):
+            address_family = socket.AF_INET6
+
+        class Hello(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(self.headers["Host"].encode())
+
+            def log_message(self, *_):
+                pass
+        app = self.app()
+        for kind, ip in ((HTTPServer, "127.0.0.1"), (Six, "::1")):
+            try:
+                server = kind((ip, 0), Hello)
+            except OSError:
+                continue  # this computer has no IPv6
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.save({"url": f"http://localhost:{server.server_port}"})
+            p = work.of(app / "main.vpp")
+            with probe.World(p, probe.Door(app / "door.json", p), app) as w:
+                self.assertEqual(w.address, ip)
+                self.assertEqual(w.fresh("Ann", "").send({"send": "GET /"}).body, f"localhost:{server.server_port}")
+
     def test_mistakes_in_the_door(self):
         app = self.app()
         good = (app / "door.json").read_text(encoding="utf-8")
