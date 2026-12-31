@@ -6,6 +6,7 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LEAK = os.environ.get("LEAK", "")
+LEAK2 = os.environ.get("LEAK2", "")  # anyone may make an account, and say that they are an admin
 users, tokens, rows = {}, {}, {"projects": {}, "members": {}, "tasks": {}}
 PHASES = ("planned", "active", "closed")
 users[1] = {"id": 1, "name": "Root", "email": "root@example.com", "password": "root-password", "admin": True}
@@ -84,7 +85,7 @@ class App(BaseHTTPRequestHandler):
         if kind == "accounts":
             if not (me and me["admin"]) and LEAK != "open-sign-up":
                 raise No(403, "ask an admin")
-            u = {"id": len(users) + 1, "name": b["name"], "email": b["email"], "password": b["password"], "admin": bool(me and b.get("admin"))}
+            u = {"id": len(users) + 1, "name": b["name"], "email": b["email"], "password": b["password"], "admin": bool((me or LEAK2) and b.get("admin"))}
             users[u["id"]] = u
             return {"id": u["id"]}
         if not me and LEAK != "guest":
@@ -94,7 +95,7 @@ class App(BaseHTTPRequestHandler):
             if method == "PATCH":
                 if rid != me["id"]:
                     raise No(403, "not you")
-                users[rid].update({k: v for k, v in b.items() if k in ("name", "email")})
+                users[rid].update({k: v for k, v in b.items() if k in ("name", "email") or k == "admin" and LEAK == "makes-self-admin"})
                 return {}
             return [{"id": u["id"], "name": u["name"], **({"email": u["email"]} if u is me or me["admin"] or LEAK == "emails" else {})} for u in users.values()]
         table = rows[kind]
@@ -145,7 +146,7 @@ class App(BaseHTTPRequestHandler):
             else:
                 check_task(b)
                 x = {"project": p["id"], "title": str(b["title"]), "notes": str(b["notes"]), "points": b["points"], "done": bool(b.get("done"))}
-        table[rid] = {"id": rid, "owner": me["id"], **x}
+        table[rid] = {"id": rid, "owner": b.get("owner_id", me["id"]) if LEAK == "others-name" else me["id"], **x}
         return {"id": rid}
 
     def change(self, kind, x, p, b, me):

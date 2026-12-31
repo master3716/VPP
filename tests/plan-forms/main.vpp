@@ -1,0 +1,27 @@
+app("Lending", "Neighbors lend each other their tools")
+
+data Tool:
+    name: text
+    about: long
+    price: number
+    state: free | lent = free
+
+data Request:
+    tool: Tool
+    message: text
+
+with people:
+    sign-up(anyone)
+    role(keeper)
+
+with rules:
+    add(Tool).by(signed-in)
+    see(Tool).by(everyone)
+    change(Tool).by(owner, keeper)
+    delete(Tool).by(owner)
+    range(Tool, price).from(0)
+
+    add(Request).by(signed-in)
+    see(Request).by(owner, tool-owner)
+    change(Request).by(nobody)
+    delete(Request).by(owner)

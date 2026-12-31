@@ -1,0 +1,26 @@
+{
+  "start": "python3 app.py",
+  "url": "http://localhost:{port}",
+  "people": {
+    "join": [
+      {"send": "GET /join", "keep": {"token": "re:name=\"token\" value=\"([^\"]+)\""}},
+      {"send": "POST /join", "form": {"email": "{email}", "password": "{password}", "token": "{token}"}}
+    ],
+    "guest": [{"send": "GET /join", "keep": {"token": "re:name=\"token\" value=\"([^\"]+)\""}}],
+    "roles": {"keeper": [{"run": "python3 app.py keeper {email}"}]}
+  },
+  "data": {
+    "Tool": {
+      "add": {"send": "POST /tools", "form": {"name": "{name}", "about": "{about}", "price": "{price}", "state": "{state}", "token": "{token}"}, "id": "re:Location: /tools/(\\d+)"},
+      "see": {"send": "GET /tools/{id}"},
+      "list": {"send": "GET /"},
+      "change": {"send": "POST /tools/{id}", "form": {"name": "{name}", "about": "{about}", "price": "{price}", "state": "{state}", "token": "{token}"}},
+      "delete": {"send": "POST /tools/{id}/delete", "form": {"token": "{token}"}}
+    },
+    "Request": {
+      "add": {"send": "POST /requests", "form": {"tool": "{tool}", "message": "{message}", "token": "{token}"}, "id": "re:#request-(\\d+)"},
+      "see": {"send": "GET /tools/{tool}"},
+      "delete": {"send": "POST /requests/{id}/delete", "form": {"token": "{token}"}}
+    }
+  }
+}

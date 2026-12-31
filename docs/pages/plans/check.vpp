@@ -6,7 +6,8 @@ with web-ui:
             steps("It starts your app, with an empty database.",
                   "It makes accounts: Ann, Ben, one person for each role, and someone without an account.",
                   "For every rule, Ann adds a row. Then each person tries to see, change and delete it.",
-                  "It looks at what really happened. A row that is gone was deleted, whatever the app answered.")
+                  "It looks at what really happened. A row that is gone was deleted, whatever the app answered.",
+                  "It cheats a little more: it adds a row in someone else's name, and it sends `admin: true` along when it changes its own account or makes a new one.")
             code("vpp check").lang(shell)
             text("`vpp check --all` shows everything that was tried, and `--json` is for agents.")
 
@@ -49,6 +50,14 @@ with web-ui:
             text("""
                 Your app gets `PORT`, and `VPP_CHECK=1` to know that it should use an empty database
                 and send no real emails.
+            """)
+
+        section("Any kind of app"):
+            text("""
+                It works with apps that send JSON and with apps that use pages and forms, with
+                tokens or with cookies. If your forms hold a token, add `guest` to `door.json`, so
+                that someone without an account has one too. Keep `user_id`, or V++ cannot try to add
+                rows in another person's name.
             """)
 
         section("What it cannot see"):

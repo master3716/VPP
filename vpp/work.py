@@ -214,7 +214,7 @@ def report(now, results, unknown, count, full=False):
         out.append("The plan has no rules that can be tried.")
     elif not bad:
         out.append(f"Everything holds. {len(by)} rule(s), tried with {count} requests.")
-    rest = [f"it says must(\"{t}\"), which needs a test of its own" for t, _ in now.musts] + [f"{DOOR} does not mention {u}" for u in unknown]
+    rest = [f"it says must(\"{t}\"), which needs a test of its own" for t, _ in now.musts] + unknown
     open_ = gaps.questions(now)
     rest += [f"not decided: {q.ask}" for q in open_]
     if rest:

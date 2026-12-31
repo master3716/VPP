@@ -191,6 +191,7 @@ DOOR_GUIDE = """`door.json` tells `vpp check` how to reach the app. Write it, an
   `"{changes}"` becomes an object with only the changed field. If the app wants the whole row, write all fields instead. `"names": {"customer": "customer_id"}` says that the app calls a field something else.
 - `keep` reads the answer: a path such as `user.id`, `cookie:NAME`, or `re:` and a pattern with one group. Cookies are kept by themselves. Keep `user_id` when the plan has a link to User.
 - `form` instead of `json` sends a form. `run` is a command. `"as": "admin"` lets an admin do a step, such as sending an invitation.
+- `"guest"` holds steps for someone without an account, such as opening a page to get the token of its form. An app with form tokens needs it, or the check only proves that the token is missing.
 - With `sign-up(invited)`, add `"open"`: the steps of a stranger who tries to make an account without an invitation.
 - List every address that changes something, or explain it under `other`. `vpp check` names the ones it finds in the code and not here.
 - Leave a verb out only when the app has no way to do it at all. Never point it at an address that is safer than the one the pages use.

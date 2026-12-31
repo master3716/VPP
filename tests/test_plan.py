@@ -167,6 +167,7 @@ LEAKS = {
     "": [], "anyone-invites": ["add(Member)"], "change": ["change(Project)", "change(Project, phase)"], "choice": ["phase:"], "delete-frozen": ["freeze(Project)"],
     "emails": ["see(User, email)"], "frozen": ["freeze(Project)"], "guest": ["see(User)", "see(Project)", "see(Task)"], "hidden-field": ["see(Project, budget)"], "list": ["see(Project)"],
     "one-field": ["change(Project, phase)"], "open-sign-up": ["sign-up(invited)"], "outsider": ["see(Project)", "see(Member)", "see(Task)"], "pretends": ["change(Project, phase)"],
+    "makes-self-admin": ["role(admin)"], "others-name": ["see(Project)"],
     "range": ["range(Project, budget)"], "says-no-but-does": ["delete(Project)"], "broken-address": ["see(Project)"],
 }
 
@@ -177,11 +178,10 @@ def check(folder, leak="", *more):
 
 
 class Check(Base):
-    def app(self):
-        """The test app, started with this Python."""
-        shutil.copytree(ROOT / "tests" / "plan", self.dir / "app")
-        door = json.loads((self.dir / "app" / "door.json").read_text(encoding="utf-8"))
-        door["start"] = f'"{sys.executable}" app.py'
+    def app(self, name="plan"):
+        """A test app, started with this Python."""
+        shutil.copytree(ROOT / "tests" / name, self.dir / "app", ignore=shutil.ignore_patterns("keepers.txt"))
+        door = json.loads((self.dir / "app" / "door.json").read_text(encoding="utf-8").replace("python3 ", json.dumps(f'"{sys.executable}" ')[1:-1]))
         self.save(door)
         return self.dir / "app"
 
@@ -205,6 +205,31 @@ class Check(Base):
         self.assertEqual(r["what"], "Ben, with an account, deleted Ann's project")
         self.assertRegex(r["request"], r"^DELETE /projects/\d+$")
         self.assertTrue(r["answer"].startswith("403"))  # it said no, and did it
+
+    def test_an_app_with_pages_and_forms(self):
+        """It answers 200 when it says no, so only what people see afterwards counts."""
+        app = self.app("plan-forms")
+        got = check(app)
+        self.assertTrue(got["ok"], got["results"])
+        self.assertTrue(any("in another person's name" in x for x in got["not_checked"]))
+        for leak, rule in (("others-requests", "see(Request)"), ("in-a-comment", "see(Request)"), ("delete", "delete(Tool)"), ("edit", "change(Tool)"), ("price", "range(Tool, price)")):
+            with self.subTest(leak):
+                got = check(app, leak)["results"]
+                self.assertEqual({r["rule"].split(".")[0] for r in got}, {rule})
+                if leak == "in-a-comment":
+                    self.assertIn("<!-- mark", got[0]["answer"])
+
+    def test_an_admin_by_sign_up(self):
+        app = self.app()
+        text = (app / "main.vpp").read_text(encoding="utf-8").replace("sign-up(invited)", "sign-up(anyone)")
+        (app / "main.vpp").write_text(text, encoding="utf-8")
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        door["people"]["join"] = [{**door["people"]["open"][0], "keep": {"user_id": "id"}}, door["people"]["join"][2]]
+        self.save(door)
+        self.assertTrue(check(app, "open-sign-up")["ok"])
+        os.environ["LEAK2"] = "1"
+        self.addCleanup(os.environ.pop, "LEAK2")
+        self.assertEqual([r["what"] for r in check(app, "open-sign-up")["results"]], ["Mallory made an account and made herself admin with it"])
 
     def test_a_door_to_nowhere_proves_nothing(self):
         app = self.app()

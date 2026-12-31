@@ -78,7 +78,7 @@ The questions come from fixed rules and not from an AI, so everybody gets the sa
 
 ## It tries to break your app
 
-`vpp check` starts the app, makes accounts for Ann, Ben and one person for each role, and sends real requests: 180 for the example. It looks at what happened, and not at what the app says:
+`vpp check` starts the app, makes accounts for Ann, Ben and one person for each role, and sends real requests: almost 200 for the example. It looks at what happened, and not at what the app says:
 
 ```console
 BROKEN delete(Project).by(owner)
@@ -89,7 +89,7 @@ BROKEN delete(Project).by(owner)
 
 This app said no, and deleted the project anyway. And when a request is refused for *everyone*, V++ calls that unproven and not safe, because the address may just be wrong.
 
-We put 16 mistakes into a test app, one at a time: a list that shows everyone's rows, a hidden field that is still sent, a paid row that can be changed. It found all 16, and reported nothing on the app without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
+We put 24 mistakes into two test apps, one at a time: a list that shows everyone's rows, a private message in an invisible part of a page, someone who makes themselves an admin. It found all 24, and reported nothing on the apps without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
 
 It also works on [an app that you have already](https://master3716.github.io/VPP/#/existing).
 

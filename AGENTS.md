@@ -45,7 +45,8 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/draft.py` | The prompt that turns a sentence into a plan, the plan in plain words, the brief, and the text of `VPP.md` |
 | `vpp/probe.py` | Reads `door.json`, starts the app, makes people, and tries every rule |
 | `vpp/work.py` | `vpp plan`, `check`, `build` and `run` for plans |
-| `tests/plan/` | An app with 16 mistakes that `LEAK=name` switches on. `tests/test_plan.py` says which rule must catch each |
+| `tests/plan/`, `tests/plan-forms/` | Two apps, one with JSON and one with pages and forms. `LEAK=name` switches on one of 24 mistakes, and `tests/test_plan.py` says which rule must catch it |
+| `tests/people.md` | How to find out if beginners are better off with V++. The most important test there is |
 | `examples/training/` | A plan with the app that belongs to it |
 
 **Add a rule.** `keywords.py` → `read_rules` in `plan.py` → a question in `gaps.py` if people forget it → `in_words` in `draft.py` → a check in `probe.py` → a new mistake in `tests/plan/app.py` that it must catch → `docs/pages/plans/plan.vpp`.
