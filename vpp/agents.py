@@ -67,6 +67,10 @@ class Agent:
     def command(self, model):
         raise NotImplementedError
 
+    def work(self, say, model):
+        """The command that opens this agent in the project's folder, where people see and allow what it does. None when it has no such window."""
+        return None
+
     def models(self):
         return self.known
 
@@ -126,6 +130,9 @@ class ClaudeCode(Agent):
     install = "npm install -g @anthropic-ai/claude-code"
     known = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"]
 
+    def work(self, say, model):
+        return [self.path(), "--model", model, say]
+
     def command(self, model):
         return [self.path(), "-p", "--model", model, "--tools", "", "--safe-mode", "--no-session-persistence", "--output-format", "text"]
 
@@ -142,6 +149,9 @@ class ClaudeCode(Agent):
 class Codex(Agent):
     name, title, exe = "codex", "Codex", "codex"
     install = "npm install -g @openai/codex"
+
+    def work(self, say, model):
+        return [self.path(), "--model", model, say]
 
     def command(self, model):
         return [self.path(), "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config",
@@ -169,6 +179,9 @@ class Pi(Agent):
     name, title, exe = "pi", "Pi", "pi"
     install = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent"
     providers = ["anthropic", "openai-codex", "openai", "github-copilot", "google", "openrouter", "groq", "mistral", "xai"]
+
+    def work(self, say, model):
+        return [self.path(), "--model", model, say]
 
     def command(self, model):
         return [self.path(), "--print", "--no-tools", "--no-session", "--no-skills", "--no-context-files", "--no-mcp",
@@ -250,6 +263,9 @@ class Gemini(Agent):
     name, title, exe = "gemini", "Gemini CLI, for companies", "gemini"
     install = "npm install -g @google/gemini-cli"
     known = ["auto"]
+
+    def work(self, say, model):
+        return [self.path(), "--model", model, "--prompt-interactive", say]
 
     def command(self, model):
         return [self.path(), "--model", model, "--approval-mode", "plan", "--skip-trust", "--output-format", "text",

@@ -1,0 +1,70 @@
+with web-ui:
+    page("How the check works", "/check").group("Plans"):
+        hero("How the check works", "It uses the app the way people do, and the way people should not.")
+
+        section("What happens"):
+            steps("It starts your app, with an empty database.",
+                  "It makes accounts: Ann, Ben, one person for each role, and someone without an account.",
+                  "For every rule, Ann adds a row. Then each person tries to see, change and delete it.",
+                  "It looks at what really happened. A row that is gone was deleted, whatever the app answered.")
+            code("vpp check").lang(shell)
+            text("`vpp check --all` shows everything that was tried, and `--json` is for agents.")
+
+        section("Three results"):
+            static-table("Result", "What it means"):
+                line("`ok`", "Those who may, can. Those who may not, cannot.")
+                line("`BROKEN`", "Someone did what they may not, or could not do what they may. You see who, the request and the answer.")
+                line("`?`", "It could not be tried, so it proves nothing. This also fails the check.")
+            text("""
+                The last one matters. When a request is refused for everyone, its address may simply
+                be wrong. V++ does not count that as safe.
+            """)
+
+        section("door.json"):
+            text("""
+                V++ knows nothing about how your app is made. This file says which requests to use.
+                Your agent writes it with the app, and `VPP.md` explains every part of it.
+            """)
+            code("""
+                {
+                  "start": "npm run start",
+                  "url": "http://localhost:{port}",
+                  "people": {
+                    "join": [
+                      {"send": "POST /api/register",
+                       "json": {"email": "{email}", "password": "{password}"}}
+                    ]
+                  },
+                  "data": {
+                    "Invoice": {
+                      "add":    {"send": "POST /api/invoices", "json": {"amount": "{amount}"}, "id": "id"},
+                      "see":    {"send": "GET /api/invoices/{id}"},
+                      "list":   {"send": "GET /api/invoices"},
+                      "change": {"send": "PATCH /api/invoices/{id}", "json": "{changes}"},
+                      "delete": {"send": "DELETE /api/invoices/{id}"}
+                    }
+                  }
+                }
+            """)
+            text("""
+                Your app gets `PORT`, and `VPP_CHECK=1` to know that it should use an empty database
+                and send no real emails.
+            """)
+
+        section("What it cannot see"):
+            list("""**Addresses that door.json leaves out.** V++ looks for them in the code of
+                 Express, Fastify, Hono, Next.js, FastAPI and Flask apps and names them. It does not
+                 find all.""",
+                 """**Apps without requests of their own**, such as pages that only use Next.js
+                 server actions. Give those an address to check.""",
+                 """**Other kinds of holes**, such as stolen passwords, code that is put into a page,
+                 or a server that is set up badly.""",
+                 """**Uploads and pictures**, and what a page looks like.""")
+            note("""A check that passes means that these rules held for these requests. It is not a
+                 proof that the app is safe.""").kind(warning)
+
+        section("Only on your computer"):
+            text("""
+                The check adds, changes and deletes rows, so it refuses other servers. If a test
+                server is yours and may be filled with test rows, use `vpp check --mine`.
+            """)

@@ -1,5 +1,5 @@
 with web-ui:
-    page("How it stays the same", "/same").group("How it works"):
+    page("How it stays the same", "/same").group("Ready-made apps"):
         hero("How it stays the same",
              "An AI model can answer the same question in two ways. V++ asks each question once.")
 

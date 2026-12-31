@@ -1,6 +1,15 @@
 with web-ui:
-    page("Fix a problem", "/problems").group("Guides"):
+    page("Fix a problem", "/problems").group("More"):
         hero("Fix a problem", "Messages you may see, and what to do.")
+
+        section("While you check a plan"):
+            static-table("Message", "What to do"):
+                line("the app stopped by itself", "Its last words are in the message. Often the database is missing.")
+                line("the request worked for nobody", "The address in `door.json` is wrong, or the app refuses everyone.")
+                line("too many requests", "Turn the app's limits off when `VPP_CHECK` is set.")
+                line("gave no token", "The path under `keep` does not fit what the app answers.")
+                line("is not on this computer", "The check changes data, so it needs a local copy. [More](/check#only-on-your-computer)")
+                line("does not mention DELETE /…", "V++ found an address in the code. Add it to `door.json`, or explain it under `other`.")
 
         section("While you write"):
             static-table("Message", "What to do"):

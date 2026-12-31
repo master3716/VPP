@@ -1,10 +1,27 @@
 with web-ui:
-    page("Commands", "/commands").group("How it works"):
+    page("Commands", "/commands").group("More"):
         hero("Commands",
              """Inside a project, they work on main.vpp. Anywhere else, add a .vpp file. Add
              --help to any of them to see its options.""")
+        section("For plans"):
+            static-table("Command", "What it does"):
+                line("`vpp init`", "Starts a plan in this folder, or in a new one.")
+                line("`vpp plan`", "Writes or changes the plan from your words, and asks what it does not say. [The questions](/questions)")
+                line("`vpp build`", "Opens your agent to write the app, then checks it. `--stack` says what to use.")
+                line("`vpp check`", "Starts the app and tries to break every rule. [How](/check)")
+                line("`vpp run`", "Starts the app.")
+
+        section("For everything"):
+            static-table("Command", "What it does"):
+                line("`vpp compiler`", "Shows or changes the agent and model. `vpp compiler test` tries it.")
+                line("`vpp editor`", "Installs the plugin for VS Code or Neovim.")
+                line("`vpp update`", "Gets the newest version of V++.")
+                line("`vpp keywords`", "Lists the language in your terminal.")
+                line("`vpp lsp`", "Runs the language server. Editors start it for you.")
+
+        subheading("For ready-made apps")
         static-table("Command", "What it does"):
-            line("`vpp init`", "Starts a project in this folder, or in a new one.")
+            line("`vpp init --kind app`", "Starts a web app. `site` is a website, and `tui` a terminal app.")
             line("`vpp new`", "Starts a script in one file, with one empty page.")
             line("`vpp check`", "Looks for mistakes without building.")
             line("`vpp run`",
@@ -20,13 +37,8 @@ with web-ui:
             line("`vpp explain`", "Lists every decision made for you.")
             line("`vpp again`", "Forgets what the AI wrote for one line, so that the next build asks again.")
             line("`vpp trace`", "Goes from generated code to the script line, or back.")
-            line("`vpp editor`", "Installs the plugin for VS Code or Neovim.")
-            line("`vpp update`", "Gets the newest version of V++.")
-            line("`vpp lsp`", "Runs the language server. Editors start it for you.")
-            line("`vpp compiler`", "Shows or changes the agent and model that do the AI's part. `vpp compiler test` tries it.")
             line("`vpp ask`", "Prints the open questions, for an agent.")
             line("`vpp answer`", "Checks and locks an agent's answers.")
-            line("`vpp keywords`", "Lists the language in your terminal.")
         text("""
             With `--locked`, a command never asks the AI. Use it on a build server.
         """)

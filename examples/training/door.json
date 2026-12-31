@@ -1,0 +1,40 @@
+{
+  "start": "node server.mjs",
+  "url": "http://localhost:{port}",
+  "env": {"COACH_EMAIL": "first-coach@example.com", "COACH_PASSWORD": "only for the check"},
+  "people": {
+    "join": [
+      {"send": "POST /api/login", "json": {"email": "first-coach@example.com", "password": "only for the check"}},
+      {"send": "POST /api/users", "json": {"name": "{name}", "email": "{email}", "password": "{password}"}, "keep": {"user_id": "id"}},
+      {"send": "POST /api/login", "json": {"email": "{email}", "password": "{password}"}}
+    ],
+    "open": [{"send": "POST /api/users", "json": {"name": "{name}", "email": "{email}", "password": "{password}"}}],
+    "roles": {
+      "coach": [
+        {"send": "POST /api/login", "json": {"email": "first-coach@example.com", "password": "only for the check"}},
+        {"send": "POST /api/users", "json": {"name": "{name}", "email": "c-{email}", "password": "{password}", "coach": true}, "keep": {"user_id": "id"}},
+        {"send": "POST /api/login", "json": {"email": "c-{email}", "password": "{password}"}}
+      ]
+    }
+  },
+  "data": {
+    "User": {
+      "list": {"send": "GET /api/users"},
+      "change": {"send": "PATCH /api/users/{id}", "json": "{changes}"}
+    },
+    "Session": {
+      "add": {"send": "POST /api/sessions", "json": {"title": "{title}", "starts": "{starts}", "place": "{place}", "status": "{status}"}, "id": "id"},
+      "see": {"send": "GET /api/sessions/{id}"},
+      "list": {"send": "GET /api/sessions"},
+      "change": {"send": "PATCH /api/sessions/{id}", "json": "{changes}"},
+      "delete": {"send": "DELETE /api/sessions/{id}"}
+    },
+    "Answer": {
+      "add": {"send": "POST /api/answers", "json": {"session": "{session}", "coming": "{coming}", "note": "{note}"}, "id": "id"},
+      "see": {"send": "GET /api/answers/{id}"},
+      "list": {"send": "GET /api/answers"},
+      "change": {"send": "PATCH /api/answers/{id}", "json": "{changes}"},
+      "delete": {"send": "DELETE /api/answers/{id}"}
+    }
+  }
+}

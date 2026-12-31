@@ -13,7 +13,7 @@ syn match vppMod "\.[a-z][a-z_]*"
 syn match vppName "\<[A-Z][A-Za-z0-9]*\>"
 syn match vppKeyword "^\%(with\|data\|app\|include\|UI\)\>"
 syn match vppKeyword "^\s*UI\ze\."
-syn match vppTarget "\%(^with\s\+\)\@<=\%(backend\|web-ui\|helm\|tui\)\>"
+syn match vppTarget "\%(^with\s\+\)\@<=\%(people\|rules\|pages\|backend\|web-ui\|helm\|host\|tui\|tests\)\>"
 syn match vppEscape "\\." contained
 syn region vppString start=+"+ skip=+\\.+ end=+"+ oneline contains=vppEscape
 syn region vppString start=+"""+ end=+"""+

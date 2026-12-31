@@ -1,0 +1,261 @@
+"""Plans: the language, the questions, the draft and the check of a running app."""
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from vpp import cli, draft, gaps, lsp, plan, probe, work  # noqa: E402
+from vpp.parser import VppError  # noqa: E402
+
+DATA = 'app("X")\n\ndata Note:\n    title: text\n    state: open | done = open\n    amount: int\n\n'
+PEOPLE = "with people:\n    sign-up(anyone)\n    role(admin)\n\n"
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def rules(self, *lines, data=DATA, people=PEOPLE):
+        return draft.read(data + people + "with rules:\n" + "".join(f"    {x}\n" for x in lines or ['decided("nothing")']))
+
+    def fails(self, message, *lines, **more):
+        with self.assertRaises(VppError) as e:
+            self.rules(*lines, **more)
+        self.assertIn(message, str(e.exception))
+
+    def vpp(self, *args, ok=True):
+        """Runs a command in the test folder. Returns what it printed."""
+        out, here = io.StringIO(), os.getcwd()
+        os.chdir(self.dir)
+        try:
+            with redirect_stdout(out), redirect_stderr(out):
+                cli.main(list(args))
+            code = 0
+        except SystemExit as e:
+            code = e.code or 0
+        finally:
+            os.chdir(here)
+        self.assertEqual(code == 0, ok, out.getvalue())
+        return out.getvalue()
+
+
+class Language(Base):
+    def test_mistakes(self):
+        for message, line in (("nobody that this plan knows", "see(Note).by(boss)"), ("a new row has no owner yet", "add(Note).by(owner)"), ("say who can see it", "see(Note)"),
+                              ("cannot stand next to others", "see(Note).by(everyone, admin)"), ("has no field 'titel'", "see(Note, titel).by(owner)"), ("state cannot be gone", "freeze(Note).when(state: gone)"),
+                              ("title is not a number", "range(Note, title).from(0)"), ("give the smallest", "range(Note, amount)"), ("there is no data called", "see(Notes).by(owner)")):
+            with self.subTest(line):
+                self.fails(message, line)
+        self.fails("already says who can see this", "see(Note).by(owner)", "see(Note).by(admin)")
+        self.fails("says there are none", "see(Note).by(owner)", people="with people:\n    sign-up(nobody)\n")
+        self.fails("cannot be in a plan", "see(Note).by(owner)", people=PEOPLE + "with backend:\n    crud(Note)\n")
+        circle = DATA + "data Page:\n    note: Note\n    above: Page?\n\n"
+        self.fails("wait for the other", "see(Page).by(above)", data=circle)
+
+    def test_shared_rows(self):
+        data = 'app("X")\ndata User: name\ndata Team: name\ndata Member:\n    team: Team\n    person: User\ndata Task:\n    team: Team\n    title: text\n'
+        p = self.rules("see(Team).by(owner, Member)", "see(Task).by(team)", "delete(Task).by(owner, team-owner)", data=data)
+        self.assertEqual(plan.who_words(p, p.data["Team"], ["owner", "Member"]), "whoever added the team and the people in its members")
+        self.assertEqual(plan.who_words(p, p.data["Task"], ["team-owner"]), "whoever added its team")
+
+    def test_a_plan_is_not_a_ready_made_app(self):
+        (self.dir / "main.vpp").write_text(DATA + PEOPLE, encoding="utf-8")
+        for command in ("review", "compile", "gate", "explain"):
+            self.assertIn("is a plan", self.vpp(command, ok=False))
+
+    def test_the_editor_shows_what_is_open(self):
+        path = self.dir / "main.vpp"
+        path.write_text(DATA + PEOPLE + "with rules:\n    see(Note).by(boss)\n", encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
+        doc = lsp.Doc(path.as_uri(), text, {})
+        with self.subTest("open"):
+            self.assertTrue(any("nobody that this plan knows" in p[2] for p in doc.problems))
+            doc = lsp.Doc(path.as_uri(), text.replace("boss", "owner"), {})
+            self.assertTrue(any("Who can add a note?" in p[2] and p[1] == 3 for p in doc.problems))
+
+
+class Questions(Base):
+    def keys(self, p):
+        return [q.key for q in gaps.questions(p)]
+
+    def test_what_is_missing_is_asked(self):
+        self.assertEqual(self.keys(draft.read(DATA + "with pages:\n    page(\"A\")\n")), ["accounts"])
+        self.assertEqual(self.keys(self.rules()), ["add:Note", "see:Note", "edit:Note", "freeze:Note", "range:Note.amount"])
+
+    def test_every_answer_closes_its_question(self):
+        """Whatever people choose, V++ can read the plan and does not ask the same again."""
+        start = 'app("X")\n\ndata User: name, email, phone: text?\n' + DATA.split("\n", 2)[2] + "data Comment:\n    note: Note\n    text: text\n    phone: text\n"
+        for n in range(6):
+            text, asked = start, set()
+            for _ in range(60):
+                qs = gaps.questions(draft.read(text))
+                if not qs:
+                    break
+                q = qs[0]
+                self.assertNotIn(q.key, asked)
+                asked.add(q.key)
+                _, target, lines = q.choices[min(n, len(q.choices) - 1)]
+                text = plan.add_lines(text, target, lines)
+            self.assertEqual(gaps.questions(draft.read(text)), [], n)
+
+    def test_the_careful_answer_does_not_make_an_app_useless(self):
+        q = next(q for q in gaps.questions(self.rules("add(Note).by(admin)")) if q.key == "see:Note")
+        self.assertEqual(q.choices[0][2], ["see(Note).by(signed-in)"])
+
+    def test_private_fields(self):
+        p = self.rules("see(User).by(signed-in)", data='app("X")\ndata User: name, email, phone: text\n')
+        self.assertIn("private:User.phone", self.keys(p))
+        p = self.rules("see(User).by(signed-in)", 'decided("Everyone with an account may see the phone of an account")', data='app("X")\ndata User: name, phone: text\n')
+        self.assertNotIn("private:User.phone", self.keys(p))
+
+    def test_lines_go_into_their_block(self):
+        self.assertEqual(plan.add_lines("with rules:\n  a()\n\n# end\nwith pages:\n  b()\n", "rules", ["c()"]), "with rules:\n  a()\n  c()\n\n# end\nwith pages:\n  b()\n")
+        self.assertEqual(plan.add_lines("x\n", "rules", ["c()"]), "x\n\nwith rules:\n    c()\n")
+
+
+class Draft(Base):
+    def agent(self, *plans):
+        """A command that answers with these plans, one after the other."""
+        (self.dir / "answers.json").write_text(json.dumps(plans), encoding="utf-8")
+        (self.dir / "agent.py").write_text("import json, sys\nq = sys.stdin.read()\na = json.load(open('answers.json'))\njson.dump(a[1:], open('answers.json', 'w'))\n"
+                                           "open('asked.txt', 'a').write(q)\nprint(json.dumps({'plan': a[0], 'notes': 'I left out who may join.'}))\n", encoding="utf-8")
+        return f'"{sys.executable}" agent.py'
+
+    def test_from_a_sentence_to_a_plan(self):
+        good = 'app("Notes")\n\ndata Note:\n    title: text\n\nwith pages:\n    page("Notes", "/").shows("my notes")\n'
+        said = self.vpp("plan", "a page for my notes", "--with", self.agent('app("Notes")\nwith rules:\n    see(Nothing).by(owner)\n', good))
+        self.assertIn("I left out who may join.", said)
+        self.assertIn("Who can make an account?", said)
+        asked = (self.dir / "asked.txt").read_text(encoding="utf-8")
+        self.assertIn("a page for my notes", asked)
+        self.assertIn("Your last answer was rejected", asked)
+        self.assertIn("vpp check", (self.dir / "VPP.md").read_text(encoding="utf-8"))
+        self.assertIn("sign-up(anyone)", self.vpp("plan", "--answer", "accounts=2"))
+        self.assertIn("there is no open question", self.vpp("plan", "--answer", "accounts=2", ok=False))
+        got = json.loads(self.vpp("plan", "--json"))
+        self.assertEqual([q["id"] for q in got["questions"]], ["add:Note", "see:Note", "edit:Note"])
+        self.vpp("plan", "--careful")
+        self.assertEqual(json.loads(self.vpp("plan", "--json"))["questions"], [])
+        self.assertIn("There is no door.json yet", self.vpp("check"))
+        self.assertIn("brief.md", self.vpp("build"))
+        self.assertIn("Whoever added the note can see a note.", (self.dir / ".vpp" / "brief.md").read_text(encoding="utf-8"))
+
+    def test_a_lost_rule_is_shown(self):
+        old = DATA + PEOPLE + "with rules:\n    see(Note).by(owner)\n    delete(Note).by(nobody)\n"
+        new = DATA + PEOPLE + "with rules:\n    see(Note).by(signed-in)\n"
+        self.assertEqual(draft.lost(old, new), ["see(Note).by(owner)  ->  see(Note).by(signed-in)", "delete(Note).by(nobody)  is gone"])
+
+    def test_files_of_others_are_left_alone(self):
+        (self.dir / "AGENTS.md").write_text("My own rules.\n", encoding="utf-8")
+        self.vpp("init")
+        self.assertEqual((self.dir / "AGENTS.md").read_text(encoding="utf-8"), "My own rules.\n")
+        self.assertIn("still empty", self.vpp("check", ok=False))
+
+
+# A mistake in tests/plan/app.py -> the rules that must fail because of it.
+LEAKS = {
+    "": [], "anyone-invites": ["add(Member)"], "change": ["change(Project)", "change(Project, phase)"], "choice": ["phase:"], "delete-frozen": ["freeze(Project)"],
+    "emails": ["see(User, email)"], "frozen": ["freeze(Project)"], "guest": ["see(User)", "see(Project)", "see(Task)"], "hidden-field": ["see(Project, budget)"], "list": ["see(Project)"],
+    "one-field": ["change(Project, phase)"], "open-sign-up": ["sign-up(invited)"], "outsider": ["see(Project)", "see(Member)", "see(Task)"], "pretends": ["change(Project, phase)"],
+    "range": ["range(Project, budget)"], "says-no-but-does": ["delete(Project)"], "broken-address": ["see(Project)"],
+}
+
+
+def check(folder, leak="", *more):
+    r = subprocess.run([sys.executable, "-m", "vpp", "check", str(folder), "--json", *more], cwd=ROOT, env={**os.environ, "LEAK": leak}, capture_output=True, text=True, encoding="utf-8", timeout=240)
+    return json.loads(r.stdout) if r.stdout else r.stderr
+
+
+class Check(Base):
+    def app(self):
+        """The test app, started with this Python."""
+        shutil.copytree(ROOT / "tests" / "plan", self.dir / "app")
+        door = json.loads((self.dir / "app" / "door.json").read_text(encoding="utf-8"))
+        door["start"] = f'"{sys.executable}" app.py'
+        self.save(door)
+        return self.dir / "app"
+
+    def save(self, door):
+        (self.dir / "app" / "door.json").write_text(json.dumps(door), encoding="utf-8")
+
+    def test_every_mistake_is_found(self):
+        app = self.app()
+        with ThreadPoolExecutor(4) as pool:
+            got = dict(zip(LEAKS, pool.map(lambda leak: check(app, leak), LEAKS)))
+        for leak, rules in LEAKS.items():
+            with self.subTest(leak or "an app without mistakes"):
+                self.assertIsInstance(got[leak], dict, got[leak])
+                self.assertEqual(got[leak]["ok"], not rules, got[leak]["results"])
+                want = "unproven" if leak == "broken-address" else "broken"
+                for rule in rules:
+                    self.assertTrue(any(r["state"] == want and r["rule"].startswith(rule) for r in got[leak]["results"]), (rule, got[leak]["results"]))
+
+    def test_the_mistake_says_what_happened(self):
+        r = next(r for r in check(self.app(), "says-no-but-does")["results"] if r["rule"].startswith("delete(Project)"))
+        self.assertEqual(r["what"], "Ben, with an account, deleted Ann's project")
+        self.assertRegex(r["request"], r"^DELETE /projects/\d+$")
+        self.assertTrue(r["answer"].startswith("403"))  # it said no, and did it
+
+    def test_a_door_to_nowhere_proves_nothing(self):
+        app = self.app()
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        door["data"]["Task"]["delete"] = {"send": "DELETE /nothing/{id}"}
+        door["data"]["Task"].pop("change")
+        self.save(door)
+        got = check(app)
+        self.assertFalse(got["ok"])
+        self.assertTrue(any(r["rule"].startswith("delete(Task)") for r in got["results"]))
+        self.assertTrue(any("does not say how to change" in r["what"] for r in got["results"]))
+
+    def test_an_app_that_does_not_start_says_why(self):
+        app = self.app()
+        (app / "app.py").write_text("raise SystemExit('the database is missing')", encoding="utf-8")
+        self.assertIn("the database is missing", check(app))
+
+    def test_other_servers_are_left_alone(self):
+        app = self.app()
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        del door["start"]
+        door["url"] = "https://example.com"
+        self.save(door)
+        self.assertIn("is not on this computer", check(app))
+        door["url"], door["start"] = "http://localhost:{port}", f'"{sys.executable}" app.py'
+        door["data"]["Task"]["list"] = {"send": "GET https://example.com/tasks"}
+        self.save(door)
+        self.assertIn("not the app's own address", json.dumps(check(app)))
+
+    def test_mistakes_in_the_door(self):
+        app = self.app()
+        good = (app / "door.json").read_text(encoding="utf-8")
+        for change, message in (({"ulr": 1}, "unknown word 'ulr'"), ({"url": "localhost"}, "needs a url"), ({"data": {"Nope": {}}}, "no data called 'Nope'"), ({"data": {"Task": {"add": {"send": "tasks"}}}}, "Task.add needs a request")):
+            self.save({**json.loads(good), **change})
+            self.assertIn(message, check(app))
+
+    def test_addresses_that_the_door_forgot(self):
+        app = self.app()
+        (app / "server.ts").write_text('app.delete("/projects/:id/force", x);\napp.get("/tasks/:id", y);\n', encoding="utf-8")
+        (app / "app" / "api" / "wipe").mkdir(parents=True)
+        (app / "app" / "api" / "wipe" / "route.ts").write_text("export async function POST() {}\n", encoding="utf-8")
+        got = probe.forgotten(app, probe.Door(app / "door.json", work.of(app / "main.vpp")))
+        self.assertEqual(got, ["POST /api/wipe in app/api/wipe/route.ts", "DELETE /projects/:id/force in server.ts"])
+
+    @unittest.skipUnless(shutil.which("node") and int(subprocess.run(["node", "-p", "process.versions.node.split('.')[0]"], capture_output=True, text=True).stdout or 0) >= 24
+                         or shutil.which("node") and subprocess.run(["node", "-e", "require('node:sqlite')"], capture_output=True).returncode == 0, "needs Node.js with SQLite")
+    def test_the_example(self):
+        got = check(ROOT / "examples" / "training", "", "--all")
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(got["questions"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

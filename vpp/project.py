@@ -59,6 +59,12 @@ def find(file=None):
 START = '''app("{title}")
 
 '''
+PLAN = {
+    MAIN: START + '''# Say what you want, and V++ writes the plan here:
+#
+#     vpp plan "a page where my football team says who comes to training"
+''',
+}
 APP = {
     MAIN: START + '''include("data.vpp")
 include("backend.vpp")
@@ -85,8 +91,8 @@ TUI = {
         heading("{title}")
 ''',
 }
-KINDS = {"app": APP, "site": SITE, "tui": TUI}
-IGNORE = "build/\n.env\n"
+KINDS = {"plan": PLAN, "app": APP, "site": SITE, "tui": TUI}
+IGNORE = "build/\n.env\n.vpp/\n"
 ABOUT = {MAIN: "the start, and which files belong to it", "data.vpp": "what the app stores", "backend.vpp": "the server", "tests.vpp": "what must always be true",
          "pages/home.vpp": "the first page", "screens/home.vpp": "the first screen", "images/": "your pictures"}
 
@@ -129,12 +135,19 @@ def init(folder, kind):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(t, encoding="utf-8", newline="\n")
         said.append(f"  {n:<18} {ABOUT.get(n, '')}".rstrip())
-    if kind != "tui":
+    if kind == "plan":
+        from .work import guide
+        said += [f"  {n:<18} {'how coding agents work here' if n == 'VPP.md' else 'sends agents to VPP.md'}" for n in guide(root)]
+        said[1:2] = [said[1].split("  the start")[0].rstrip().ljust(20) + " the plan: what the app does, and who may do what"]
+    elif kind != "tui":
         (root / "images").mkdir(exist_ok=True)
         said.append(f"  {'images/':<18} {ABOUT['images/']}")
     print("\n".join(said))
     print("\nNext:\n")
     if folder and root.resolve() != Path.cwd():
         print(f"  cd {root}" if " " not in str(root) else f'  cd "{root}"')
+    if kind == "plan":
+        print('  vpp plan "what you want"')
+        return
     print("  vpp run")
     print("\nThen fill in the files. How: https://master3716.github.io/VPP/")

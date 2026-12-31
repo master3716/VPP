@@ -1,81 +1,66 @@
 with web-ui:
     page("Introduction", "/").group("Start"):
-        hero("Say what you want. Get code built for speed.",
-             """V++ is a small language that is simpler than Python. One script becomes a web
-             app, a website, a Helm chart or a terminal app.""")
+        hero("Say what you want. Decide what matters. Prove it.",
+             """AI can write your app. V++ makes sure that you made the decisions, and that the
+             app keeps them.""")
                 .picture("images/vee.svg", "Vee, the purple V++ monkey, waving hello"):
-            button("Build your first app").to("/start")
-            button("See the examples").to("/examples").style("quiet outline")
+            button("Make your first app").to("/tutorial")
+            button("Check an app you have").to("/existing").style("quiet outline")
             icon-button(github, "GitHub")
                 .to("https://github.com/master3716/VPP")
                 .style("quiet outline")
         code("""
-            data User: email, password
+            data Answer:
+                session: Session
+                player: User
+                coming: yes | no
+                note: text?
 
-            with backend:
-                login(User).limit(5 per minute)
+            with rules:
+                see(Answer).by(session)
+                see(Answer, note).by(owner, coach)
+                change(Answer).by(owner)
+        """).lang(vpp).title("Part of a plan: the team sees who comes, and only the coach sees why not")
 
-            with web-ui:
-                UI.palette("sunset")
-                page("Sign in", "/"):
-                    form(login).style("apple")
-        """).lang(vpp).title("A login app, with its server, database and pages")
+        section("Why"):
+            text("""
+                Ask an AI for an app and you get one. Whether it is a good one depends on what you
+                knew to ask. Someone with experience says who may see what. Someone without never
+                hears that there was a question.
+            """)
+            text("V++ puts a small file between what you say and the code:")
+            steps("""**You say what you want**, in your own words.""",
+                  """**V++ writes a plan** that you can read in a minute: what the app stores, who
+                  may do what, and its pages.""",
+                  """**It asks what you did not say.** Who can see the phone numbers? Can an invoice
+                  change after it is paid? These questions come from fixed rules, so nobody has to
+                  know them.""",
+                  """**Your coding agent writes normal code**, in any language. You can read it,
+                  change it and keep it without V++.""",
+                  """**V++ checks the running app.** It signs in as different people and tries to
+                  break every rule.""")
+
+        section("What a check finds"):
+            code("""
+                BROKEN delete(Project).by(owner)
+                         main.vpp:35: Ben, with an account, deleted Ann's project
+                         request  DELETE /projects/360635944
+                         answer   403 {"error": "not yours"}
+            """).title("This app said no, and deleted it anyway")
 
         section("Find your way"):
             grid(2):
                 card("Tutorial").to("/tutorial"):
-                    text("Build a task app in six steps, from an empty file to a Helm chart.")
-                card("Cheat sheet").to("/cheat-sheet"):
-                    text("The whole language on one page.")
-                card("Recipes").to("/recipes"):
-                    text("Short answers to \"how do I\" questions.")
-                card("Say it in words").to("/words"):
-                    text("Describe a change, and the AI writes it once.")
-                card("Your editor").to("/editors"):
-                    text("Errors, completion and docs in VS Code and Neovim.")
-                card("The race").to("/race"):
-                    text("C, C++ or Rust? The fastest one wins.")
-                card("Terminal apps").to("/terminal"):
-                    text("Boards, forms and leaderboards, without a browser.")
-                card("Reference").to("/backend"):
-                    text("Every word, with examples and the code it becomes.")
-
-        section("What one script can make"):
-            grid(2):
-                card("Web apps").to("/backend"):
-                    text("""
-                        A compiled server and a web frontend, with accounts, PostgreSQL, RabbitMQ
-                        and timed jobs.
-                    """)
-                card("Websites").to("/web-ui"):
-                    text("Plain files for any web host. This website is one.")
-                card("Helm charts").to("/helm"):
-                    text("Services, scheduled jobs, databases and queues for Kubernetes.")
-                card("Terminal apps").to("/terminal"):
-                    text("Tables, boards, forms, charts, buttons and live command output.")
-
-        section("Which language does it generate?"):
-            text("""
-                V++ is not tied to one. What comes out should be whatever runs best for the job,
-                whether that is C, C++, Rust or something else.
-            """)
-            list(
-                """**Calculations** are written in C, C++ and Rust, and the fastest correct
-                version wins. [See the race](/race)""",
-                """**Servers and terminal apps** are Rust, and pages are React. Database work
-                also stays in Rust, because the database does nearly all of it.""",
-            )
-
-        section("Four promises"):
-            list(
-                """**The same script gives the same program.** Choices the AI makes are locked in
-                a file next to your script. [How it works](/same)""",
-                """**Code that agents do not agree on does not ship.** There is no way to switch
-                this off. [The gate](/gate)""",
-                """**You can see every decision.** `vpp explain` lists what the compiler decided
-                for you. [Find out why](/why)""",
-                """**Every generated line has a reason.** `vpp trace` leads from any generated
-                line to the script line behind it.""",
-            )
-        note("""V++ is an early prototype. Read [what does not work yet](/limits) before you use
-             it for something real.""").kind(warning)
+                    text("From a sentence to an app that is checked.")
+                card("The plan").to("/plan"):
+                    text("The whole language for plans, on one page.")
+                card("Check an app you have").to("/existing"):
+                    text("Any language, any framework. Two small files.")
+                card("How the check works").to("/check"):
+                    text("What it tries, and what it cannot see.")
+                card("Ready-made apps").to("/ready-made"):
+                    text("V++ can also write an app itself, without an agent for the code.")
+                card("Commands").to("/commands"):
+                    text("Everything that vpp can do.")
+        note("""V++ is an early prototype. A check that passes is not a proof that an app is safe.
+             Read [what does not work yet](/limits) before you use it for something real.""").kind(warning)

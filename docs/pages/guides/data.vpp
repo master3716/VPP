@@ -1,5 +1,5 @@
 with web-ui:
-    page("Change your data later", "/data").group("Guides"):
+    page("Change your data later", "/data").group("Ready-made apps"):
         hero("Change your data later",
              "Change the script. The server changes its tables at the next start, and keeps every row.")
 

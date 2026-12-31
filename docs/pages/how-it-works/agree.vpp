@@ -1,5 +1,5 @@
 with web-ui:
-    page("Test with many agents", "/agree").group("How it works"):
+    page("Test with many agents", "/agree").group("Ready-made apps"):
         hero("Test with many agents",
              "Does everyone get the same program from your script? `vpp agree` finds out.")
 

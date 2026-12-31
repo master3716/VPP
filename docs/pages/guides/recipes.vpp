@@ -1,5 +1,5 @@
 with web-ui:
-    page("Recipes", "/recipes").group("Guides"):
+    page("Recipes", "/recipes").group("Ready-made apps"):
         hero("Recipes", "Short answers to \"how do I\" questions.")
 
         section("Let anyone read, but only owners write"):

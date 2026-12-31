@@ -1,0 +1,36 @@
+with web-ui:
+    page("The questions", "/questions").group("Plans"):
+        hero("The questions", "They come from fixed rules and not from an AI, so everyone gets asked the same.")
+
+        section("What it asks"):
+            static-table("When the plan", "V++ asks"):
+                line("does not say who joins", "Who can make an account?")
+                line("has data without a rule", "Who can add, see, change and delete it?")
+                line("shows rows with an email, a phone number, a salary or a note to more people", "Who can see that field?")
+                line("has a state such as paid, done or approved", "Can it still change after that?")
+                line("has an amount, a price or a stock", "Can it be below 0?")
+                line("has rows that belong to others", "What happens to them when the other is deleted?")
+                line("lets several people change a row", "What if two do it at once?")
+            text("""
+                Then it stops. There are no questions about colors or technology, because those are
+                easy to change later.
+            """)
+
+        section("Ways to answer"):
+            code("""
+                vpp plan                            # asks, with a list to choose from
+                vpp plan --answer see:Invoice=1     # one answer
+                vpp plan --careful                  # the careful answer for all that is open
+            """).lang(shell)
+            text("""
+                You can stop at any time. Every answer is saved at once, and what is open stays
+                open: the check and the agent's instructions say so.
+            """)
+
+        section("For agents"):
+            code("vpp plan --json").lang(shell)
+            text("""
+                An agent gets the open questions with their choices, asks you in the chat, and saves
+                your answers with `--answer`. The file `VPP.md`, which `vpp init` makes, tells it to
+                never answer for you.
+            """)

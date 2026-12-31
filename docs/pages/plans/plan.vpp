@@ -1,0 +1,120 @@
+with web-ui:
+    page("The plan", "/plan").group("Plans"):
+        hero("The plan", "What an app stores, who may do what, and its pages. One file, short enough to read before you say yes.")
+
+        section("What the app stores"):
+            code("""
+                app("Invoices", "Small firms send invoices and see who has paid")
+
+                data User: name, email
+
+                data Invoice:
+                    customer: text
+                    amount: number
+                    status: draft | sent | paid = draft
+                    due: date?
+                    tags: list(text)
+            """).lang(vpp)
+            text("""
+                `?` means that a field can be empty, and `=` gives the first value. A field can also
+                be a link to other data, such as `invoice: Invoice`. [All types](/shared#field-types)
+            """)
+            text("""
+                Rows of `User` are the accounts. Write it when the app shows or stores more about
+                people than how they sign in.
+            """)
+
+        section("Who uses it"):
+            code("""
+                with people:
+                    sign-up(invited)
+                    role(admin)
+            """).lang(vpp)
+            text("""
+                `sign-up` is `anyone`, `invited` or `nobody`, which means that there are no accounts.
+                A role is a kind of person who may do more.
+            """)
+
+        section("Who may do what"):
+            code("""
+                data Invoice:
+                    customer: text
+                    amount: number
+                    status: draft | sent | paid = draft
+
+                with people:
+                    sign-up(anyone)
+                    role(admin)
+
+                with rules:
+                    add(Invoice).by(signed-in)
+                    see(Invoice).by(owner, admin)
+                    change(Invoice).by(owner)
+                    change(Invoice, status).by(admin)
+                    delete(Invoice).by(nobody)
+                    freeze(Invoice).when(status: paid)
+                    range(Invoice, amount).from(0)
+            """).lang(vpp)
+            text("A rule for one field counts more than the rule for the whole row.")
+            static-table("In .by()", "Who it is"):
+                line("`owner`", "Whoever added the row")
+                line("`signed-in`", "Anyone with an account")
+                line("`everyone`", "Also people without an account")
+                line("`nobody`", "Nobody at all")
+                line("`admin`", "Everyone with that role")
+                line("`project`", "Whoever can see the project that the row links to")
+                line("`project-owner`", "Whoever added that project")
+                line("`Member`", "The people in the row's members. See below")
+
+        section("Rows that some people share"):
+            text("""
+                Make data that says who belongs to what: one link to the row and one to `User`. Its
+                name then stands for those people.
+            """)
+            code("""
+                data User: name
+                data Project: title: text
+
+                data Member:
+                    project: Project
+                    person: User
+
+                data Task:
+                    project: Project
+                    title: text
+
+                with people:
+                    sign-up(anyone)
+
+                with rules:
+                    see(Project).by(owner, Member)
+                    add(Member).by(project-owner)
+                    see(Task).by(project)
+                    delete(Task).by(owner, project-owner)
+            """).lang(vpp)
+
+        section("What V++ cannot try"):
+            code("""
+                data Invoice:
+                    title: text
+
+                with rules:
+                    must("each invoice number is used once")
+                    decided("When two people change the same invoice, the last one wins")
+            """).lang(vpp)
+            text("""
+                `must` is something else that has to be true. The agent writes a test for it, and
+                every check reminds you that V++ did not try it. `decided` is a choice, so that
+                nobody guesses it or asks again.
+            """)
+
+        section("Pages"):
+            code("""
+                with pages:
+                    page("Invoices", "/")
+                        .shows("my invoices, newest first", "how much is still unpaid")
+                        .lets("add an invoice", "mark one as paid")
+            """).lang(vpp)
+            text("Plain sentences are enough here. How a page looks is between you and your agent.")
+
+        text("[Every word for plans](/plan-words)")

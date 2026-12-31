@@ -1,5 +1,5 @@
 with web-ui:
-    page("The promise", "/stability").group("How it works"):
+    page("The promise", "/stability").group("More"):
         hero("The promise", "What stays the same when you update V++.")
 
         section("Your script keeps working"):
@@ -43,5 +43,6 @@ with web-ui:
                 released.
             """)
             text("""
-                Before 1.0, words can still change. So far none has.
+                Before 1.0, words can still change. So far none has. Version 0.5 added plans, and
+                changed what `vpp init` makes. Scripts for ready-made apps work as before.
             """)

@@ -1,5 +1,5 @@
 with web-ui:
-    page("Put it online", "/online").group("Guides"):
+    page("Put it online", "/online").group("Ready-made apps"):
         hero("Put it online", "One server, your own domain, HTTPS and backups.")
 
         section("Say where"):

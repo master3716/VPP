@@ -1,0 +1,38 @@
+with web-ui:
+    page("Check an app you have", "/existing").group("Plans"):
+        hero("Check an app you have", "It does not matter who wrote it, or in which language.")
+
+        section("With a coding agent"):
+            code("""
+                cd my-app
+                vpp init
+            """).lang(shell)
+            text("Then open your agent in that folder and say:")
+            code("Read VPP.md. Write main.vpp for the app that is here, with only the rules that its code already keeps. Ask me the open questions. Then write door.json and run vpp check.")
+            text("""
+                The questions are the useful part. They show what nobody decided when the app was
+                made.
+            """)
+
+        section("By hand"):
+            text("""
+                Write the [plan](/plan) for the data that matters most. One kind of data is enough
+                to start. Then write a [door.json](/check#door-json), and run `vpp check`.
+            """)
+
+        section("When something is broken"):
+            text("""
+                V++ shows the request, so you can try it yourself. Repair the app and not the plan.
+                If the app is right and the rule is wrong, change the rule, so that the next person
+                finds the truth in the plan.
+            """)
+
+        section("At every change"):
+            text("""
+                `vpp check` ends with an error when something does not hold, so it works in GitHub
+                Actions and in other places that run your tests.
+            """)
+            code("""
+                - run: curl -fsSL https://master3716.github.io/VPP/install.sh | sh
+                - run: ~/.vpp/bin/vpp check
+            """)

@@ -1,5 +1,5 @@
 with web-ui:
-    page("Test your app", "/testing").group("Guides"):
+    page("Test your app", "/testing").group("Ready-made apps"):
         hero("Test your app",
              "Say what must be true. Every build tries it on the real server, and a build that fails does not ship.")
 

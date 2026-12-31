@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__, agents, agree, compiler, deps, editor, keywords, lsp, project, race, resolve, review, run, testing, update
+from . import __version__, agents, agree, compiler, deps, editor, keywords, lsp, project, race, resolve, review, run, testing, update, work
 from .parser import VppError, source
 
 def folder_for(a):
@@ -41,6 +41,20 @@ def warn(app):
         print(f"warning: {w}", file=sys.stderr)
 
 
+def planned(fn):
+    """A command that means something else for a plan. The plan part is in work.py."""
+    def run_it(a):
+        now = work.of(a.file)
+        return getattr(work, fn.__name__[4:])(a, now) if now else fn(a)
+    run_it.__name__ = fn.__name__
+    return run_it
+
+
+def cmd_plan(a):
+    work.plan(a, ask)
+
+
+@planned
 def cmd_check(a):
     app = compiler.load(a.file, pending_ok=True)
     warn(app)
@@ -96,11 +110,17 @@ def cmd_compile(a):
     print(f"{len(app.out.files)} files in {folder_for(a)}, to read and try. Only 'vpp build' can make them ready to ship.\nfingerprint {compiler.digest(app.out)}")
 
 
+@planned
 def cmd_run(a):
-    sys.exit(run.run(cmd_build(a), folder_for(a), a.only, a.port))
+    sys.exit(run.run(make(a), folder_for(a), a.only, a.port))
 
 
+@planned
 def cmd_build(a):
+    make(a)
+
+
+def make(a):
     for last in (False, True):  # AI-written code that does not compile gets one more try
         app, passed = review.gate(a.file, ask(a), a.agents)
         compiler.write(app.out, folder_for(a))
@@ -146,7 +166,7 @@ def cmd_test(a):
 
 
 def cmd_data(a):
-    app = cmd_build(a)
+    app = make(a)
     if not app.pg:
         raise VppError("this script stores no data")
 
@@ -295,9 +315,9 @@ def cmd_keywords(a):
 VEE = r"""
       .--^--.
    .-( \   / )-.     V++ {version}
-  (  | (o o) |  )    Say what you want. Get code built for speed.
+  (  | (o o) |  )    Say what you want. Decide what matters. Prove it.
    '-|  .v.  |-'
-      \ '-' /        New here?  vpp init my-app
+      \ '-' /        New here?  vpp plan "what you want"
        '---'         All commands:  vpp --help
 """
 
@@ -322,11 +342,23 @@ def main(argv=None):
         return c
     c = cmd("init", cmd_init, "start a project in this folder, or in a new one", file=False)
     c.add_argument("folder", nargs="?", help="a new folder for the project (default: this one)")
-    c.add_argument("--kind", choices=list(project.KINDS), default="app", help="app: a web app with accounts and a database (default). site: a website. tui: a terminal app")
+    c.add_argument("--kind", choices=list(project.KINDS), default="plan", help="plan: a plan that an agent builds (default). app, site and tui: ready-made apps, written by V++ itself")
     cmd("new", cmd_new, "start a script in one file")
-    cmd("check", cmd_check, "look for mistakes without building")
-    c = cmd("build", cmd_build, "check that agents agree, then build everything", out=True)
-    u = cmd("run", cmd_run, "build the script, then run it", out=True)
+    c = cmd("plan", cmd_plan, "say what you want, and decide what is missing", file=False)
+    c.add_argument("wish", nargs="*", help="what the app must do, or what to change, in your own words")
+    c.add_argument("--file", help="the plan (default: main.vpp of this project)")
+    c.add_argument("--answer", action="append", metavar="ID=NUMBER", help="answer an open question")
+    c.add_argument("--careful", action="store_true", help="take the careful answer for everything that is open")
+    c.add_argument("--json", action="store_true", help="for agents: print the plan's decisions and open questions")
+    c.add_argument("--model", default=os.environ.get("VPP_MODEL"), help="use another model this time")
+    c.add_argument("--with", dest="agent_command", metavar="COMMAND", help="a command that reads a question and prints an answer")
+    c = cmd("check", cmd_check, "start the app and try to break the rules of its plan. For a ready-made app: look for mistakes")
+    c.add_argument("--mine", action="store_true", help="the app runs on another server, which is mine and may get test rows")
+    c.add_argument("--all", action="store_true", help="show everything that was tried")
+    c.add_argument("--json", action="store_true", help="for agents")
+    c = cmd("build", cmd_build, "have an agent write the app from its plan, and check it. For a ready-made app: check that agents agree, then build", out=True)
+    c.add_argument("--stack", help='for a plan: what to build it with, such as "Next.js and SQLite"')
+    u = cmd("run", cmd_run, "start the app", out=True)
     u.add_argument("--port", type=int, help="port for the web app (default: 8080, or what the script says)")
     u.add_argument("--only", choices=["web", "tui"], help="which part to run, when a script makes both")
     t = cmd("test", cmd_test, "run the tests of the script, without the other checks", out=True)
@@ -375,7 +407,7 @@ def main(argv=None):
     deps.known()
     resolve.LOCKED = getattr(a, "locked", False)
     try:
-        if "file" in a and a.fn is not cmd_new:
+        if "file" in a and a.fn not in (cmd_new, cmd_plan):
             a.file = project.find(a.file)
         a.fn(a)
     except review.Refused as e:

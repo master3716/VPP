@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Training</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#d5ddd3, #34423a); --card: light-dark(#fff, #1b2620); --soft: light-dark(#55635a, #a4b5aa); --green: light-dark(#14683b, #6fd39b); }
+* { box-sizing: border-box; } body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; background: light-dark(#f2f5f0, #111914); color: light-dark(#17211b, #eaf1ec); }
+main { max-width: 40rem; margin: auto; padding: 1rem; } header { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; } h1 { font-size: 1.5rem; margin: 0 auto 0 0; }
+h2 { font-size: 1.1rem; margin: 0; } section, form.card { background: var(--card); border: 1px solid var(--line); border-radius: .8rem; padding: 1rem; margin-bottom: .8rem; }
+p { margin: .2rem 0; } .soft { color: var(--soft); } .bad { color: light-dark(#a3261c, #ff9d92); min-height: 1.5rem; } .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .6rem; }
+label { display: block; margin: .5rem 0; } input { font: inherit; width: 100%; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; }
+button { font: inherit; padding: .55rem .9rem; min-height: 2.75rem; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; cursor: pointer; }
+button.on, button.main { background: var(--green); border-color: var(--green); color: light-dark(#fff, #0c1a12); } .row input { flex: 1 1 12rem; width: auto; } ul { padding-left: 1.2rem; margin: .4rem 0; }
+</style>
+<main id="app"></main>
+<script type="module">
+const app = document.querySelector("#app");
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
+async function call(method, path, body) {
+  const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body && JSON.stringify(body) }), o = await r.json();
+  if (!r.ok) throw Object.assign(new Error(o.error), { status: r.status });
+  return o;
+}
+const say = (form, text) => { form.querySelector(".bad").textContent = text; };
+function form(title, fields, button, go) {
+  const f = el("form", { className: "card" }, el("h2", { textContent: title }), ...fields.map(([name, label, type = "text", need = true]) => el("label", {}, label, el("input", { name, type, required: need, autocomplete: type === "password" ? "current-password" : "off" }))),
+    el("p", { className: "bad", role: "alert" }), el("button", { className: "main", textContent: button }));
+  f.onsubmit = async (e) => { e.preventDefault(); try { await go(Object.fromEntries(new FormData(f))); await show(); } catch (x) { say(f, x.message); } };
+  return f;
+}
+async function show() {
+  let me;
+  try { me = await call("GET", "/api/me"); } catch (e) {
+    if (e.status !== 401) throw e;
+    return app.replaceChildren(el("header", {}, el("h1", { textContent: "Training" })), form("Sign in", [["email", "Email", "email"], ["password", "Password", "password"]], "Sign in", (b) => call("POST", "/api/login", b)));
+  }
+  const [people, sessions, answers] = await Promise.all(["users", "sessions", "answers"].map((x) => call("GET", "/api/" + x)));
+  const name = (id) => people.find((p) => p.id === id)?.name ?? "Someone", team = location.hash === "#team";
+  const tab = (text, hash, on) => el("button", { textContent: text, className: on ? "on" : "", onclick: () => { location.hash = hash; } });
+  const top = el("header", {}, el("h1", { textContent: "Training" }), tab("Sessions", "", !team), tab("Team", "team", team), el("button", { textContent: "Sign out", onclick: async () => { await call("POST", "/api/logout", {}); show(); } }));
+  if (team) return app.replaceChildren(top, el("section", {}, el("h2", { textContent: "The team" }), el("ul", {}, ...people.map((p) => el("li", {}, p.name + (p.coach ? ", coach" : ""), p.email && el("span", { className: "soft", textContent: ` ${p.email} ${p.phone ?? ""}` }))))),
+    form("My phone number", [["phone", "Only you and the coaches see it", "tel", false]], "Save", (b) => call("PATCH", `/api/users/${me.id}`, b)),
+    me.coach ? form("Add a player", [["name", "Name"], ["email", "Email", "email"], ["password", "First password", "password"]], "Add", (b) => call("POST", "/api/users", b)) : "");
+  const now = new Date(Date.now() - 3 * 3600e3), soon = sessions.filter((s) => new Date(s.starts) >= now), past = sessions.filter((s) => new Date(s.starts) < now).reverse();
+  app.replaceChildren(top, ...(soon.length ? [] : [el("section", {}, el("p", { textContent: "No training is planned yet." }))]), ...[...soon, ...past].map((s) => {
+    const here = answers.filter((a) => a.session === s.id), mine = here.find((a) => a.player === me.id), yes = here.filter((a) => a.coming === "yes"), no = here.filter((a) => a.coming === "no");
+    const bad = el("p", { className: "bad", role: "alert" }), note = el("input", { value: mine?.note ?? "", placeholder: "Note for the coach", ariaLabel: "Note for the coach" });
+    const go = (f) => async () => { try { await f(); await show(); } catch (x) { bad.textContent = x.message; } };
+    const pick = (coming) => go(() => mine ? call("PATCH", `/api/answers/${mine.id}`, { coming, note: note.value }) : call("POST", "/api/answers", { session: s.id, coming, note: note.value }));
+    const set = (status) => go(() => call("PATCH", `/api/sessions/${s.id}`, { status, version: s.version }));
+    return el("section", {}, el("h2", { textContent: s.title + (s.status === "planned" ? "" : `, ${s.status}`) }), el("p", { className: "soft", textContent: `${new Date(s.starts).toLocaleString([], { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}, ${s.place}` }),
+      el("p", { textContent: `Coming (${yes.length}): ${yes.map((a) => name(a.player)).join(", ") || "nobody yet"}` }), no.length > 0 && el("p", { textContent: `Not coming: ${no.map((a) => name(a.player)).join(", ")}` }),
+      me.coach && el("ul", {}, ...here.filter((a) => a.note).map((a) => el("li", { textContent: `${name(a.player)}: ${a.note}` }))),
+      s.status === "planned" && el("div", { className: "row" }, note, el("button", { textContent: "I come", className: mine?.coming === "yes" ? "on" : "", onclick: pick("yes") }), el("button", { textContent: "I can't", className: mine?.coming === "no" ? "on" : "", onclick: pick("no") })),
+      me.coach && s.status === "planned" && el("div", { className: "row" }, el("button", { textContent: "It is done", onclick: set("done") }), el("button", { textContent: "Cancel it", onclick: set("cancelled") })), bad);
+  }), me.coach ? form("Plan a session", [["title", "What"], ["starts", "When", "datetime-local"], ["place", "Where"]], "Plan it", (b) => call("POST", "/api/sessions", { ...b, starts: new Date(b.starts).toISOString() })) : "");
+}
+addEventListener("hashchange", show);
+show();
+</script>
+</html>

@@ -1,6 +1,6 @@
 with web-ui:
-    page("Cheat sheet", "/cheat-sheet").group("Start"):
-        hero("Cheat sheet", "The whole language on one page.")
+    page("Cheat sheet", "/cheat-sheet").group("Ready-made apps"):
+        hero("Cheat sheet", "All words for ready-made apps on one page. For plans, see [the plan](/plan).")
 
         section("Shape of a script"):
             code("""

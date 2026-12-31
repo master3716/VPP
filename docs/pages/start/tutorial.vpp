@@ -1,128 +1,109 @@
 with web-ui:
     page("Tutorial", "/tutorial").group("Start"):
-        hero("Build a task app",
-             """Six steps, from an empty file to something you can deploy. Each step adds to the
-             same file, `tasks.vpp`.""")
+        hero("Your first app", """A football team wants to see who comes to training. You need V++ and a coding agent, such as Claude Code.""")
 
-        section("1. Describe your data"):
-            text("""
-                Start with what the app stores. `|` lists choices, `=` sets the starting value and
-                `?` means a field can be empty.
-            """)
+        section("1. Say what you want"):
             code("""
-                app("Tasks")
-
-                data User: email, password
-
-                data Task:
-                    title: text
-                    status: todo | doing | done = todo
-                    due: date?
-            """).lang(vpp)
-
-        section("2. Add a server"):
-            text("""
-                `login` gives you accounts. `crud` gives you an API to list, create, update and
-                delete tasks. `.owned()` keeps each user's tasks private.
-            """)
-            code("""
-                with backend:
-                    login(User)
-                    crud(Task).owned().sort(due)
-            """).lang(vpp)
-            text("""
-                You did not ask for a database, but the app needs one, so the compiler adds
-                PostgreSQL and tells you.
-            """)
-
-        section("3. Add pages"):
-            text("""
-                Elements go inside a page. `.private()` shows the page only to people who are signed
-                in.
-            """)
-            code("""
-                with web-ui:
-                    page("Welcome", "/"):
-                        hero("Get things done")
-                        form(register)
-                    page("Sign in", "/login"):
-                        form(login)
-                    page("Board", "/board").private():
-                        board(Task, by: status)
-                        card("New task"):
-                            form(Task)
-            """).lang(vpp)
-            text("Start it with `vpp run tasks.vpp`. You have a working app.")
-
-        section("4. Give it a look"):
-            text("Two rules change the whole app. Add them at the top of `with web-ui:`.")
-            code("""
-                UI.palette("ocean", dark: "midnight")
-                UI.style("friendly")
-            """).lang(vpp)
-            text("""
-                Both names are [built in](/shared#built-in-styles). You can also make up your own,
-                such as `"90s arcade"`, and the AI works out what it means.
-            """)
-
-        section("5. Say what is missing"):
-            text("""
-                Where the words end, describe what you want. The AI writes the code once, and the
-                lockfile keeps it.
-            """)
-            code("""
-                with backend:
-                    route("/api/progress")
-                        .returns(late: int)
-                        .does("count my tasks that are not done and past their due date")
-
-                with web-ui:
-                    page("Progress", "/progress").private():
-                        stat("Late", "/api/progress", late)
-            """).lang(vpp)
-            text("""
-                Three agents must approve code from the AI before the app builds. If your sentence
-                can mean two things, the build stops and suggests a better one. [How the gate
-                works](/gate)
-            """)
-            text("""
-                Sentences work on pages too. `.does()` adds around a part, and `.edit()` changes the
-                part itself:
-            """)
-            code("""
-                with web-ui:
-                    page("All tasks", "/all").private():
-                        form(Task).edit("call the button Add it to my list")
-                        table(Task).does("mark tasks past their due date as Late")
-            """).lang(vpp)
-            text("[Which one to use](/words)")
-
-        section("6. Ship it"):
-            text("One more block makes a Helm chart for Kubernetes, with the app and its database.")
-            code("""
-                with helm:
-                    chart("tasks")
-                    service(app, "ghcr.io/me/tasks:0.1.0").ingress("tasks.example.com", tls: yes)
-                    postgres().storage(20gb)
-            """).lang(vpp)
-            text("""
-                Build the app, push the image with the generated `Dockerfile`, then install the
-                chart:
-            """)
-            code("""
-                vpp build tasks.vpp
-                docker build -t ghcr.io/me/tasks:0.1.0 build/tasks
-                docker push ghcr.io/me/tasks:0.1.0
-                build/tasks/helm/install.sh
+                vpp init training
+                cd training
+                vpp plan "my football team says who comes to training. Only coaches plan the sessions"
             """).lang(shell)
+            text("""
+                The agent that you [chose](/agents) writes `main.vpp`. It only writes the rules that
+                you said. You can read all of it:
+            """)
+            code("""
+                app("Training", "A football team sees who comes to training")
 
-        section("Next"):
-            grid(2):
-                card("Recipes").to("/recipes"):
-                    text("Add search, queues, timed jobs and more.")
-                card("Say it in words").to("/words"):
-                    text("Get more out of .does(), .edit() and widget().")
-                card("Terminal apps").to("/terminal"):
-                    text("Make a program for the terminal from the same data.")
-                card("Prove it is the same").to("/agree"):
-                    text("Have several agents build your app and compare.")
+                data User: name, email, phone: text?
+
+                data Session:
+                    title: text
+                    starts: time
+                    place: text
+                    status: planned | done | cancelled = planned
+
+                data Answer:
+                    session: Session
+                    player: User
+                    coming: yes | no
+                    note: text?
+
+                with people:
+                    role(coach)
+
+                with rules:
+                    add(Session).by(coach)
+                    change(Session).by(coach)
+
+                with pages:
+                    page("Training", "/")
+                        .shows("the sessions, and who is coming")
+                        .lets("say if I come, with a note for the coach")
+            """).lang(vpp)
+
+        section("2. Decide the rest"):
+            text("V++ sees what the plan does not say, and asks:")
+            code("""
+                It looks private, and more people can see the rest.
+                Who can see the note of an answer?
+                > Only whoever added the answer and every coach
+                  Everyone who can see the rest
+                  I don't know yet
+            """)
+            text("""
+                Each answer becomes a line in the plan, so you can change your mind later. The first
+                choice is the careful one. After five questions you can take the careful answer for
+                the rest.
+            """)
+            text("At the end, V++ says what the app will promise:")
+            code("""
+                Only invited people can make an account.
+                Everyone with an account can see a session.
+                Whoever added the answer and every coach can see the note of an answer.
+                A session never changes again once it is done.
+            """)
+
+        section("3. Let your agent build it"):
+            code("vpp build").lang(shell)
+            text("""
+                This opens Claude Code, Codex, Gemini or Pi in the folder, with the plan and clear
+                instructions. You see what it does, and allow it, as always. With another agent,
+                V++ writes the instructions to a file and tells you what to say.
+            """)
+            text("""
+                To choose what it is made with: `vpp build --stack "Next.js and SQLite"`.
+            """)
+
+        section("4. See if it is true"):
+            text("When the agent is done, V++ checks the app. You can do it at any time:")
+            code("vpp check").lang(shell)
+            code("""
+                ok     sign-up(invited)
+                ok     see(User).by(signed-in)
+                BROKEN see(User, phone).by(owner, coach)
+                         main.vpp:24: Ben, with an account, saw the phone of Ann's account
+                         request  GET /api/users
+                         answer   200 [{"id":1,"name":"Coach"},{"id":2,"name":"Ann","phone":"mark4837…
+
+                1 problem(s). The app does not do what the plan says.
+            """)
+            text("""
+                The pages looked fine, because they did not show the number. The server sent it to
+                everyone. V++ offers to give the problem to the agent, and checks again.
+            """)
+
+        section("5. Change it"):
+            code("vpp plan \"players can bring a guest\"").lang(shell)
+            text("""
+                The plan changes first, and V++ asks only about what is new. If a wish would weaken
+                a rule that you have, you see that before it is saved. Then run `vpp build` again.
+            """)
+
+        section("The finished app"):
+            text("""
+                It is in
+                [examples/training](https://github.com/master3716/VPP/tree/main/examples/training):
+                the plan, a normal Node.js app and its `door.json`. In that folder, run `vpp check`,
+                or `vpp run` to open it. It needs Node.js 22.13 or newer.
+            """)

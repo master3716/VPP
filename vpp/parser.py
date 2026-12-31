@@ -109,6 +109,7 @@ class Program:
     path: Path
     name: str = "app"
     name_loc: Loc | None = None
+    about: str = ""
     data: dict = field(default_factory=dict)
     targets: dict = field(default_factory=dict)  # name -> (Loc, [Stmt])
     ui: list = field(default_factory=list)  # top-level UI.* rules
@@ -123,7 +124,8 @@ TOKEN = re.compile(
 )
 SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800}
 SIZES = {"kb", "mb", "gb", "tb"}
-TARGETS = ("backend", "web-ui", "helm", "host", "tui", "tests")
+PLAN = ("people", "rules", "pages")  # what an app must do. Any agent can write it, in any language
+TARGETS = (*PLAN, "backend", "web-ui", "helm", "host", "tui", "tests")
 
 
 def unescape(s):
@@ -484,9 +486,9 @@ def _parse_into(prog, path, label, seen):
                 prog.targets[target] = (loc, block)
         elif word == "app":
             s = parse_stmt(toks, loc)
-            if len(s.args) != 1 or not isinstance(s.args[0], str) or s.mods or s.has_block:
-                raise VppError('write app("Your app name")', loc)
-            prog.name, prog.name_loc = s.args[0], loc
+            if len(s.args) not in (1, 2) or not all(isinstance(a, str) for a in s.args) or s.mods or s.has_block:
+                raise VppError('write app("Your app name"), or app("Your app name", "what it is for")', loc)
+            prog.name, prog.name_loc, prog.about = s.args[0], loc, s.args[1] if len(s.args) > 1 else ""
             i += 1
         elif word == "include":
             s = parse_stmt(toks, loc)

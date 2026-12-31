@@ -1,5 +1,5 @@
 with web-ui:
-    page("Examples", "/examples").group("Guides"):
+    page("Examples", "/examples").group("Ready-made apps"):
         hero("Examples", "Each one is in the examples folder, and each one builds.")
         tabs:
             tab("Web app"):

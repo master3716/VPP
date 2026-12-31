@@ -1,5 +1,5 @@
 with web-ui:
-    page("Choose your agent", "/agents").group("How it works"):
+    page("Choose your agent", "/agents").group("More"):
         hero("Choose your agent",
              """V++ works with the coding agent you already have. It writes the open words and
              reviews the code.""")

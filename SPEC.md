@@ -1,4 +1,4 @@
-# V++: Draft Spec v0.2
+# V++: Draft Spec v0.5
 
 Each section is marked with its status:
 
@@ -7,7 +7,26 @@ Each section is marked with its status:
 - **Open**: needs a decision.
 - **Built**: works in the prototype. The [docs](docs/main.vpp) describe it in full.
 
-## 1. Vision (Core)
+## 0. The new direction (Core, Built in 0.5)
+
+Everything below section 0 describes ready-made apps, the first idea of V++. In December 2026 the direction changed.
+
+**The problem.** People will not read all the code that AI writes, and prompting has no structure. The result depends on what someone knew to ask, so the distance between a beginner and an expert is huge.
+
+**The idea.** Keep the chat as the way in, but not as the place where decisions live. A short plan holds them. V++ finds what is missing and asks, an agent writes normal code, and V++ checks the running app.
+
+**What was given up.** "The same script gives the same program" does not hold for code that an agent writes freely. For plans the promise is another one:
+
+> The same decisions, always kept.
+
+**What decides if it works.**
+
+- **Open**: do beginners who use the questions get closer to an experienced developer? Three beginners and one developer build the same small app, with and without V++.
+- **Open**: does the check find real holes in apps from other people, and do they want to keep it?
+
+If both answers are no, the structure was not what was missing.
+
+## 1. The first vision (Core, ready-made apps)
 
 V++ is a declarative programming language that is simpler to write than Python, with an AI model as its compiler. The user writes short, code-like keywords. The compiler produces the kind of program an experienced developer would write by hand: in whichever language performs best for the job.
 

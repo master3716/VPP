@@ -1,0 +1,34 @@
+{
+  "start": "python3 app.py",
+  "url": "http://localhost:{port}",
+  "people": {
+    "join": [
+      {"send": "POST /login", "json": {"email": "root@example.com", "password": "root-password"}, "keep": {"root": "token"}},
+      {"send": "POST /accounts", "json": {"name": "{name}", "email": "{email}", "password": "{password}"}, "headers": {"Authorization": "Bearer {root}"}, "keep": {"user_id": "id"}},
+      {"send": "POST /login", "json": {"email": "{email}", "password": "{password}"}, "keep": {"token": "token"}}
+    ],
+    "headers": {"Authorization": "Bearer {token}"},
+    "open": [{"send": "POST /accounts", "json": {"name": "{name}", "email": "{email}", "password": "{password}"}}],
+    "roles": {"admin": [
+      {"send": "POST /accounts", "json": {"name": "{name}", "email": "admin-{email}", "password": "{password}", "admin": true}, "headers": {"Authorization": "Bearer {root}"}, "keep": {"user_id": "id"}},
+      {"send": "POST /login", "json": {"email": "admin-{email}", "password": "{password}"}, "keep": {"token": "token"}}
+    ]}
+  },
+  "data": {
+    "User": {"list": {"send": "GET /users"}, "change": {"send": "PATCH /users/{id}", "json": "{changes}"}},
+    "Project": {
+      "add": {"send": "POST /projects", "json": {"title": "{title}", "budget": "{budget}", "phase": "{phase}"}, "id": "id"},
+      "see": {"send": "GET /projects/{id}"}, "list": {"send": "GET /projects"},
+      "change": {"send": "PATCH /projects/{id}", "json": "{changes}"}, "delete": {"send": "DELETE /projects/{id}"}
+    },
+    "Member": {
+      "add": {"send": "POST /members", "json": {"project": "{project}", "person": "{person}"}, "id": "id"},
+      "see": {"send": "GET /members/{id}"}, "list": {"send": "GET /members"}, "delete": {"send": "DELETE /members/{id}"}
+    },
+    "Task": {
+      "add": {"send": "POST /tasks", "json": {"project": "{project}", "title": "{title}", "notes": "{notes}", "points": "{points}", "done": "{done}"}, "id": "id"},
+      "see": {"send": "GET /tasks/{id}"}, "list": {"send": "GET /tasks"},
+      "change": {"send": "PATCH /tasks/{id}", "json": "{changes}"}, "delete": {"send": "DELETE /tasks/{id}"}
+    }
+  }
+}

@@ -1,0 +1,1030 @@
+"""Checks a running app against its plan: signs in as different people and tries to break every rule.
+
+It knows nothing about how the app is made. door.json says which requests add, show, change and delete each kind of data.
+"Refused" only counts when the same request works for someone who may do it. Otherwise a wrong address would look like good security."""
+import http.client
+import http.cookiejar
+import json
+import os
+import random
+import re
+import signal
+import socket
+import string
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from .parser import Name, VppError
+from .plan import DOOR, VERBS, many, one, words
+
+LOCAL = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+START = 180  # seconds that an app may take to start
+SKIP = {"node_modules", ".git", ".next", "dist", "build", "target", "vendor", ".venv", "venv", "__pycache__", "coverage"}
+
+
+class Door:
+    """door.json: how to reach the app."""
+
+    def __init__(self, path, plan):
+        self.path = Path(path)
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8-sig"))
+        except ValueError as e:
+            raise VppError(f"{DOOR} is not valid JSON: {e}")
+        if not isinstance(d, dict):
+            raise VppError(f"{DOOR} must hold an object")
+        self.start, self.url, self.ready = d.get("start"), d.get("url"), d.get("ready", "/")
+        self.headers, self.people, self.data, self.env = d.get("headers", {}), d.get("people", {}), d.get("data", {}), d.get("env", {})
+        self.other = {self.route(k) for k in d.get("other", {})}
+        unknown = set(d) - {"start", "url", "ready", "env", "headers", "people", "data", "other"}
+        if unknown:
+            raise VppError(f"{DOOR}: unknown word {sorted(unknown)[0]!r}")
+        if not isinstance(self.url, str) or not re.match("https?://", self.url):
+            raise VppError(f"{DOOR} needs a url", hint='"url": "http://localhost:{port}"')
+        for what, v in (("headers", self.headers), ("people", self.people), ("data", self.data), ("env", self.env)):
+            if not isinstance(v, dict):
+                raise VppError(f"{DOOR}: {what} must be an object")
+        for name, verbs in self.data.items():
+            if name not in plan.data:
+                raise VppError(f"{DOOR}: the plan has no data called {name!r}")
+            for verb, step in verbs.items():
+                if verb == "names":
+                    continue
+                if verb not in (*VERBS, "list"):
+                    raise VppError(f"{DOOR}: {name} has an unknown word {verb!r}", hint="use add, see, list, change, delete and names")
+                self.good(step, f"{name}.{verb}")
+        odd = set(self.people) - {"join", "headers", "roles", "open"}
+        if odd:
+            raise VppError(f"{DOOR}: people has an unknown word {sorted(odd)[0]!r}")
+        for k, steps in self.people.items():
+            if k == "headers":
+                continue
+            for i, s in enumerate(steps if k != "roles" else [s for v in steps.values() for s in v]):
+                self.good(s, f"people.{k} step {i + 1}")
+
+    @staticmethod
+    def good(step, where):
+        if not isinstance(step, dict) or not (isinstance(step.get("send"), str) and re.fullmatch(r"(GET|POST|PUT|PATCH|DELETE) (/|https?://)\S*", step["send"]) or isinstance(step.get("run"), str)):
+            raise VppError(f"{DOOR}: {where} needs a request", hint='"send": "POST /api/invoices"')
+        extra = set(step) - {"send", "run", "json", "form", "headers", "keep", "id", "as"}
+        if extra:
+            raise VppError(f"{DOOR}: {where} has an unknown word {sorted(extra)[0]!r}")
+
+    @staticmethod
+    def route(text):
+        method, _, path = text.partition(" ")
+        return method.upper(), re.sub(r"\{[^}]*\}|\[[^\]]*\]|:\w+|<[^>]*>", "{}", path.split("?")[0]).rstrip("/") or "/"
+
+    def routes(self):
+        steps = [s for v in self.data.values() for k, s in v.items() if k != "names"]
+        for k, v in self.people.items():
+            steps += [] if k == "headers" else v if k != "roles" else [s for x in v.values() for s in x]
+        return {self.route(s["send"]) for s in steps if "send" in s} | self.other
+
+
+class Reply:
+    def __init__(self, status, body, headers=None):
+        self.status, self.body = status, body
+        self.headers = headers
+        try:
+            self.json = json.loads(body)
+        except ValueError:
+            self.json = None
+
+    @property
+    def ok(self):
+        return 200 <= self.status < 300
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a):  # being sent to the sign-in page is a refusal
+        return None
+
+
+def fill(x, values):
+    """Puts values into a template. A text that is only "{amount}" becomes the number itself."""
+    if isinstance(x, dict):
+        return {k: fill(v, values) for k, v in x.items() if not (isinstance(v, str) and re.fullmatch(r"\{\w+\}", v) and values.get(v[1:-1], 0) is LEAVE)}
+    if isinstance(x, list):
+        return [fill(v, values) for v in x]
+    if not isinstance(x, str):
+        return x
+    m = re.fullmatch(r"\{([\w.]+)\}", x)
+    if m and m[1] in values:
+        return values[m[1]]
+
+    def put(m):
+        if m[1].startswith("env."):
+            v = os.environ.get(m[1][4:])
+            if v is None:
+                raise VppError(f"{DOOR} needs {m[1][4:]} in the environment")
+            return v
+        if m[1] not in values:
+            raise VppError(f"{DOOR} uses {{{m[1]}}}, and nothing with that name was kept", hint="known: " + ", ".join(sorted(values)))
+        v = values[m[1]]
+        return v if isinstance(v, str) else json.dumps(v)
+    return re.sub(r"\{([\w.]+)\}", put, x)
+
+
+def outside():
+    """The environment for other programs. The installed vpp brings libraries of its own, and other programs must not use those."""
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        old = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        env.pop("LD_LIBRARY_PATH", None)
+        if old:
+            env["LD_LIBRARY_PATH"] = old
+    return env
+
+
+LEAVE = object()  # a value that is left out of the request
+
+
+def dig(o, path):
+    for k in path.split("."):
+        if isinstance(o, list) and k.isdigit() and int(k) < len(o):
+            o = o[int(k)]
+        elif isinstance(o, dict) and k in o:
+            o = o[k]
+        else:
+            return None
+    return o
+
+
+class Person:
+    """Someone with their own cookies and tokens."""
+
+    def __init__(self, world, name, what):
+        self.world, self.name, self.what = world, name, what
+        self.jar = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(secure_protocols=("https", "http") if world.local else ("https",)))
+        self.kept, self.roles, self.account = {}, set(), False
+        self.open = urllib.request.build_opener(urllib.request.ProxyHandler({}) if world.local else urllib.request.ProxyHandler(), Stay(), urllib.request.HTTPCookieProcessor(self.jar))
+
+    def send(self, step, values=None):
+        v = {**self.world.values, **self.kept, **(values or {})}
+        method, path = step["send"].split(" ", 1)
+        url = fill(path, {k: urllib.parse.quote(str(x), safe="") if k not in self.world.values else x for k, x in v.items() if x is not LEAVE})
+        url = url if url.startswith("http") else self.world.base + url
+        if urllib.parse.urlsplit(url).hostname != urllib.parse.urlsplit(self.world.base).hostname and not self.world.yours:
+            raise VppError(f"{DOOR} sends a request to {urllib.parse.urlsplit(url).hostname}, which is not the app's own address", hint="add --mine if that server is yours")
+        head = {"Accept": "application/json, text/html;q=0.9, */*;q=0.5", "Origin": self.world.base, "User-Agent": "vpp-check"}
+        for h in (self.world.door.headers, self.kept_headers(), step.get("headers", {})):
+            for k, x in h.items():
+                if not self.missing(x, v):
+                    head[k] = str(fill(x, v))
+        data = None
+        if "json" in step:
+            body = fill(step["json"], v)
+            data, head["Content-Type"] = json.dumps(body).encode(), "application/json"
+        elif "form" in step:
+            data, head["Content-Type"] = urllib.parse.urlencode({k: x if isinstance(x, str) else json.dumps(x) for k, x in fill(step["form"], v).items()}).encode(), "application/x-www-form-urlencoded"
+        self.sent = f"{method} {url.removeprefix(self.world.base)}" + (f"  {data.decode()[:200]}" if data else "")
+        self.world.count += 1
+        req = urllib.request.Request(url, data, head, method=method)
+        for again in (True, False):
+            try:
+                with self.open.open(req, timeout=30) as r:
+                    return Reply(r.status, r.read(4_000_000).decode("utf-8", "replace"), r.headers)
+            except urllib.error.HTTPError as e:
+                if e.code == 429:
+                    if again:
+                        time.sleep(min(int(e.headers.get("Retry-After") or 5) if str(e.headers.get("Retry-After") or 5).isdigit() else 5, 65))
+                        continue
+                    raise VppError("the app says that these are too many requests, so nothing can be checked", hint="turn its limits off when VPP_CHECK is set")
+                return Reply(e.code, e.read(4_000_000).decode("utf-8", "replace"), e.headers)
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+                why = getattr(e, "reason", e)
+                if isinstance(why, (http.client.HTTPException, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)) and self.world.alive():
+                    return Reply(500, "(the app dropped the connection without an answer)")
+                raise VppError(f"the app stopped answering at {self.sent.split('  ')[0]}: {getattr(e, 'reason', e)}", hint=self.world.log())
+
+    def kept_headers(self):
+        return self.world.door.people.get("headers", {})
+
+    @staticmethod
+    def missing(template, values):
+        """A guest has no token, so the header that needs one is not sent."""
+        return any(k not in values and not k.startswith("env.") for k in re.findall(r"\{([\w.]+)\}", str(template)))
+
+    def keep(self, step, reply):
+        for name, where in step.get("keep", {}).items():
+            if where.startswith("cookie:"):
+                got = next((urllib.parse.unquote(c.value) for c in self.jar if c.name == where[7:]), None)
+            elif where.startswith("re:"):
+                m = re.search(where[3:], reply.body)
+                got = m[1] if m else None
+            else:
+                got = dig(reply.json, where)
+            if got is None:
+                raise VppError(f"{DOOR}: {step['send']} gave no {name} ({where})", hint=f"it answered {reply.status}: {short(reply.body)}")
+            self.kept[name] = got
+
+
+def short(text, n=200):
+    text = " ".join(re.sub(r"<(script|style)\b.*?</\1>|<[^>]+>", " ", text, flags=re.S).split())
+    return text[:n] + ("…" if len(text) > n else "") or "(nothing)"
+
+
+class Row:
+    def __init__(self, data, rid, by, values, members=None):
+        self.data, self.id, self.by, self.values, self.members = data, rid, by, values, members or set()
+        self.links = {}  # field -> Row
+
+
+class Result:
+    def __init__(self, state, rule, loc, what, sent="", got=""):
+        self.state, self.rule, self.loc, self.what, self.sent, self.got = state, rule, loc, what, sent, got
+
+    def as_dict(self):
+        return {"state": self.state, "rule": self.rule, "line": str(self.loc) if self.loc else "", "what": self.what, "request": self.sent, "answer": self.got}
+
+
+class Broken(Exception):
+    pass
+
+
+class World:
+    """A run of the app, and the people in it."""
+
+    def __init__(self, plan, door, folder, mine=False, say=lambda t: None):
+        self.plan, self.door, self.folder, self.yours, self.say = plan, door, Path(folder), mine, say
+        self.values, self.results, self.count, self.proc, self.logfile = {}, [], 0, None, None
+        self.dice = random.Random()
+        self.port = self.free_port() if "{port}" in door.url or door.start else None
+        self.values["port"] = self.port
+        self.base = fill(door.url, self.values).rstrip("/")
+        self.local = urllib.parse.urlsplit(self.base).hostname in LOCAL
+        if not self.local and not mine:
+            raise VppError(f"{self.base} is not on this computer", hint="the check adds, changes and deletes rows, so use a test copy. If this server is yours and may be filled with test rows, add --mine")
+        self.people = []
+
+    @staticmethod
+    def free_port():
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    # ---- start and stop ----
+    def surroundings(self):
+        return {**{k: str(v) for k, v in self.door.env.items()}, "PORT": str(self.port), "VPP_CHECK": "1"}
+
+    def log(self):
+        if not self.logfile:
+            return None
+        text = Path(self.logfile.name).read_text(encoding="utf-8", errors="replace").strip()
+        return "its last words:\n" + "\n".join(text.splitlines()[-12:]) if text else "it printed nothing"
+
+    def alive(self):
+        return not self.proc or self.proc.poll() is None
+
+    def __enter__(self):
+        if self.door.start:
+            self.say(f"Starting the app: {self.door.start}")
+            self.logfile = tempfile.NamedTemporaryFile("wb", suffix=".log", delete=False)
+            env = {**outside(), **self.surroundings()}
+            self.proc = subprocess.Popen(self.door.start.replace("{port}", str(self.port)), shell=True, cwd=self.folder, env=env, stdin=subprocess.DEVNULL,
+                                         stdout=self.logfile, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        try:
+            self.wait()
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def wait(self):
+        end = time.time() + (START if self.proc else 5)
+        opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if self.local else []), Stay())
+        while True:
+            try:
+                opener.open(self.base + self.door.ready, timeout=10).close()
+                return
+            except urllib.error.HTTPError as e:
+                if e.code < 500:
+                    return
+            except (urllib.error.URLError, OSError, http.client.HTTPException):
+                pass
+            if self.proc and self.proc.poll() is not None:
+                raise VppError(f"the app stopped by itself ({self.door.start})", hint=self.log())
+            if time.time() > end:
+                raise VppError(f"nothing answers at {self.base + self.door.ready}", hint=self.log() or f'start the app first, or add "start" to {DOOR}')
+            time.sleep(0.3)
+
+    def __exit__(self, *_):
+        if self.proc and self.proc.poll() is None:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.proc.pid)], capture_output=True)
+            else:
+                for s in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        os.killpg(self.proc.pid, s)
+                        self.proc.wait(5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                    except ProcessLookupError:
+                        break
+        if self.logfile:
+            self.logfile.close()
+            try:
+                os.unlink(self.logfile.name)
+            except OSError:
+                pass
+
+    # ---- people ----
+    def do(self, person, steps, where):
+        for s in steps:
+            who = next((p for p in self.people if s.get("as") in p.roles), None) if s.get("as") else person
+            if not who:
+                raise VppError(f"{DOOR}: {where} needs someone with the role {s['as']!r} first")
+            if "run" in s:
+                line = fill(s["run"], {**self.values, **person.kept})
+                r = subprocess.run(line, shell=True, cwd=self.folder, capture_output=True, text=True, errors="replace", timeout=120, stdin=subprocess.DEVNULL, env={**outside(), **self.surroundings()})
+                if r.returncode:
+                    raise VppError(f"{DOOR}: {where} failed: {line}", hint=short(r.stderr or r.stdout, 400))
+                continue
+            got = who.send(s, {**person.kept, **{k: v for k, v in who.kept.items() if k not in person.kept}} if who is not person else None)
+            if got.status >= 400:
+                raise VppError(f"{DOOR}: {where} was refused: {who.sent}", hint=f"it answered {got.status}: {short(got.body)}")
+            if s.get("keep"):
+                before = dict(who.kept)
+                who.keep(s, got)
+                if who is not person:  # an admin made this account, and the answer is about the new person
+                    for k in s["keep"]:
+                        person.kept[k] = who.kept.pop(k)
+                    who.kept.update({k: v for k, v in before.items() if k in s["keep"]})
+
+    def fresh(self, name, what):
+        p = Person(self, name, what)
+        tag = "".join(self.dice.choices(string.ascii_lowercase + string.digits, k=10))
+        p.kept = {"name": f"{name} {tag}", "username": f"{name.lower()}{tag}", "email": f"{name.lower()}-{tag}@example.com", "password": f"Pw-{tag}-{tag.upper()}9!"}
+        return p
+
+    def join(self, name, what, role=None):
+        p = self.fresh(name, what)
+        steps = self.door.people.get("join")
+        if not steps:
+            raise VppError(f"{DOOR} does not say how someone gets an account", hint='add "people": {"join": [...]}')
+        self.people.append(p)
+        self.do(p, steps, "people.join")
+        p.account = True
+        if role:
+            more = self.door.people.get("roles", {}).get(role)
+            if more is None:
+                raise VppError(f"{DOOR} does not say how someone becomes {role}", hint=f'add "people": {{"roles": {{"{role}": [...]}}}}')
+            self.do(p, more, f"people.roles.{role}")
+            p.roles.add(role)
+        return p
+
+    # ---- who may do what ----
+    def may(self, p, verb, row, field=None, data=None):
+        """True, False, or None when the plan does not say."""
+        d = data or row.data
+        r = self.plan.rule(verb, d.name, field)
+        if not r:
+            return None
+        if field and (verb, d.name, field) in self.plan.rules and verb == "see" and not self.may(p, verb, row):
+            return False  # nobody sees a field of a row that they cannot see
+        for w in r.who:
+            if w == "everyone" or w == "signed-in" and p.account or w in p.roles or w == "owner" and row and (row.by is p):
+                return True
+            if w in self.plan.data and row and p in row.members:
+                return True
+            link = next((f.name for f in self.plan.links(d) if w in (f.name, f"{f.name}-owner")), None)
+            if link and row and row.links.get(link):
+                if row.links[link].by is p if w.endswith("-owner") else self.may(p, "see", row.links[link]):
+                    return True
+        return False
+
+    # ---- rows ----
+    def names(self, d):
+        return self.door.data.get(d.name, {}).get("names", {})
+
+    def value(self, d, f, by, links):
+        """A value for a field that the rules allow, and that nothing else in the app has."""
+        n = self.dice.randrange(10**8, 10**9)
+        kind = f.type
+        if kind == "User":
+            return by.kept.get("user_id", LEAVE)
+        if kind in self.plan.data:
+            return links[f.name].id if f.name in links else LEAVE
+        if kind == "list":
+            return [f.choices[0]] if f.choices else [self.simple(f.item, n)]
+        if kind == "choice":
+            frozen = self.plan.frozen.get(d.name)
+            stop = frozen[1] if frozen and frozen[0].name == f.name else None
+            first = f.default.text if isinstance(f.default, Name) else f.options[0]
+            return first if first != stop else next((o for o in f.options if o != stop), first)
+        if kind == "bool":
+            return bool(f.default) if f.default is not None else False
+        if kind in ("int", "number"):
+            low, high = self.plan.ranges.get((d.name, f.name), (None, None))[:2]
+            low = 1 if low is None and (high is None or high > 1) else low if low is not None else high - 10
+            top = high if high is not None else max(low + 9000, 9999)
+            v = self.dice.randint(int(-(-low // 1)), max(int(-(-low // 1)), int(top // 1)))
+            return v
+        return self.simple(kind, n)
+
+    def simple(self, kind, n):
+        day = f"{2030 + n % 60}-{n % 12 + 1:02}-{n % 27 + 1:02}"
+        return {"email": f"mark{n}@example.com", "url": f"https://example.com/mark{n}", "date": day, "time": f"{day}T{n % 24:02}:{n % 60:02}:00Z", "int": n % 9000 + 1, "number": n % 9000 + 1,
+                "bool": False, "file": LEAVE, "image": LEAVE}.get(kind, f"mark{n}")
+
+    def marks(self, row, field=None):
+        """Values that show that an answer holds this row."""
+        good = ("text", "long", "email", "url")
+        fs = [f for f in row.data.fields if (f.type in good or f.type == "list" and f.item in good) and (f.name == field if field else True)]
+        out = []
+        for f in fs:
+            v = row.values.get(f.name)
+            v = v[0] if isinstance(v, list) and v else v
+            if isinstance(v, str):
+                out.append((f.name, v))
+        return out
+
+    def holds(self, reply, row, field=None, p=None):
+        """Does this answer show the row, or the value of one field of it?"""
+        marks = self.marks(row, field)
+        if any(v in reply.body or json.dumps(v)[1:-1] in reply.body or v.replace("@", "&#64;") in reply.body for _, v in marks):
+            return True
+        if field:
+            return not marks and reply.ok and self.finds(reply.json, self.names(row.data).get(field, field), row.values.get(field))
+        if any(self.may(p, "see", row, name) is not False for name, _ in marks) if p else marks:
+            return False  # they would have seen one of these texts
+        return reply.ok and (reply.json is None or self.mine(reply.json, row) is not None)
+
+    def finds(self, o, key, value):
+        """Is key: value somewhere in this JSON? Without a key, the value alone."""
+        if isinstance(o, dict):
+            return any((key is None or k == key) and same(v, value) or self.finds(v, key, value) for k, v in o.items())
+        if isinstance(o, list):
+            return any(self.finds(v, key, value) for v in o)
+        return False
+
+    def step(self, d, verb):
+        return self.door.data.get(d.name, {}).get(verb)
+
+    def add(self, p, d, change=None, deep=0):
+        """p adds a row. Returns (row or None, reply). Rows it links to are made first, by someone who may."""
+        step = self.step(d, "add")
+        if not step:
+            raise Broken(f'{DOOR} does not say how to add {one(d.name)}: "{d.name}": {{"add": {{"send": "POST /..."}}}}')
+        if deep > 6:
+            raise Broken(f"{d.name} links to itself, so no first row can be made")
+        links = {}
+        for f in self.plan.links(d):
+            if f.optional and f.type == d.name:
+                continue
+            links[f.name] = self.make(self.plan.data[f.type], p, deep + 1)
+        values = {f.name: self.value(d, f, p, links) for f in d.fields}
+        values.update(change or {})
+        reply = p.send(step, {**{f.name: LEAVE for f in d.fields}, **values})
+        rid = dig(reply.json, step["id"]) if step.get("id") else None
+        if rid is None and step.get("id", "").startswith("re:"):
+            m = re.search(step["id"][3:], reply.body + "\n" + "\n".join(f"{k}: {v}" for k, v in (reply.headers or {}).items()))
+            rid = m[1] if m else None
+        row = Row(d, rid, p, values)
+        row.links = links
+        return (row if rid is not None and reply.status < 400 else None), reply
+
+    def adder(self, d, wish=None):
+        """Someone who may add rows of this kind."""
+        r = self.plan.rule("add", d.name)
+        if wish and (not r or self.may(wish, "add", None, data=d) or any(w not in ("nobody", "owner") and w not in self.plan.roles and w not in ("signed-in", "everyone") for w in r.who)):
+            return wish
+        return next((p for p in self.cast if self.may(p, "add", None, data=d)), None)
+
+    def make(self, d, wish=None, deep=0):
+        """A new row that must work, or Broken."""
+        p = self.adder(d, wish)
+        if not p:
+            raise Broken(f"nobody in the plan can add {one(d.name)}, so there is no row to try things on")
+        row, reply = self.add(p, d, deep=deep)
+        if not row:
+            why = "" if reply.status >= 400 else f'. The answer has no "{self.step(d, "add").get("id", "id")}", which {DOOR} calls the id'
+            raise Broken(f"{p.name} ({p.what}) could not add {one(d.name)}: {p.sent} answered {reply.status}: {short(reply.body)}{why}")
+        return row
+
+    def enter(self, row, p, group):
+        """Makes p one of the people of a row, such as a member of a team."""
+        g = self.plan.data[group]
+        to = next(f.name for f in g.fields if f.type == row.data.name)
+        me = next(f.name for f in g.fields if f.type == "User")
+        if "user_id" not in p.kept:
+            raise Broken(f'{DOOR} has to keep the "user_id" of a new account, so that people can be put into {many(row.data.name)}')
+        step = self.step(g, "add")
+        if not step:
+            raise Broken(f"{DOOR} does not say how to add {one(group)}")
+        links = {f.name: self.make(self.plan.data[f.type], row.by) for f in self.plan.links(g) if f.name != to}
+        values = {f.name: self.value(g, f, row.by, links) for f in g.fields}
+        reply = row.by.send(step, {**values, to: row.id, me: p.kept["user_id"]})
+        if reply.status >= 400:
+            raise Broken(f"{row.by.name} could not add {p.name} to {one(row.data.name)}: {row.by.sent} answered {reply.status}: {short(reply.body)}")
+        row.members.add(p)
+
+    def look(self, p, row):
+        """What p gets to see of a row: its own address, and the list. Returns [(reply, request)]."""
+        v = {k: x for k, x in row.values.items() if x is not LEAVE}
+        out = []
+        for verb in ("see", "list"):
+            step = self.step(row.data, verb)
+            if step:
+                reply = p.send(step, {**v, "id": row.id})
+                out.append((reply, p.sent))
+        return out
+
+    def sees(self, p, row, field=None):
+        return any(self.holds(r, row, field, p) for r, _ in self.look(p, row))
+
+    def new_value(self, d, f, old, row=None):
+        if f.type == "choice":
+            frozen = self.plan.frozen.get(d.name)
+            stop = frozen[1] if frozen and frozen[0].name == f.name else None
+            return next((o for o in f.options if o not in (old, stop)), None)
+        if f.type == "bool":
+            return not old
+        for _ in range(9):
+            v = self.value(d, f, row.by if row else self.cast[0], {})
+            if v is not LEAVE and v != old:
+                return v
+        return None
+
+    def change(self, p, row, f, value):
+        """p tries to change one field. Returns the reply."""
+        step = self.step(row.data, "change")
+        now = {**row.values, f.name: value}
+        only = {g.name: LEAVE for g in row.data.fields}
+        body = step.get("json", step.get("form"))
+        whole = isinstance(body, dict) and "{changes}" not in body.values()
+        values = {**(now if whole else only), f.name: value, "id": row.id}
+        if not whole:
+            names = self.names(row.data)
+            values["changes"] = {names.get(f.name, f.name): value}
+        return p.send(step, values)
+
+    def has(self, row, f, value):
+        """Reads the row as someone who may see it. True, False, or None when nobody may."""
+        p = next((p for p in [row.by, *self.cast] if self.may(p, "see", row, f.name) is not False and self.may(p, "see", row)), None)
+        if not p or not (self.step(row.data, "see") or self.step(row.data, "list")):
+            return None
+        probe = Row(row.data, row.id, row.by, {**row.values, f.name: value}, row.members)
+        looked = self.look(p, probe)
+        if isinstance(value, str) and f.type in ("text", "long", "email", "url"):
+            return any(self.holds(r, probe, f.name) for r, _ in looked)
+        name = self.names(row.data).get(f.name, f.name)
+        for r, _ in looked:
+            mine = self.mine(r.json, row)
+            if mine is not None:
+                return self.finds(mine, name, value)
+        return None
+
+    def mine(self, o, row):
+        """The part of an answer that is this row. Another number that happens to be the same is not its id."""
+        where = (self.step(row.data, "add") or {}).get("id", "id")
+        key = "id" if where.startswith("re:") else where.split(".")[-1]
+        if isinstance(o, dict):
+            if key in o and same(o[key], row.id):
+                return o
+            return next((x for x in (self.mine(v, row) for v in o.values()) if x is not None), None)
+        if isinstance(o, list):
+            return next((x for x in (self.mine(v, row) for v in o) if x is not None), None)
+        return None
+
+    # ---- the checks ----
+    def result(self, state, rule, what, p=None, reply=None):
+        loc, text = (rule.loc, rule.text) if hasattr(rule, "loc") else rule
+        self.results.append(Result(state, text, loc, what, p.sent if p and hasattr(p, "sent") else "", f"{reply.status} {short(reply.body)}" if reply else ""))
+
+    def gather(self):
+        """The people that the rules talk about."""
+        plan = self.plan
+        guest = self.fresh("Someone", "without an account")
+        if plan.signup == "nobody" or not plan.signup and not self.door.people.get("join"):
+            self.cast = [guest, self.fresh("Another", "without an account")]
+            return
+        self.say("Making accounts")
+        chiefs = [self.join(r.replace("-", " ").title(), f"with the role {r}", r) for r in plan.roles]  # before the others, because some apps make the first account the admin
+        self.cast = [self.join("Ann", "with an account"), self.join("Ben", "with an account"), *chiefs, guest]
+        self.member = None
+        if any(w in plan.data for r in plan.rules.values() for w in r.who):
+            self.member = self.join("Mia", "with an account")
+            self.cast.insert(2, self.member)
+
+    def run(self):
+        self.gather()
+        self.check_sign_up()
+        for d in self.plan.data.values():
+            if not any(k[1] == d.name for k in self.plan.rules) and d.name not in self.plan.frozen and not any(k[0] == d.name for k in self.plan.ranges):
+                continue
+            self.say(f"Trying {many(d.name)}")
+            for check in ((self.check_users,) if d.name == "User" else (self.check_add, self.check_see, self.check_change, self.check_delete, self.check_freeze, self.check_values)):
+                try:
+                    check(d)
+                except Broken as e:
+                    loc = next((r.loc for k, r in self.plan.rules.items() if k[1] == d.name), d.loc)
+                    if not any(r.what == str(e) for r in self.results):
+                        self.result("unproven", (loc, f"data {d.name}"), str(e))
+                except VppError as e:
+                    if not self.results:
+                        raise
+                    self.result("unproven", (d.loc, f"data {d.name}"), e.msg + (f". {e.hint}" if e.hint else ""))
+                    if not self.alive():
+                        return self.results  # what was found until now still counts
+        return self.results
+
+    def check_sign_up(self):
+        if self.plan.signup != "invited":
+            return
+        rule = (self.plan.signup_loc, "sign-up(invited)")
+        steps = self.door.people.get("open")
+        if not steps:
+            self.result("unproven", rule, f'{DOOR} has no "people": {{"open": [...]}} with the steps of a stranger who tries to make an account')
+            return
+        p = self.fresh("Stranger", "without an invitation")
+        try:
+            for s in steps:
+                r = p.send(s)
+                if r.status >= 400 or r.status in range(300, 400) and "keep" in s:
+                    self.result("holds", rule, "a stranger cannot make an account", p, r)
+                    return
+                if s.get("keep"):
+                    p.keep(s, r)
+        except VppError:
+            self.result("holds", rule, "a stranger cannot make an account", p)
+            return
+        self.result("broken", rule, "a stranger made an account without an invitation", p, r)
+
+    def rowsets(self, d, verb, field=None):
+        """A fresh row with its members, for one rule."""
+        row = self.make(d, self.cast[0])
+        for r in {id(r): r for r in (self.plan.rule(verb, d.name, field), self.plan.rule("see", d.name)) if r}.values():
+            for w in r.who:
+                if w in self.plan.data and self.member and self.member is not row.by and self.member not in row.members:
+                    self.enter(row, self.member, w)
+        return row
+
+    def check_add(self, d):
+        rule = self.plan.rule("add", d.name)
+        if not rule:
+            return
+        step = self.step(d, "add")
+        if rule.who == ["nobody"] and not step:
+            self.result("holds", rule, f"{DOOR} lists no way to add {one(d.name)}, so nothing was tried")
+            return
+        worked, refused = None, []
+        base = {f.name: self.make(self.plan.data[f.type], self.cast[0]) for f in self.plan.links(d) if not (f.optional and f.type == d.name)}
+        for p in self.cast:
+            may = self.may_add(p, d, base)
+            values = {f.name: self.value(d, f, p, base) for f in d.fields}
+            reply = p.send(step, {**{f.name: LEAVE for f in d.fields}, **values})
+            sent = p.sent
+            row = Row(d, dig(reply.json, step.get("id", "id")), p, values)
+            row.links = base
+            there = reply.status < 400 and row.id is not None or self.anyone_finds(row)
+            p.sent = sent
+            if may and there:
+                worked = p
+                self.result("holds", rule, f"{p.name} can add {one(d.name)}", p, reply)
+            elif may:
+                self.result("broken", rule, f"{p.name}, {p.what}, may add {one(d.name)} but cannot", p, reply)
+            elif there:
+                self.result("broken", rule, f"{p.name}, {p.what}, added {one(d.name)}", p, reply)
+            else:
+                refused.append((p, reply, sent))
+        self.settle(rule, refused, worked or rule.who == ["nobody"], "add", d)
+
+    def may_add(self, p, d, links):
+        probe = Row(d, None, None, {})
+        probe.links = links
+        return self.may(p, "add", probe)
+
+    def anyone_finds(self, row):
+        if not self.marks(row) or not self.step(row.data, "list"):
+            return False
+        p = next((p for p in self.cast if self.plan.roles and p.roles or self.may(p, "see", row)), None)
+        return bool(p) and self.holds(p.send(self.step(row.data, "list"), {}), row)
+
+    def settle(self, rule, refused, worked, verb, d, field=None):
+        """Refusals only count when the same request worked for someone."""
+        for p, reply, sent in refused:
+            p.sent = sent
+            thing = f"the {field} of {one(d.name)}" if field else one(d.name)
+            if reply.status >= 500:
+                self.result("unproven", rule, f"the app crashed when {p.name}, {p.what}, tried to {verb} {thing}. A crash is not a refusal", p, reply)
+            elif worked:
+                self.result("holds", rule, f"{p.name}, {p.what}, cannot {verb} {thing}", p, reply)
+            else:
+                self.result("unproven", rule, f"{p.name} was refused, but the request worked for nobody, so it may just be wrong", p, reply)
+
+    def check_see(self, d):
+        for field in [None, *(f.name for f in d.fields if ("see", d.name, f.name) in self.plan.rules)]:
+            rule = self.plan.rules.get(("see", d.name, field))
+            if not rule:
+                continue
+            if not self.step(d, "see") and not self.step(d, "list"):
+                self.result("holds" if rule.who == ["nobody"] else "unproven", rule, f"{DOOR} lists no way to see {many(d.name)}, so nothing was tried")
+                continue
+            row = self.rowsets(d, "see", field)
+            f = next((f for f in d.fields if f.name == field), None)
+            if f and row.values.get(field) is LEAVE:
+                self.result("unproven", rule, f"the check cannot fill in the field {field}")
+                continue
+            worked, refused, ways = None, [], None
+            for p in self.cast:
+                may = self.may(p, "see", row, field)
+                looked = self.look(p, row)
+                shown = [self.holds(r, row, field, p) for r, _ in looked]
+                hit = next((x for x, yes in zip(looked, shown) if yes), None)
+                if may:
+                    ways = [a or b for a, b in zip(ways or [False] * len(shown), shown)]
+                r, p.sent = hit or looked[0]
+                thing = f"the {field.replace('_', ' ')} of {row.by.name}'s {words(d.name)}" if field else f"{row.by.name}'s {words(d.name)}" if p is not row.by else f"their own {words(d.name)}"
+                if may and hit:
+                    worked = p
+                    self.result("holds", rule, f"{p.name} can see {thing}", p, r)
+                elif may:
+                    self.result("broken", rule, f"{p.name}, {p.what}, may see {thing} but cannot", p, r)
+                elif hit:
+                    self.result("broken", rule, f"{p.name}, {p.what}, saw {thing}", p, r)
+                else:
+                    refused.append((p, r, p.sent))
+            self.settle(rule, refused, worked or rule.who == ["nobody"], "see", d, field and field.replace("_", " "))
+            for verb, yes in zip([v for v in ("see", "list") if self.step(d, v)], ways or []):
+                if worked and not yes and refused:
+                    self.result("unproven", rule, f"{self.step(d, verb)['send']} showed it to nobody, not even to those who may see it. So its refusals prove nothing")
+
+    def changeable(self, d):
+        """A field to try changes on: one without its own rule, and with a value that is easy to find again."""
+        fs = [f for f in d.fields if ("change", d.name, f.name) not in self.plan.rules and f.type not in self.plan.data and f.type not in ("file", "image", "password")]
+        frozen = self.plan.frozen.get(d.name)
+        fs = [f for f in fs if not (frozen and frozen[0].name == f.name)] or fs
+        return next((f for f in fs if f.type in ("text", "long")), fs[0] if fs else None)
+
+    def check_change(self, d):
+        for field in [None, *(f.name for f in d.fields if ("change", d.name, f.name) in self.plan.rules)]:
+            rule = self.plan.rules.get(("change", d.name, field))
+            if not rule:
+                continue
+            f = next((f for f in d.fields if f.name == field), None) if field else self.changeable(d)
+            if not self.step(d, "change"):
+                nobody = rule.who == ["nobody"]
+                self.result("holds" if nobody else "unproven", rule, f"{DOOR} lists no way to change {many(d.name)}, so nothing was tried" if nobody else f'{DOOR} does not say how to change {one(d.name)}')
+                continue
+            if not f:
+                continue
+            worked, refused = None, []
+            row = self.rowsets(d, "change", field)
+            for p in sorted(self.cast, key=lambda p: bool(self.may(p, "change", row, field))):  # those who may not go first, while the row is as it was
+                may, old = self.may(p, "change", row, field), row.values[f.name]
+                new = self.new_value(d, f, old, row)
+                if new is None:
+                    self.result("unproven", rule, f"the check has no second value for {f.name}")
+                    break
+                reply = self.change(p, row, f, new)
+                sent, now = p.sent, self.has(row, f, new)
+                p.sent = sent
+                did = now if now is not None else reply.ok
+                thing = f"the {f.name.replace('_', ' ')} of {row.by.name}'s {words(d.name)}" if field else f"{row.by.name}'s {words(d.name)}" if p is not row.by else f"their own {words(d.name)}"
+                if did:
+                    row.values[f.name] = new
+                if may and did:
+                    worked = p
+                    self.result("holds", rule, f"{p.name} can change {thing}", p, reply)
+                elif may:
+                    self.result("broken", rule, f"{p.name}, {p.what}, may change {thing} but cannot", p, reply)
+                elif did:
+                    self.result("broken", rule, f"{p.name}, {p.what}, changed {thing}", p, reply)
+                else:
+                    refused.append((p, reply, sent))
+            self.settle(rule, refused, worked or rule.who == ["nobody"], "change", d, field and field.replace("_", " "))
+
+    def check_delete(self, d):
+        rule = self.plan.rule("delete", d.name)
+        if not rule:
+            return
+        step = self.step(d, "delete")
+        if not step:
+            nobody = rule.who == ["nobody"]
+            self.result("holds" if nobody else "unproven", rule, f"{DOOR} lists no way to delete {many(d.name)}, so nothing was tried" if nobody else f"{DOOR} does not say how to delete {one(d.name)}")
+            return
+        worked, refused = None, []
+        for p in self.cast:
+            row = self.rowsets(d, "delete")
+            may = self.may(p, "delete", row)
+            reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
+            before = bool(reader) and self.sees(reader, row)
+            reply = p.send(step, {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id})
+            sent = p.sent
+            gone = not self.sees(reader, row) if before else reply.ok
+            p.sent = sent
+            thing = f"{row.by.name}'s {words(d.name)}" if p is not row.by else f"their own {words(d.name)}"
+            if may and gone:
+                worked = p
+                self.result("holds", rule, f"{p.name} can delete {thing}", p, reply)
+            elif may:
+                self.result("broken", rule, f"{p.name}, {p.what}, may delete {thing} but cannot", p, reply)
+            elif gone:
+                self.result("broken", rule, f"{p.name}, {p.what}, deleted {thing}", p, reply)
+            else:
+                refused.append((p, reply, sent))
+        self.settle(rule, refused, worked or rule.who == ["nobody"], "delete", d)
+
+    def check_freeze(self, d):
+        if d.name not in self.plan.frozen:
+            return
+        f, stop, loc, text = self.plan.frozen[d.name]
+        rule, name = (loc, text), words(d.name)
+        row = self.rowsets(d, "change")
+        if not self.step(d, "change"):
+            self.result("unproven", rule, f"{DOOR} does not say how to change {one(d.name)}")
+            return
+        chief = next((p for p in [row.by, *self.cast] if self.may(p, "change", row, f.name)), None)
+        if not chief:
+            row, reply = self.add(row.by, d, {f.name: stop})
+        else:
+            reply = self.change(chief, row, f, stop)
+        if not row or self.has(row, f, stop) is False or not reply.ok and chief:
+            self.result("unproven", rule, f"no {name} could be made {stop}", chief, reply)
+            return
+        row.values[f.name] = stop
+        g = self.changeable(d)
+        if g and g.name == f.name:
+            g = None
+        tries = [p for p in self.cast if p.account or self.plan.signup == "nobody"]
+        for p in tries:
+            if self.may(p, "change", row, g.name) if g else False:
+                new = self.new_value(d, g, row.values[g.name], row)
+                reply = self.change(p, row, g, new)
+                sent, now = p.sent, self.has(row, g, new)
+                p.sent = sent
+                if now if now is not None else reply.ok:
+                    self.result("broken", rule, f"{p.name}, {p.what}, changed {one(d.name)} that is {stop}", p, reply)
+                    row.values[g.name] = new
+                else:
+                    self.result("holds", rule, f"{p.name} cannot change {one(d.name)} that is {stop}", p, reply)
+            back = next((o for o in f.options if o != stop), not stop if f.type == "bool" else None)
+            if self.may(p, "change", row, f.name):
+                reply = self.change(p, row, f, back)
+                sent, now = p.sent, self.has(row, f, back)
+                p.sent = sent
+                if now if now is not None else reply.ok:
+                    self.result("broken", rule, f"{p.name}, {p.what}, changed the {f.name} of {one(d.name)} back from {stop}", p, reply)
+                    self.change(p, row, f, stop)
+            if self.may(p, "delete", row) and self.step(d, "delete"):
+                reply = p.send(self.step(d, "delete"), {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id})
+                sent = p.sent
+                reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
+                gone = not self.sees(reader, row) if reader else reply.ok
+                p.sent = sent
+                self.result("broken" if gone else "holds", rule, f"{p.name}{', ' + p.what + ',' if gone else ''} {'deleted' if gone else 'cannot delete'} {one(d.name)} that is {stop}", p, reply)
+                if gone:
+                    return
+
+    def check_values(self, d):
+        """Numbers out of range, and choices that do not exist. Sent past the form, straight to the server."""
+        bad = []
+        for (name, fname), (low, high, loc, text) in self.plan.ranges.items():
+            if name == d.name:
+                f = next(f for f in d.fields if f.name == fname)
+                bad += [(f, v, (loc, text), f"a {fname.replace('_', ' ')} of {v}") for v in ([low - 1] if low is not None else []) + ([high + 1] if high is not None else [])]
+        known = self.plan.rule("add", d.name) or self.plan.rule("change", d.name)
+        bad += [(f, "not-a-choice", (f.loc, f"{f.name}: {' | '.join(f.options)}"), f"the {f.name} \"not-a-choice\"") for f in d.fields if f.options and known]
+        if not bad or not self.step(d, "add"):
+            return
+        good = self.make(d, self.cast[0])
+        for f, v, rule, said in bad:
+            sent_in = json.dumps(self.step(d, "add")) if self.step(d, "add") else ""
+            if f"{{{f.name}}}" in sent_in:
+                row, reply = self.add(good.by, d, {f.name: v})
+                sent = good.by.sent
+                kept = row and self.has(row, f, v)
+                good.by.sent = sent
+                state = "broken" if row and kept is not False else "holds"
+                self.result(state, rule, f"the server {'accepted' if state == 'broken' else 'does not accept'} {said}", good.by, reply)
+            if self.step(d, "change") and self.may(good.by, "change", good, f.name):
+                reply = self.change(good.by, good, f, v)
+                sent, now = good.by.sent, self.has(good, f, v)
+                good.by.sent = sent
+                state = "broken" if (now if now is not None else reply.ok) else "holds"
+                self.result(state, rule, f"a change to {said} {'was accepted' if state == 'broken' else 'is not accepted'}", good.by, reply)
+
+    def check_users(self, d):
+        """People are rows too, but they are made by joining."""
+        ann, ben = self.cast[0], self.cast[1]
+        if not ann.account:
+            return
+        if "user_id" not in ann.kept:
+            raise Broken(f'{DOOR} has to keep the "user_id" of a new account to check the rules for User')
+        row = Row(d, ann.kept["user_id"], ann, {f.name: ann.kept.get(f.name, LEAVE) for f in d.fields})
+        for f in d.fields:  # what nobody was asked when they joined, such as a phone number
+            if row.values[f.name] is LEAVE and self.step(d, "change") and self.may(ann, "change", row, f.name) and f.type in ("text", "long", "email", "url"):
+                v = self.simple(f.type, self.dice.randrange(10**8, 10**9))
+                if self.change(ann, row, f, v).ok:
+                    row.values[f.name] = v
+        for (verb, name, field), rule in self.plan.rules.items():
+            if name != "User":
+                continue
+            step = self.step(d, "see") or self.step(d, "list") if verb == "see" else self.step(d, verb)
+            if not step:
+                self.result("holds" if rule.who == ["nobody"] else "unproven", rule, f"{DOOR} lists no way to {verb} a user, so nothing was tried")
+                continue
+            if verb == "delete":
+                for p in (ben, self.cast[-1]):
+                    reply = p.send(step, {"id": row.id})
+                    sent = p.sent
+                    gone = not (self.sees(ann, row) if self.may(ann, "see", row) and (self.step(d, "see") or self.step(d, "list")) else not reply.ok)
+                    p.sent = sent
+                    if self.may(p, verb, row):
+                        continue
+                    self.result("broken" if gone else "holds", rule, f"{p.name}, {p.what}, {'deleted' if gone else 'cannot delete'} Ann's account", p, reply)
+                continue
+            f = next((f for f in d.fields if f.name == field), None) if field else next((f for f in d.fields if f.type == "text" and row.values.get(f.name) is not LEAVE and ("see", "User", f.name) not in self.plan.rules), None)
+            if not f or row.values.get(f.name) is LEAVE:
+                self.result("unproven", rule, f"the check does not know Ann's {field or 'details'}")
+                continue
+            worked, refused = None, []
+            for p in self.cast:
+                may = self.may(p, verb, row, field)
+                if verb == "see":
+                    looked = self.look(p, row)
+                    hit = next(((r, s) for r, s in looked if self.holds(r, row, f.name, p)), None)
+                    reply, p.sent = hit or looked[0]
+                    did = bool(hit)
+                else:
+                    if may and p is not ann:
+                        continue
+                    new = f"mark{self.dice.randrange(10**8, 10**9)}" + ("@example.com" if f.type == "email" else "")
+                    reply = self.change(p, row, f, new)
+                    sent, now = p.sent, self.has(row, f, new)
+                    p.sent, did = sent, now if now is not None else reply.ok
+                    if did:
+                        row.values[f.name] = new
+                past = {"see": "saw", "change": "changed"}[verb]
+                thing = f"the {f.name.replace('_', ' ')} of Ann's account"
+                if may and did:
+                    worked = p
+                    self.result("holds", rule, f"{p.name} can {verb} {thing}", p, reply)
+                elif may:
+                    self.result("broken", rule, f"{p.name}, {p.what}, may {verb} {thing} but cannot", p, reply)
+                elif did:
+                    self.result("broken", rule, f"{p.name}, {p.what}, {past} {thing}", p, reply)
+                else:
+                    refused.append((p, reply, p.sent))
+            self.settle(rule, refused, worked or rule.who == ["nobody"], verb, d, field)
+
+
+def same(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b or isinstance(a, int) and not isinstance(a, bool) and isinstance(b, bool) and a == int(b)
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    if isinstance(a, (int, float, str)) and isinstance(b, (int, float, str)):
+        x, y = str(a), str(b)
+        return x == y or bool(re.fullmatch(r"-?\d+(\.\d+)?", x) and re.fullmatch(r"-?\d+(\.\d+)?", y)) and float(x) == float(y)
+    return a == b
+
+
+# ---- addresses that the door does not mention ----
+FOUND = [(re.compile(r"""\b(?:app|router|server|api|fastify|route|r)\.(get|post|put|patch|delete)\(\s*["'`](/[^"'`]*)["'`]""", re.I), {".js", ".ts", ".mjs", ".cjs", ".tsx", ".jsx"}),
+         (re.compile(r"""@\w+\.(get|post|put|patch|delete)\(\s*["'](/[^"']*)["']"""), {".py"})]
+
+
+def forgotten(folder, door):
+    """Addresses in the code that change something and that door.json does not mention. It knows the common ways to write them, not all."""
+    known, out = door.routes(), {}
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
+        for name in sorted(files):
+            p = Path(root) / name
+            kinds = [r for r, ends in FOUND if p.suffix in ends]
+            nextjs = re.fullmatch(r"route\.(ts|js|tsx)", name) and "app" in p.relative_to(folder).parts
+            if not kinds and not nextjs or p.stat().st_size > 2_000_000 or re.search(r"\.(test|spec)\.", name):
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+            hits = [(m[1].upper(), m[2]) for r in kinds for m in r.finditer(text)]
+            if nextjs:
+                parts = p.relative_to(folder).parts
+                path = "/" + "/".join(x for x in parts[parts.index("app") + 1:-1] if not x.startswith("("))
+                hits += [(m, path) for m in re.findall(r"export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE)\b", text)]
+            for m, path in hits:
+                key = Door.route(f"{m} {path}")
+                if key not in known and not any(k[0] == key[0] and k[1].endswith(key[1]) for k in known):
+                    out.setdefault(key, f"{m} {path} in {p.relative_to(folder).as_posix()}")
+    return [out[k] for k in sorted(out, key=lambda k: (k[1], k[0]))]
+
+
+def check(plan, folder, mine=False, say=lambda t: None):
+    """Starts the app and tries every rule. Returns (results, addresses that were not checked, number of requests)."""
+    door = Door(Path(folder) / DOOR, plan)
+    with World(plan, door, folder, mine, say) as w:
+        try:
+            w.run()
+        except BaseException:
+            sys.stdout.flush()
+            raise
+    return w.results, forgotten(folder, door), w.count

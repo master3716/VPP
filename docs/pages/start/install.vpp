@@ -1,6 +1,6 @@
 with web-ui:
-    page("Install and run", "/start").group("Start"):
-        hero("Install and run", "One command to install, one to start a project, one to run it.")
+    page("Install", "/start").group("Start"):
+        hero("Install", "One command, and one program.")
 
         section("Install"):
             tabs:
@@ -21,7 +21,8 @@ with web-ui:
             """)
             code("vpp --version").lang(shell)
             text("""
-                That is all. The first time you build, V++ downloads what is missing into its own
+                That is all you need for plans. Ready-made apps need more tools, and the first time
+                you build one, V++ downloads what is missing into its own
                 folder, `.vpp` in your user folder:
             """)
             static-table("Tool", "What it is for", "When you have it already"):
@@ -35,14 +36,25 @@ with web-ui:
                 Apple's command line tools, and V++ opens their installer for you.
             """)
 
-        section("Start a project"):
+        section("Start with a plan"):
             code("""
                 vpp init my-app
+                cd my-app
+                vpp plan "what you want"
+            """).lang(shell)
+            text("""
+                `vpp init` makes `main.vpp` for the plan, and `VPP.md`, which tells coding agents how
+                to work with it. The [tutorial](/tutorial) goes on from here.
+            """)
+
+        section("Start a ready-made app"):
+            code("""
+                vpp init my-app --kind app
                 cd my-app
                 vpp run
             """).lang(shell)
             text("""
-                `vpp init` makes the folders and files, and one empty page. The rest is up to you.
+                With `--kind`, `vpp init` makes the folders and files, and one empty page. The rest is up to you.
                 Without a name, it starts the project in the folder you are in.
             """)
             code("""
@@ -57,8 +69,8 @@ with web-ui:
             """).title("What you get")
             text("""
                 This is only a suggestion. Rename, split or delete files as you like, and keep the
-                `include` lines in `main.vpp` the same. The [tutorial](/tutorial) shows what to put in
-                them.
+                `include` lines in `main.vpp` the same. [Ready-made apps](/ready-made) shows what to put
+                in them.
             """)
             text("""
                 `vpp run` checks the project, builds it and starts it. The first build downloads and
@@ -68,7 +80,8 @@ with web-ui:
 
         section("Other kinds of projects"):
             static-table("Command", "What it starts"):
-                line("`vpp init my-app`", "A web app, with places for data, a server, pages and tests")
+                line("`vpp init my-app`", "A plan, for any app")
+                line("`vpp init my-app --kind app`", "A ready-made web app, with places for data, a server, pages and tests")
                 line("`vpp init my-site --kind site`", "A website, which needs no server")
                 line("`vpp init my-tool --kind tui`", "A terminal app")
 
@@ -128,8 +141,7 @@ with web-ui:
 
         section("Choose your agent"):
             text("""
-                The starter script uses built-in names, so it needs no AI. For your own words,
-                choose the agent that does the AI's part:
+                Pick the coding agent that you already use. It writes your plan and builds your app:
             """)
             code("vpp compiler agent").lang(shell)
             text("""

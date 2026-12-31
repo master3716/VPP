@@ -1,5 +1,5 @@
 with web-ui:
-    page("The race", "/race").group("How it works"):
+    page("The race", "/race").group("Ready-made apps"):
         hero("The race",
              """Which language is fastest for a calculation? V++ does not guess. It tries C, C++
              and Rust, and keeps the winner.""")

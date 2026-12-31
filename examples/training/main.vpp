@@ -1,0 +1,49 @@
+app("Training", "A football team sees who comes to training")
+
+data User: name, email, phone: text?
+
+data Session:
+    title: text
+    starts: time
+    place: text
+    status: planned | done | cancelled = planned
+
+data Answer:
+    session: Session
+    player: User
+    coming: yes | no
+    note: text?
+
+with people:
+    sign-up(invited)
+    role(coach)
+
+with rules:
+    see(User).by(signed-in)
+    see(User, email).by(owner, coach)
+    see(User, phone).by(owner, coach)
+    change(User).by(owner)
+
+    add(Session).by(coach)
+    see(Session).by(signed-in)
+    change(Session).by(coach)
+    delete(Session).by(coach)
+    freeze(Session).when(status: done)
+
+    add(Answer).by(session)
+    see(Answer).by(session)
+    see(Answer, note).by(owner, coach)
+    change(Answer).by(owner)
+    delete(Answer).by(owner)
+
+    must("a player answers once for each session")
+    decided("A session cannot be deleted while it has answers")
+    decided("When two people change the same session, the second one is told and nothing is lost")
+
+with pages:
+    page("Training", "/")
+        .shows("the sessions, the next one first, and who is coming")
+        .lets("say if I come, with a note for the coach", "add a session, if I am a coach")
+    page("Team", "/#team")
+        .shows("who is in the team")
+        .lets("change my phone number", "add a player, if I am a coach")

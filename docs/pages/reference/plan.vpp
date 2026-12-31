@@ -1,0 +1,89 @@
+# Written by make_reference.py. Do not edit.
+
+with web-ui:
+    page("Plan words", "/plan-words").group("Reference"):
+        hero("Plan words", "Every word of a plan. [How to use them](/plan)")
+
+        section("with people"):
+            subheading("sign-up")
+            text("Who can make an account. nobody means that the app has no accounts.")
+            code("sign-up(anyone)").lang(vpp)
+            subheading("role")
+            text("A kind of person who can do more than others.")
+            code("role(admin)").lang(vpp)
+
+        section("with rules"):
+            subheading("add")
+            text("Who can add rows.")
+            code("add(Invoice).by(signed-in)").lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.by()`",
+                     """owner is who added the row. signed-in is anyone with an account. everyone
+                     needs no account. nobody. Or a role such as admin. A link such as project
+                     means whoever can see that project, and project-owner who added it. Data
+                     such as Member, with a link to the row and one to User, means the people
+                     in it.""")
+            subheading("see")
+            text("Who can see rows, or one field of them.")
+            code("see(Invoice).by(owner, admin)").lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.by()`",
+                     """owner is who added the row. signed-in is anyone with an account. everyone
+                     needs no account. nobody. Or a role such as admin. A link such as project
+                     means whoever can see that project, and project-owner who added it. Data
+                     such as Member, with a link to the row and one to User, means the people
+                     in it.""")
+            subheading("change")
+            text("Who can change rows, or one field of them.")
+            code("change(Invoice, status).by(admin)").lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.by()`",
+                     """owner is who added the row. signed-in is anyone with an account. everyone
+                     needs no account. nobody. Or a role such as admin. A link such as project
+                     means whoever can see that project, and project-owner who added it. Data
+                     such as Member, with a link to the row and one to User, means the people
+                     in it.""")
+            subheading("delete")
+            text("Who can delete rows.")
+            code("delete(Invoice).by(nobody)").lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.by()`",
+                     """owner is who added the row. signed-in is anyone with an account. everyone
+                     needs no account. nobody. Or a role such as admin. A link such as project
+                     means whoever can see that project, and project-owner who added it. Data
+                     such as Member, with a link to the row and one to User, means the people
+                     in it.""")
+            subheading("freeze")
+            text("From this moment nobody can change or delete the row.")
+            code("freeze(Invoice).when(status: paid)").lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.when()`", "The value that freezes the row.")
+            subheading("range")
+            text("The smallest and largest value that is accepted.")
+            code("range(Invoice, amount).from(0)").lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.from()`", "The smallest value.")
+                line("`.to()`", "The largest value.")
+            subheading("must")
+            text("""
+                Something else that must be true. The agent writes a test for it. V++ does not check
+                it.
+            """)
+            code("""
+                must("each invoice number is used once")
+            """).lang(vpp)
+            subheading("decided")
+            text("A choice you made, so that nobody has to guess it or ask again.")
+            code("""
+                decided("When two people change the same invoice, the last one wins")
+            """).lang(vpp)
+
+        section("with pages"):
+            subheading("page")
+            text("A page of the app, and what people can do there.")
+            code("""
+                page("Invoices", "/").shows("my invoices, newest first").lets("add one", "mark one as paid")
+            """).lang(vpp)
+            static-table("Add", "What it means"):
+                line("`.shows()`", "What people see there, in plain words.")
+                line("`.lets()`", "What people can do there, in plain words.")

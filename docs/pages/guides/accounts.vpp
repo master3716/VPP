@@ -1,5 +1,5 @@
 with web-ui:
-    page("Accounts and email", "/accounts").group("Guides"):
+    page("Accounts and email", "/accounts").group("Ready-made apps"):
         hero("Accounts and email", "New passwords, real addresses, sign-in with Google, and email of your own.")
 
         section("Forgotten passwords"):

@@ -73,7 +73,7 @@ def main():
     os.environ.update(PATH=os.pathsep.join(keep), VPP_HOME=str(here / "home"), PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8", VPP_BARE="1", DOCKER_HOST="tcp://127.0.0.1:1")
     for name in ("node", "cargo", "postgres", *([] if sys.platform == "darwin" else ["cc", "gcc", "clang"])):
         assert not shutil.which(name), f"{name} is on this computer, so this test shows nothing"
-    subprocess.run([*VPP, "init", "app"], cwd=here, check=True)
+    subprocess.run([*VPP, "init", "app", "--kind", "app"], cwd=here, check=True)
     for name, text in FILLED.items():  # what someone would write next
         (here / "app" / name).write_text(text, encoding="utf-8")
     session(here / "app", True)

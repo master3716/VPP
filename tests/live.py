@@ -24,7 +24,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from vpp import backend, compiler, deps, pg, pgwire, testing  # noqa: E402
+from vpp import backend, compiler, deps, pg, pgwire, probe, testing, work  # noqa: E402
 
 CACHE = Path(os.environ.get("VPP_LIVE_CACHE") or ROOT / "build" / "check" / "live")
 # Speed of the server does not matter here, speed of the compiler does.
@@ -383,6 +383,62 @@ def places():
         ok("other people can still sign in", tries(lambda i: "2001:db8:1:3::1")[0] == tries(lambda i: "7.7.7.7")[0] == 400)
 
 
+PLAN = """app("Game night")
+data Game: name
+data Table:
+    name: text
+    game: Game
+data Score:
+    table: Table
+    player: text
+    points: int
+with people:
+    sign-up(anyone)
+    role(admin)
+with rules:
+    add(Game).by(admin)
+    see(Game).by(everyone)
+    change(Game).by(admin)
+    delete(Game).by(admin)
+    add(Table).by(admin)
+    see(Table).by(everyone)
+    change(Table).by(admin)
+    delete(Table).by(admin)
+    add(Score).by(admin)
+    see(Score).by(everyone)
+    change(Score).by(admin)
+    delete(Score).by(admin)
+"""
+
+
+def plans():
+    """vpp check on a server that knows nothing about plans."""
+    app = compiler.load(ROOT / "examples" / "game-night" / "main.vpp")
+    compiler.write(compiler.generate(app), CACHE / "app")
+    compiler.cargo(app, CACHE / "app", "backend")
+    here = CACHE / "plan"
+    here.mkdir(exist_ok=True)
+
+    def rows(name, *fields):
+        body = {f: "{%s}" % f for f in fields}
+        at = f"/api/{name}"
+        return {"add": {"send": f"POST {at}", "json": body, "id": "id"}, "see": {"send": f"GET {at}/{{id}}"}, "list": {"send": f"GET {at}"},
+                "change": {"send": f"PUT {at}/{{id}}", "json": body}, "delete": {"send": f"DELETE {at}/{{id}}"}}
+
+    def check(text):
+        with testing.Session(app, CACHE / "app") as s:
+            (here / "main.vpp").write_text(text, encoding="utf-8")
+            (here / "door.json").write_text(json.dumps({
+                "url": f"http://localhost:{s.port}", "ready": "/ready",
+                "people": {"join": [{"send": "POST /api/auth/register", "json": {"name": "{name}", "email": "{email}", "password": "{password}"}, "keep": {"user_id": "id"}}], "roles": {"admin": []}},
+                "data": {"Game": rows("games", "name"), "Table": rows("tables", "name", "game"), "Score": rows("scores", "table", "player", "points")}}), encoding="utf-8")
+            return probe.check(work.of(here / "main.vpp"), here)[0]
+    got = check(PLAN)
+    ok("a server keeps its plan", len(got) > 40 and all(r.state == "holds" for r in got), "\n".join(f"{r.state} {r.rule}: {r.what} | {r.sent} | {r.got}" for r in got if r.state != "holds") + f"\n{len(got)} results")
+    got = [r for r in check(PLAN.replace("see(Game).by(everyone)", "see(Game).by(signed-in)").replace("range", "")) if r.state != "holds"]
+    ok("a plan that is stricter than the server fails", [(r.state, r.rule) for r in got] == [("broken", "see(Game).by(signed-in)")], [(r.rule, r.what) for r in got])
+
+
 def accounts():
     """Passwords, links in emails and Google, the way a browser and an attacker use them."""
     app = everything_app()
@@ -461,7 +517,7 @@ def accounts():
 
 if __name__ == "__main__":
     deps.known()
-    for part in sys.argv[1:] or ("data", "everything", "accounts", "files", "terminal", "post", "places"):
-        {"data": data, "everything": everything, "accounts": accounts, "files": files, "terminal": terminal, "post": post, "places": places}[part]()
+    for part in sys.argv[1:] or ("data", "everything", "accounts", "files", "terminal", "post", "places", "plans"):
+        {"data": data, "everything": everything, "accounts": accounts, "files": files, "terminal": terminal, "post": post, "places": places, "plans": plans}[part]()
     print("\nFAILED" if bad else "\nLive servers behave.")
     sys.exit(bool(bad))

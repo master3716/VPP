@@ -1,5 +1,5 @@
 with web-ui:
-    page("Say it in words", "/words").group("Guides"):
+    page("Say it in words", "/words").group("Ready-made apps"):
         hero("Say it in words",
              """When no word of the language does what you want, write a sentence. The AI turns it
              into code once, and the lockfile keeps it.""")

@@ -1,0 +1,50 @@
+app("Projects", "Teams write down what they still have to do, and what it costs")
+
+data User: name, email
+
+data Project:
+    title: text
+    budget: number
+    phase: planned | active | closed = planned
+
+data Member:
+    project: Project
+    person: User
+
+data Task:
+    project: Project
+    title: text
+    notes: long
+    points: int
+    done: bool
+
+with people:
+    sign-up(invited)
+    role(admin)
+
+with rules:
+    see(User).by(signed-in)
+    see(User, email).by(owner, admin)
+    change(User).by(owner)
+
+    add(Project).by(signed-in)
+    see(Project).by(owner, Member, admin)
+    see(Project, budget).by(owner, admin)
+    change(Project).by(owner)
+    change(Project, phase).by(owner, admin)
+    delete(Project).by(owner)
+    freeze(Project).when(phase: closed)
+    range(Project, budget).from(0)
+
+    add(Member).by(project-owner)
+    see(Member).by(project)
+    change(Member).by(nobody)
+    delete(Member).by(project-owner)
+
+    add(Task).by(project)
+    see(Task).by(project)
+    see(Task, notes).by(owner)
+    change(Task).by(project)
+    delete(Task).by(owner, project-owner)
+    range(Task, points).from(1).to(100)
+    must("a closed project shows who closed it")

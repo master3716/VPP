@@ -12,7 +12,7 @@
           "patterns": [{ "name": "constant.character.escape.vpp", "match": "\\\\." }]
         },
         {
-          "match": "^(with)\\s+(backend|web-ui|helm|tui)\\b",
+          "match": "^(with)\\s+(people|rules|pages|backend|web-ui|helm|host|tui|tests)\\b",
           "captures": { "1": { "name": "keyword.control.vpp" }, "2": { "name": "entity.name.namespace.vpp" } }
         },
         {

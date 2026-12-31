@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from vpp import agents, agree, broker, cli, colors, compiler, deps, keywords, library, parts, pg, pick, race, resolve, review, testing
+from vpp import agents, agree, broker, cli, colors, compiler, deps, draft, keywords, library, parts, pg, pick, race, resolve, review, testing
 from vpp import __version__, editor, project, update
 from vpp.parser import VppError
 
@@ -135,7 +135,7 @@ class Projects(Base):
         return out.getvalue()
 
     def test_every_kind_needs_no_ai_and_compiles(self):
-        for kind in project.KINDS:
+        for kind in ("app", "site", "tui"):
             self.quiet("my-" + kind, kind)
             app = compiler.load(self.dir / ("my-" + kind) / "main.vpp", pending_ok=True)
             self.assertEqual(app.pending, [])
@@ -829,7 +829,8 @@ class Words(Base):
     def test_every_example_in_the_docs_is_valid(self):
         from vpp.parser import Data, Field, Loc, Program, logical_lines, parse_block
         at = Loc("x", 1)
-        prog = Program(Path("x"), data={n: Data(n, [Field("title", "text", [], False, None, at)], at) for n in ("Task", "User", "Score")})
+        prog = Program(Path("x"), data={n: Data(n, [Field("title", "text", [], False, None, at)], at) for n in ("Task", "User", "Score", "Invoice")})
+        prog.data["Invoice"].fields.append(Field("status", "choice", ["open", "paid"], False, None, at))
         for (target, name), k in keywords.KEYWORDS.items():
             with self.subTest(f"{target} {name}"):
                 if name == "test":
@@ -876,7 +877,7 @@ class Docs(Base):
 
     def test_tutorial_is_a_working_app(self):
         parts = [c if c.startswith(("app", "with")) else "with web-ui:\n    " + c.replace("\n", "\n    ")
-                 for page, _, c in self.blocks() if page == "/tutorial"]
+                 for page, _, c in self.blocks() if page == "/ready-made"]
         app = compiler.load(self.script("\n\n".join(parts)), pending_ok=True)
         self.assertEqual([r.kind for r in app.pending], ["rust", "edit", "extra"])
         for r in app.pending:
@@ -889,7 +890,13 @@ class Docs(Base):
         extra["User"] = "data User: email, password\n"
         n = 0
         for page, loc, code in self.blocks():
-            if page in ("/tutorial", "/backend", "/web-ui", "/helm", "/host", "/tui", "/tests", "/shared"):
+            if page in ("/", "/plan-words"):  # parts of a plan
+                continue
+            if re.search(r"^with (people|rules|pages):", code, re.M):  # a plan
+                with self.subTest(str(loc)):
+                    draft.read(code)
+                continue
+            if page in ("/ready-made", "/plan", "/backend", "/web-ui", "/helm", "/host", "/tui", "/tests", "/shared"):
                 continue
             with self.subTest(str(loc)):
                 n += 1

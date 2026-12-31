@@ -147,7 +147,7 @@ jobs:
           test "$(cat ~/.bashrc ~/.bash_profile ~/.zshrc ~/.profile 2>/dev/null | grep -c '\.vpp/bin')" = 1
           export PATH="$HOME/.vpp/bin:$PATH"
           test "$(vpp --version)" = "V++ ${GITHUB_REF_NAME#v}"
-          cd "$RUNNER_TEMP" && vpp init hello && cd hello && vpp check
+          cd "$RUNNER_TEMP" && vpp init hello --kind app && cd hello && vpp check
       - name: Install the way the docs say, twice, because the second time is an update
         if: runner.os == 'Windows'
         shell: pwsh
@@ -158,7 +158,7 @@ jobs:
           if ($mine.Count -ne 1) { throw "PATH is wrong" }
           cd $env:RUNNER_TEMP
           vpp --version
-          vpp init hello
+          vpp init hello --kind app
           cd hello
           vpp check
           if ($LASTEXITCODE) { exit 1 }

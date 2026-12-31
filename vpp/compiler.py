@@ -7,7 +7,8 @@ from pathlib import Path
 
 from . import backend, deploy, deps, helm, host, resolve, tui, web
 from .app import App
-from .parser import VppError, parse_file
+from .parser import PLAN, VppError, parse_file
+from .plan import is_plan
 
 MAP = ".vpp-map.json"
 
@@ -18,7 +19,10 @@ def lock_path(src):
 
 def load(src, ask=None, pending_ok=False):
     src = Path(src)
-    app = App(parse_file(src))
+    prog = parse_file(src)
+    if is_plan(prog):
+        raise VppError(f"{src.name} is a plan, and this command is for ready-made apps", prog.targets[next(t for t in PLAN if t in prog.targets)][0], "for a plan there are vpp plan, vpp build, vpp check and vpp run")
+    app = App(prog)
     lock = resolve.Lock(lock_path(src))
     app.values, app.pending = resolve.resolve(app.requests, lock, ask, pending_ok)
     app.lock = lock

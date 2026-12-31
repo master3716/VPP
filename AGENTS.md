@@ -4,9 +4,17 @@ This file is for anyone who changes V++ itself, person or agent. To *use* V++, r
 
 ## What V++ is
 
-A declarative language, simpler than Python, whose compiler has an AI model inside. One script becomes a Rust server with PostgreSQL, a React site, a Helm chart or a terminal app. The bet: V++ is to vibecoding what C was to assembly.
+The structure between what someone says to an AI and the code that comes out. A short file, the **plan**, says what an app stores, who may do what, and its pages. V++ asks about what is missing, an agent writes the app in any language, and `vpp check` signs in as different people and tries to break every rule.
 
-These ideas come from the owner and decide every design question:
+Prompting has no structure, so a beginner and an expert get very different apps from the same model. V++ should close that gap without lowering the ceiling. That is the reason for every plan feature:
+
+1. **People decide, V++ asks.** A guess is never silent. What nobody decided stays visibly open.
+2. **Questions come from code** (`gaps.py`), not from an AI. Everyone gets the same ones. Five good questions, not a form.
+3. **The code is theirs.** Any language, nothing from V++ in it.
+4. **Believe what happened, not what the app says.** "Refused" counts only when the same request works for someone who may. A false alarm is as bad as a missed hole.
+5. **A plan fits on one page**, and someone who cannot program can read it.
+
+V++ can also write an app itself. Those are the **ready-made apps**: one script becomes a Rust server with PostgreSQL, a React site, a Helm chart or a terminal app. They came first, and they keep working. These ideas decide questions about them:
 
 1. **Same script, same program.** On any computer, byte for byte. The AI is asked once for each open word, and the lockfile keeps the answer.
 2. **Nothing ships until agents agree.** Three reviewers approve all AI-written code, and four compiles must match. No option skips this.
@@ -18,6 +26,7 @@ These ideas come from the owner and decide every design question:
 
 ```sh
 python -m vpp run examples/todo-tui.vpp     # use the compiler from this folder
+python -m vpp check examples/training      # check an app against its plan
 python tools/check.py --fast                # tests and lint, about a minute
 python tools/check.py                       # everything, with the real compilers
 python tools/check.py --fix                 # also rewrite the reference pages and docs/index.html
@@ -25,7 +34,23 @@ python tools/check.py --fix                 # also rewrite the reference pages a
 
 Python 3.10 or newer, **standard library only**. `vpp` must start without `pip install`. Node.js, Rust and PostgreSQL are downloaded when missing (`vpp/deps.py`).
 
-## How a script becomes a program
+## How a plan becomes an app
+
+`parser.py` → `plan.py` (checks it) → `gaps.py` (what is missing) → `draft.py` (the brief) → the agent → `probe.py` (tries the rules on the running app). `work.py` holds the commands.
+
+| File | What it does |
+| --- | --- |
+| `vpp/plan.py` | What the rules mean. `is_plan` decides between a plan and a ready-made app |
+| `vpp/gaps.py` | The questions. The first choice is the careful one, and it must never make an app useless |
+| `vpp/draft.py` | The prompt that turns a sentence into a plan, the plan in plain words, the brief, and the text of `VPP.md` |
+| `vpp/probe.py` | Reads `door.json`, starts the app, makes people, and tries every rule |
+| `vpp/work.py` | `vpp plan`, `check`, `build` and `run` for plans |
+| `tests/plan/` | An app with 16 mistakes that `LEAK=name` switches on. `tests/test_plan.py` says which rule must catch each |
+| `examples/training/` | A plan with the app that belongs to it |
+
+**Add a rule.** `keywords.py` → `read_rules` in `plan.py` → a question in `gaps.py` if people forget it → `in_words` in `draft.py` → a check in `probe.py` → a new mistake in `tests/plan/app.py` that it must catch → `docs/pages/plans/plan.vpp`.
+
+## How a script becomes a ready-made app
 
 `parser.py` → `app.py` (checks it all, collects the open words) → `resolve.py` (asks the AI, checks the answer, locks it) → `web.py`, `backend.py`, `helm.py`, `tui.py` (write the code) → `review.py` (the gate) → `compiler.py` (runs the real compilers).
 
@@ -70,7 +95,7 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 
 ## Recipes
 
-**Add a word.** `keywords.py` (with `summary` and `example`) → its generator → runtime code if it draws something → a group in `docs/make_reference.py` → a test. For a terminal word, add it to `tests/everything/terminal.vpp` too. For web parts, add it to `parts.WEB`.
+**Add a word for ready-made apps.** `keywords.py` (with `summary` and `example`) → its generator → runtime code if it draws something → a group in `docs/make_reference.py` → a test. For a terminal word, add it to `tests/everything/terminal.vpp` too. For web parts, add it to `parts.WEB`.
 
 **Change a ready-made part.** Edit `lib.tsx` or `parts.rs`. Users who changed that part with `.edit()` keep their copy, so never remove what a copy imports from `../lib`, or calls on the server.
 
@@ -104,4 +129,6 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 
 ## Known gaps
 
+- `vpp check` was tried on our own apps only. `tests/live.py plans` runs it on a server that V++ made.
+- `vpp build` with a plan opens a real agent, and that was tested without one: only the command and the brief are.
 - Claude is the agent we support. The others are best effort: real sign-ins were not tested for each of them.

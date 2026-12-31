@@ -1,5 +1,5 @@
 with web-ui:
-    page("The gate", "/gate").group("How it works"):
+    page("The gate", "/gate").group("Ready-made apps"):
         hero("The gate",
              """Rust does not let unsafe memory through. V++ does not let through code that
              agents disagree about.""")

@@ -8,10 +8,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
-from . import __version__, compiler, keywords, library, resolve, review
+from . import __version__, compiler, gaps, keywords, library, resolve, review
 from .app import App, walk
 from .icons import ICONS
 from .parser import Loc, Name, VppError, parse_file
+from .plan import WORDS, Plan, is_plan
 from .project import includes, main_of
 
 TOP = {
@@ -20,7 +21,8 @@ TOP = {
     "include": ('include("$1.vpp")', "Adds another file."),
     "UI": ("UI.", "A rule for the whole app."),
 }
-WITH = {"backend": "A server.", "web-ui": "A web app or a website.", "helm": "A Helm chart for Kubernetes.", "tui": "A terminal app.", "host": "Puts the app online on one server, with HTTPS and backups.", "tests": "What must be true of the app. Every build checks it."}
+WITH = {"people": "Who uses the app, in a plan.", "rules": "Who may do what, in a plan. vpp check tries to break every one.", "pages": "What people see and do, in a plan.",
+        "backend": "A server.", "web-ui": "A web app or a website.", "helm": "A Helm chart for Kubernetes.", "tui": "A terminal app.", "host": "Puts the app online on one server, with HTTPS and backups.", "tests": "What must be true of the app. Every build checks it."}
 KIND = {"keyword": 14, "snippet": 15, "method": 2, "class": 7, "field": 5, "value": 12, "file": 17, "color": 16}
 DUMMY = {"style": library.STYLES["plain"], "rust": {"code": "Ok(json!(null))", "notes": ""},
          "widget": {"code": "export default function Widget() { return null; }", "notes": ""},
@@ -69,6 +71,13 @@ class Doc:
             for s in block:
                 if main == self.path or s.loc.file == self.label:
                     self.check_line(s, target)
+        if is_plan(prog) and not self.problems:
+            try:
+                for q in gaps.questions(Plan(prog)):
+                    self.add(VppError(q.ask, q.loc, "The plan does not say this yet. Run vpp plan."), 3)
+            except VppError as e:
+                self.add(e)
+            return
         if self.problems or not prog.targets:
             return  # a file that is only included by others has no targets
         try:
@@ -203,7 +212,7 @@ def complete(doc, line, col):
     if m and re.search(r"[)\w]\.\w*$", now) and re.sub(r'"[^"]*"', "", now).count("(") == re.sub(r'"[^"]*"', "", now).count(")"):
         k = keywords.KEYWORDS.get((target, m[1]))
         used = re.findall(r"\)\.(\w+)", now)
-        return [item(x, "method", keywords.MODS[x].summary, insert=call(x, keywords.MODS[x].sig)) for x in (k.mods if k else ()) if x not in used]
+        return [item(x, "method", keywords.mod(target, x).summary, insert=call(x, keywords.mod(target, x).sig)) for x in (k.mods if k else ()) if x not in used]
     if target == "data" or re.match(r"data\s+\w+\s*:", now):
         if re.search(r":\s*\w*$", now):
             return [item(t, "class", d) for t, d in {**keywords.TYPES, "list(text)": "Many values. Also list(int), list(date) or choices such as list(red | green)."}.items()] + [item(n, "class", "a link to a row") for n in data]
@@ -220,6 +229,9 @@ def complete(doc, line, col):
         if sig and sig.name in ("form", "button"):
             out += [item(x, "value", sort="0") for x in (("login", "register") if sig.name == "form" else ("login", "logout"))]
         last = re.search(r"([\w]+)\([^()]*$", now)
+        if target == "rules" and last and last[1] == "by":
+            roles = re.findall(r"^\s+role\((\w[\w-]*)\)", doc.project_text(), re.M)
+            return [item(x, "value", sort="0") for x in (*WORDS, *roles)] + out
         spec = keywords.MODS.get(last[1]).sig if last and last[1] in keywords.MODS else sig.sig if sig else ""
         if spec.startswith("icon:icon") and "," not in now:
             out = [item(x, "value", "icon", sort="0") for x in ICONS]
@@ -253,7 +265,7 @@ def hover(doc, line, col):
     text = doc.lines[line] if line < len(doc.lines) else ""
     parts = []
     if word.startswith("."):
-        rule = keywords.UI_RULES.get(bare) if text.strip().startswith("UI") else keywords.MODS.get(bare)
+        rule = keywords.UI_RULES.get(bare) if text.strip().startswith("UI") else keywords.MODS.get(f"{target}/{bare}") or keywords.MODS.get(bare)
         if rule:
             parts.append(f"**.{bare}()**\n\n{rule.summary}")
     elif word.startswith('"'):

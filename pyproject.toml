@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vpp-lang"
-version = "0.4.3"
-description = "V++: a declarative language with an AI model as part of its compiler"
+version = "0.5.0"
+description = "V++: say what you want, decide what matters, and check that the app keeps it"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []

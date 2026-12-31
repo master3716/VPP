@@ -1,5 +1,5 @@
 with web-ui:
-    page("Your editor", "/editors").group("Guides"):
+    page("Your editor", "/editors").group("More"):
         hero("Your editor",
              """V++ comes with a language server, so your editor knows the language as well as
              the compiler does.""")

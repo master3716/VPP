@@ -1,7 +1,20 @@
 with web-ui:
-    page("What does not work yet", "/limits").group("How it works"):
-        hero("What does not work yet", "This is version 0.4. These are the gaps to know about.")
+    page("What does not work yet", "/limits").group("More"):
+        hero("What does not work yet", "This is version 0.5. These are the gaps to know about.")
             .picture("images/vee-oops.svg", "Vee the monkey covering her eyes")
+        section("Plans"):
+            list("""**Passing is not proof.** The check tries your rules with real requests. It does
+                 not look for other kinds of holes. [What it cannot see](/check#what-it-cannot-see)""",
+                 """**New.** Plans came with 0.5. The check was tried on our own test apps, with 16
+                 mistakes put in on purpose, and on a server made by V++. It has not been tried on
+                 apps from other people yet.""",
+                 """**The whole way with a real agent** was tried in parts, and not yet from the first
+                 sentence to the finished app.""",
+                 "**One file.** `vpp plan` can only change a plan that is in one file.",
+                 """**Your agent can cheat.** It writes `door.json` itself. V++ names addresses that it
+                 leaves out, but does not find all of them.""")
+
+        subheading("Ready-made apps")
         list(
             """**Links to users.** A field cannot link to the login data. Use `.owned()` to give
             each user their own rows.""",

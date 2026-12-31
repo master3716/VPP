@@ -1,5 +1,5 @@
 with web-ui:
-    page("Find out why", "/why").group("How it works"):
+    page("Find out why", "/why").group("Ready-made apps"):
         hero("Find out why", "Generated code should never be a mystery.")
 
         section("What did it decide for me?"):

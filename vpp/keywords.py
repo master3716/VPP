@@ -32,6 +32,13 @@ TUI = LAYOUT + ("edit",)
 WORKLOAD = ("env", "secret", "resources", "run", "needs")
 
 MODS = {
+    "rules/by": Mod("*who:who", "owner is who added the row. signed-in is anyone with an account. everyone needs no account. nobody. Or a role such as admin. "
+                    "A link such as project means whoever can see that project, and project-owner who added it. Data such as Member, with a link to the row and one to User, means the people in it."),
+    "rules/when": Mod("", "The value that freezes the row.", "*"),
+    "rules/from": Mod("least:amount", "The smallest value."),
+    "rules/to": Mod("most:amount", "The largest value."),
+    "pages/shows": Mod("*what:str", "What people see there, in plain words."),
+    "pages/lets": Mod("*what:str", "What people can do there, in plain words."),
     "style": Mod("word:str", "Gives this element and everything in it a look, by name."),
     "align": Mod("side:start|center|end", "Aligns the content."),
     "pool": Mod("size:int", "Most database connections open at once. Default 10."),
@@ -98,7 +105,19 @@ MODS = {
     "none": Mod("", "There is no such row."),
 }
 
+_WHO = ("by",)
 _K = [
+    Keyword("people", "sign-up", "who:anyone|invited|nobody", "Who can make an account. nobody means that the app has no accounts.", "sign-up(anyone)"),
+    Keyword("people", "role", "name:name", "A kind of person who can do more than others.", "role(admin)"),
+    Keyword("rules", "add", "data:data", "Who can add rows.", "add(Invoice).by(signed-in)", _WHO),
+    Keyword("rules", "see", "data:data field:name?", "Who can see rows, or one field of them.", "see(Invoice).by(owner, admin)", _WHO),
+    Keyword("rules", "change", "data:data field:name?", "Who can change rows, or one field of them.", "change(Invoice, status).by(admin)", _WHO),
+    Keyword("rules", "delete", "data:data", "Who can delete rows.", "delete(Invoice).by(nobody)", _WHO),
+    Keyword("rules", "freeze", "data:data", "From this moment nobody can change or delete the row.", "freeze(Invoice).when(status: paid)", ("when",)),
+    Keyword("rules", "range", "data:data field:name", "The smallest and largest value that is accepted.", "range(Invoice, amount).from(0)", ("from", "to")),
+    Keyword("rules", "must", "what:str", "Something else that must be true. The agent writes a test for it. V++ does not check it.", 'must("each invoice number is used once")'),
+    Keyword("rules", "decided", "what:str", "A choice you made, so that nobody has to guess it or ask again.", 'decided("When two people change the same invoice, the last one wins")'),
+    Keyword("pages", "page", "name:str path:str?", "A page of the app, and what people can do there.", 'page("Invoices", "/").shows("my invoices, newest first").lets("add one", "mark one as paid")', ("shows", "lets")),
     Keyword("backend", "postgres", "", "Uses a PostgreSQL database. Added for you when something needs it.",
             "postgres().pool(20)", ("pool",)),
     Keyword("backend", "rabbitmq", "", "Uses RabbitMQ. Added for you when something needs it.", "rabbitmq()"),
@@ -295,14 +314,21 @@ TYPES = {
 LIST_TYPES = {"ints": "Many whole numbers. Only for compute, where list(int) means the same.", "numbers": "Many numbers. Only for compute, where list(number) means the same."}
 
 
+def mod(target, name):
+    """What an extra means. The same word can mean something else in a plan."""
+    return MODS.get(f"{target}/{name}") or MODS[name]
+
+
 def suggest(word, options):
     m = difflib.get_close_matches(str(word), [str(o) for o in options], 1)
     return f"did you mean {m[0]!r}?" if m else None
 
 
 def _fits(v, t, prog):
-    if t == "any":
+    if t == "any" or t == "who" and isinstance(v, Name):
         return True
+    if t == "amount":
+        return type(v) in (int, float)
     if t == "str":
         return isinstance(v, str)
     if t == "int":
@@ -318,7 +344,7 @@ def _fits(v, t, prog):
     return isinstance(v, Name) and v.text in t.split("|")
 
 
-WANT = {"str": "text in quotes", "int": "a whole number", "name": "a field name", "icon": "the name of an icon, such as trash", "rate": "a rate such as 5 per minute",
+WANT = {"who": "who may do it, such as owner or signed-in", "amount": "a number", "str": "text in quotes", "int": "a whole number", "name": "a field name", "icon": "the name of an icon, such as trash", "rate": "a rate such as 5 per minute",
         "duration": "a length of time such as 7 days", "range": "a range such as 2 to 10", "size": "a size such as 5gb"}
 
 
@@ -397,7 +423,7 @@ def check_stmt(s, target, prog):
         if key[1] and s.head not in ("table", "cards"):
             raise VppError(".edit needs a sentence that says what to change", m.loc, '.edit("put the button on the right")')
         seen.add(key)
-        spec = MODS[m.name]
+        spec = mod(target, m.name)
         check_args(f".{m.name}", spec.sig, spec.kwargs, m, m.loc, prog)
     for c in s.block:
         check_stmt(c, target, prog)

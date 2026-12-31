@@ -1,17 +1,129 @@
 <div align="center">
 
-<img src="brand/banner.png" alt="V++. Say what you want. Get code built for speed. With Vee, the purple monkey." width="820">
+<img src="brand/banner.png" alt="V++. Say what you want. Decide what matters. Prove it. With Vee, the purple monkey." width="820">
 
 # V++
 
-A small language that is simpler than Python, with an AI model inside its compiler.<br>
-One script becomes a web app, a website, a Helm chart or a terminal app.
+AI can write your app. V++ makes sure that <b>you</b> made the decisions, and that the app keeps them.
 
-[![Same program everywhere](https://github.com/master3716/VPP/actions/workflows/same.yml/badge.svg)](https://github.com/master3716/VPP/actions/workflows/same.yml)
+[![Check](https://github.com/master3716/VPP/actions/workflows/check.yml/badge.svg)](https://github.com/master3716/VPP/actions/workflows/check.yml)
 
-[Quick start](#quick-start) · [What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [The gate](#code-that-agents-disagree-on-doesnt-ship) · [The race](#the-fastest-language-wins) · [Editors](#your-editor-knows-it-too) · [Docs](https://master3716.github.io/VPP/) · [Spec](SPEC.md)
+[Quick start](#quick-start) · [Why](#why) · [The plan](#the-plan) · [The questions](#it-asks-what-you-did-not-say) · [The check](#it-tries-to-break-your-app) · [Ready-made apps](#ready-made-apps) · [Docs](https://master3716.github.io/VPP/)
 
 </div>
+
+```console
+$ vpp plan "my football team says who comes to training. Only coaches plan the sessions"
+$ vpp build      # your coding agent writes the app, in any language
+$ vpp check      # V++ signs in as different people and tries to break every rule
+
+BROKEN see(User, phone).by(owner, coach)
+         main.vpp:24: Ben, with an account, saw the phone of Ann's account
+         request  GET /api/users
+```
+
+## Why
+
+Ask an AI for an app and you get one. How good it is depends on what you knew to ask. Someone with experience says who may see what. Someone without never hears that there was a question. That gap is the problem, and better models hide it instead of closing it: they guess, and you never see the guess.
+
+V++ puts one short file between what you say and the code. It asks about what is missing, and then it checks that the running app does what the file says.
+
+```mermaid
+flowchart LR
+    A[Your words] --> B[The plan]
+    B --> C{Something missing?}
+    C -- V++ asks you --> B
+    C -- no --> D[Your agent writes normal code]
+    D --> E{V++ tries to break it}
+    E -- broken --> D
+    E -- holds --> F[Done]
+```
+
+## The plan
+
+You can read it in a minute, and it says everything that matters:
+
+```python
+data Answer:
+    session: Session
+    player: User
+    coming: yes | no
+    note: text?
+
+with people:
+    sign-up(invited)
+    role(coach)
+
+with rules:
+    add(Session).by(coach)
+    freeze(Session).when(status: done)
+    see(Answer).by(session)                # whoever can see the training
+    see(Answer, note).by(owner, coach)     # but why I can't come is not for everyone
+    change(Answer).by(owner)
+```
+
+The code belongs to you. It is normal code in any language, with nothing from V++ in it. The [whole example](examples/training) is a plan, a Node.js app and one more small file.
+
+## It asks what you did not say
+
+```console
+It looks private, and more people can see the rest.
+Who can see the phone of an account?
+> Only the person themself and every coach
+  Everyone who can see the rest
+  I don't know yet
+```
+
+The questions come from fixed rules and not from an AI, so everybody gets the same ones, beginner or not. Your answers become lines in the plan. [All questions](https://master3716.github.io/VPP/#/questions)
+
+## It tries to break your app
+
+`vpp check` starts the app, makes accounts for Ann, Ben and one person for each role, and sends real requests: 180 for the example. It looks at what happened, and not at what the app says:
+
+```console
+BROKEN delete(Project).by(owner)
+         main.vpp:35: Ben, with an account, deleted Ann's project
+         request  DELETE /projects/360635944
+         answer   403 {"error": "not yours"}
+```
+
+This app said no, and deleted the project anyway. And when a request is refused for *everyone*, V++ calls that unproven and not safe, because the address may just be wrong.
+
+We put 16 mistakes into a test app, one at a time: a list that shows everyone's rows, a hidden field that is still sent, a paid row that can be changed. It found all 16, and reported nothing on the app without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
+
+It also works on [an app that you have already](https://master3716.github.io/VPP/#/existing).
+
+## Quick start
+
+Linux and Mac:
+
+```sh
+curl -fsSL https://master3716.github.io/VPP/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://master3716.github.io/VPP/install.ps1 | iex
+```
+
+This puts one program, `vpp`, on your PATH. It needs no admin rights and no Python. `vpp update` gets newer versions later. Then:
+
+```sh
+vpp compiler agent         # once: choose Claude Code, Codex, Gemini or another agent
+vpp init my-app
+cd my-app
+vpp plan "what you want"
+vpp build
+```
+
+Already in Claude Code or another agent? `vpp init` also makes a `VPP.md` that tells it how to work: ask the open questions, never answer for you, and be done only when `vpp check` says so.
+
+# Ready-made apps
+
+V++ can also write an app itself, from a script with fixed words. This is how V++ started, and scripts from before 0.5 work as they did. One script becomes a web app, a website, a Helm chart or a terminal app.
+
+[What it can build](#what-it-can-build) · [How it stays the same](#same-script-same-program) · [The gate](#code-that-agents-disagree-on-doesnt-ship) · [The race](#the-fastest-language-wins) · [Editors](#your-editor-knows-it-too) · [Spec](SPEC.md)
 
 ![A task board made with V++](docs/images/board.png)
 
@@ -194,35 +306,21 @@ error: app.vpp:4: unknown keyword 'buton' in web-ui
     hint: did you mean 'button'?
 ```
 
-## Quick start
-
-Linux and Mac:
+## Start one
 
 ```sh
-curl -fsSL https://master3716.github.io/VPP/install.sh | sh
-```
-
-Windows, in PowerShell:
-
-```powershell
-irm https://master3716.github.io/VPP/install.ps1 | iex
-```
-
-This puts one program, `vpp`, on your PATH. It needs no admin rights and no Python. `vpp update` gets newer versions later. Then, in any folder:
-
-```sh
-vpp init my-app    # makes the folders and files of a project
+vpp init my-app --kind app    # or --kind site, or --kind tui
 cd my-app
-vpp run            # builds it and starts it on http://localhost:8080
+vpp run                       # builds it and starts it on http://localhost:8080
 ```
 
-You don't have to install anything else. If Node.js, Rust, a C compiler or PostgreSQL is missing, `vpp` downloads it into its own folder and leaves the rest of your computer alone. `vpp init --kind site` starts a website and `--kind tui` a terminal app.
+You don't have to install anything else. If Node.js, Rust, a C compiler or PostgreSQL is missing, `vpp` downloads it into its own folder and leaves the rest of your computer alone.
 
 The first build takes a few minutes. To use a PostgreSQL of your own, set `DATABASE_URL`. Queues and email work without installing anything too.
 
 ## Choose your agent
 
-The starter app uses only built-in words, so it needs no AI. For your own words, pick the agent that does the AI's part:
+This agent writes your plans and builds your apps. In ready-made apps it writes the code for your own words:
 
 ```console
 $ vpp compiler agent
@@ -244,6 +342,7 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 
 | Script | What it makes |
 | --- | --- |
+| [training](examples/training) | **A plan** with its app: who comes to training? |
 | [login.vpp](examples/login.vpp) | Sign in, register and a private page |
 | [tasks.vpp](examples/tasks.vpp) | The full web app above, with a Helm chart |
 | [game-night](examples/game-night) | Leaderboards for board games, with admins for the app and for each table |
@@ -258,12 +357,14 @@ It helps you sign in, lets you pick a model, and checks that it works before sav
 
 **[Read the docs](https://master3716.github.io/VPP/)**
 
-They have a tutorial, a cheat sheet, recipes, guides to [testing](https://master3716.github.io/VPP/#/testing), [going online](https://master3716.github.io/VPP/#/online), [plain-word changes](https://master3716.github.io/VPP/#/words) and [terminal apps](https://master3716.github.io/VPP/#/terminal), and a reference that shows the real code each word becomes. The site is [written in V++](docs/main.vpp), with one file for each page, and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
+They have a tutorial, the [language of plans](https://master3716.github.io/VPP/#/plan), a cheat sheet, recipes, guides to [testing](https://master3716.github.io/VPP/#/testing), [going online](https://master3716.github.io/VPP/#/online), [plain-word changes](https://master3716.github.io/VPP/#/words) and [terminal apps](https://master3716.github.io/VPP/#/terminal), and a reference that shows the real code each word becomes. The site is [written in V++](docs/main.vpp), with one file for each page, and its search, page outline and dark mode come from two rules: `UI.layout(docs)` and a palette with `dark:`. To read it offline, download [docs/index.html](docs/index.html) and open it in a browser.
 
 ## Status
 
-V++ 0.4 is an early prototype. The main gaps:
+V++ 0.5 is an early prototype. The main gaps:
 
+- Plans are new. The check has not been tried on apps from other people yet, and the whole way with a real agent only in parts.
+- `vpp check` tries the rules of your plan. It does not look for other kinds of holes.
 - Claude is the agent that is tested and supported. The others are best effort.
 - Tests cover servers, not pages or terminal apps.
 - Files are kept in the database, up to 10 MB each, and backups stay on your server until you copy them.
@@ -272,7 +373,7 @@ V++ 0.4 is an early prototype. The main gaps:
 
 To work on V++ itself, start with [AGENTS.md](AGENTS.md). It is for people and for coding agents, and `python tools/check.py` runs every check.
 
-Run the tests with `python -m unittest discover tests`. To make a release, change the version in `vpp/__init__.py` and `pyproject.toml`, then push a tag such as `v0.4.1`, or make the release on GitHub. GitHub builds the programs for every system and tests the installers.
+Run the tests with `python -m unittest discover tests`. To make a release, change the version in `vpp/__init__.py` and `pyproject.toml`, then push a tag such as `v0.5.0`, or make the release on GitHub. GitHub builds the programs for every system and tests the installers.
 
 ## Meet Vee
 

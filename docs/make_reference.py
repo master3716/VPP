@@ -12,7 +12,8 @@ from wrap import wrap  # noqa: E402
 from vpp import compiler  # noqa: E402
 from vpp.app import walk  # noqa: E402
 from vpp.icons import GROUPS as ICON_GROUPS  # noqa: E402
-from vpp.keywords import KEYWORDS, LIST_TYPES, MODS, TYPES, UI_RULES, WANT  # noqa: E402
+from vpp.keywords import KEYWORDS, LIST_TYPES, MODS, TYPES, UI_RULES, WANT, mod  # noqa: E402
+from vpp.parser import PLAN  # noqa: E402
 from vpp.parser import source  # noqa: E402
 from vpp.library import PALETTES, STYLES  # noqa: E402
 
@@ -148,7 +149,7 @@ for target, (title, path, intro, groups) in PAGES.items():
             if own:
                 out.append('            static-table("Add", "What it does"):')
                 for m in own:
-                    s = MODS[m]
+                    s = mod(target, m)
                     extra = "".join(f" `{x}:` {ARGS[x]}" for x in s.kwargs.split() if x in ARGS and s.kwargs != "*")
                     out.append(f"                line({q('`.' + m + '()`')}, {q(s.summary + extra)})")
             if (target, n) in real and n not in ("line", "tab"):
@@ -156,6 +157,15 @@ for target, (title, path, intro, groups) in PAGES.items():
                 out += ['            details("What it becomes"):', f"                text({q(f'This line from `examples/{ex}`:')})",
                         f"                code({q(line)}).lang(vpp)", f"                code({q(code)}).lang({lang}).title({q(where)})"]
     write(title.lower(), out)
+
+out = ['    page("Plan words", "/plan-words").group("Reference"):', '        hero("Plan words", "Every word of a plan. [How to use them](/plan)")']
+for t in PLAN:
+    out.append(f"        section({q('with ' + t)}):")
+    for (target, n), k in KEYWORDS.items():
+        if target == t:
+            out += [f"            subheading({q(n)})", f"            text({q(k.summary)})", f"            code({q(k.example)}).lang(vpp)"]
+            out += ['            static-table("Add", "What it means"):'] * bool(k.mods) + [f"                line({q('`.' + m + '()`')}, {q(mod(t, m).summary)})" for m in k.mods]
+write("plan", out)
 
 out = ['    page("Shared", "/shared").group("Reference"):',
         '        hero("Shared words", "Words that work in more than one place.")',

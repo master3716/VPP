@@ -1,5 +1,5 @@
 with web-ui:
-    page("Terminal apps", "/terminal").group("Guides"):
+    page("Terminal apps", "/terminal").group("Ready-made apps"):
         hero("Terminal apps", "One fast program, with the same words that you use for pages.")
         image("images/terminal-board.png",
               "A terminal app with three numbers, a board with three columns, a leaderboard and two buttons")
