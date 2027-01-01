@@ -91,7 +91,7 @@ class Door:
 class Reply:
     def __init__(self, status, body, headers=None):
         self.status, self.body = status, body
-        self.headers = headers
+        self.headers, self.asked = headers, ""
         try:
             self.json = json.loads(body)
         except ValueError:
@@ -269,6 +269,7 @@ class Row:
     def __init__(self, data, rid, by, values, members=None):
         self.data, self.id, self.by, self.values, self.members = data, rid, by, values, members or set()
         self.links = {}  # field -> Row
+        self.before = None  # what pages showed before a change
 
 
 class Result:
@@ -291,7 +292,8 @@ class World:
         self.notes = []  # what was not tried, and why
         self.values, self.results, self.count, self.proc, self.logfile = {}, [], 0, None, None
         self.address = None  # which address of localhost the app listens on
-        self.dice = random.Random()
+        self.dice, self.used = random.Random(), set()
+        self.pages = None  # does this app answer with pages? None until it is known
         self.port = self.free_port() if "{port}" in door.url or door.start else None
         self.values["port"] = self.port
         self.base = fill(door.url, self.values).rstrip("/")
@@ -449,8 +451,17 @@ class World:
     def names(self, d):
         return self.door.data.get(d.name, {}).get("names", {})
 
+    def once(self, draw):
+        """A value that this run did not use yet. A small range can run out of them, so nothing may depend on it."""
+        for _ in range(60):
+            v = draw()
+            if v not in self.used:
+                break
+        self.used.add(v)
+        return v
+
     def value(self, d, f, by, links):
-        """A value for a field that the rules allow, and that nothing else in the app has."""
+        """A value for a field that the rules allow. Choices, yes or no, and small numbers come back in other rows."""
         n = self.dice.randrange(10**8, 10**9)
         kind = f.type
         if kind == "User":
@@ -470,8 +481,14 @@ class World:
             low, high = self.plan.ranges.get((d.name, f.name), (None, None))[:2]
             low = 1 if low is None and (high is None or high > 1) else low if low is not None else high - 10
             top = high if high is not None else max(low + 9000, 9999)
-            v = self.dice.randint(int(-(-low // 1)), max(int(-(-low // 1)), int(top // 1)))
-            return v
+            low, top = int(-(-low // 1)), max(int(-(-low // 1)), int(top // 1))
+
+            def draw():
+                v = self.dice.randint(low, top)
+                return v + 300 if high is None and 1900 <= v <= 2100 else v  # every page with a date has such a number
+            return self.once(draw)
+        if kind in ("date", "time"):
+            return self.once(lambda: self.simple(kind, self.dice.randrange(10**8, 10**9)))
         return self.simple(kind, n)
 
     def simple(self, kind, n):
@@ -492,23 +509,87 @@ class World:
         return out
 
     def holds(self, reply, row, field=None, p=None):
-        """Does this answer show the row, or the value of one field of it?"""
+        """Does this answer show the row, or the value of one field of it? Texts are like nothing else in the app, but another row
+        can have the same number, date or choice. None means that the value is there, and that it may belong to something else."""
         marks = self.marks(row, field)
-        if any(v in reply.body or json.dumps(v)[1:-1] in reply.body or v.replace("@", "&#64;") in reply.body for _, v in marks):
+        asked = "" if reply.ok else urllib.parse.unquote(reply.asked)  # "there is no mark123" only repeats the address
+        if any((v in reply.body or json.dumps(v)[1:-1] in reply.body or v.replace("@", "&#64;") in reply.body) and v not in asked for _, v in marks):
             return True
-        if field:
-            return not marks and reply.ok and self.finds(reply.json, self.names(row.data).get(field, field), row.values.get(field))
-        if any(("see", row.data.name, name) not in self.plan.rules or not p or self.may(p, "see", row, name) for name, _ in marks):
+        if marks and (field or any(("see", row.data.name, name) not in self.plan.rules or not p or self.may(p, "see", row, name) for name, _ in marks)):
             return False  # they would have seen one of these texts
-        return reply.ok and (reply.json is None or self.mine(reply.json, row) is not None)
+        if not reply.ok:
+            return False
+        name, value = self.names(row.data).get(field, field), row.values.get(field)
+        part = self.mine(reply.json, row)
+        if field:
+            return True if part and name in part and same(part[name], value) else None if self.tally(reply, name, value) else False
+        if reply.json is not None:
+            return part is not None
+        return None if any(self.tally(reply, None, row.values[f.name]) for f in self.plain(row, p)) else False
 
-    def finds(self, o, key, value):
-        """Is key: value somewhere in this JSON? Without a key, the value alone."""
-        if isinstance(o, dict):
-            return any((key is None or k == key) and same(v, value) or self.finds(v, key, value) for k, v in o.items())
-        if isinstance(o, list):
-            return any(self.finds(v, key, value) for v in o)
-        return False
+    def plain(self, row, p=None):
+        """The fields of a row that are no text, without the ones that p may not see even when the row is there."""
+        return [f for f in row.data.fields if f.type in ("int", "number", "date", "time", "choice") and row.values.get(f.name, LEAVE) is not LEAVE and (("see", row.data.name, f.name) not in self.plan.rules or not p or self.may(p, "see", row, f.name))]
+
+    def tally(self, reply, name, value, key=None):
+        """How often an answer shows a value: in JSON under this name, and on a page anywhere. With a key, parts that have an id of their own are left out."""
+        if value is None or value is LEAVE:
+            return 0
+        if reply.json is None:
+            return on_page(value, reply.body)
+        count, todo = 0, [reply.json]
+        for x in todo:
+            if key and isinstance(x, dict) and key in x:
+                continue
+            if isinstance(x, dict):
+                count += name in x and (same(x[name], value) or isinstance(x[name], list) and any(same(v, value) for v in x[name]))
+            todo += x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()
+        return count
+
+    def sure(self, p, row, fs, verb, reply):
+        """holds said None. Does p see one of these fields? None when nothing can tell."""
+        found = [self.follows(p, row, f, verb, reply) for f in fs]
+        return True if True in found else None if None in found else False
+
+    def follows(self, p, row, f, verb, reply):
+        """The value is in this answer, and it may be there for another reason. So a second row gets another value.
+        Only when the answer changes with it, p really sees the value. Two comparisons have to agree, because ids are numbers too."""
+        sent, votes = p.sent, []
+        try:
+            while max(votes.count(True), votes.count(False)) < 2:
+                votes.append(self.compare(p, row, f, verb))
+        except Broken:  # no second row. A value inside another row is not from this one
+            return None if self.tally(reply, self.names(row.data).get(f.name, f.name), row.values[f.name], self.key(row.data)) else False
+        finally:
+            p.sent = sent
+        return votes.count(True) == 2
+
+    def compare(self, p, row, f, verb):
+        name, step, old = self.names(row.data).get(f.name, f.name), self.step(row.data, verb), row.values[f.name]
+        rest = {g.name: row.values[g.name] for g in self.plain(row)}
+
+        def read(r):
+            reply = p.send(step, {**{k: v for k, v in r.values.items() if v is not LEAVE}, "id": r.id})
+            return reply if reply.ok else Reply(reply.status, "")
+
+        def twin(value):
+            change = {} if value is None else {f.name: value}
+            try:
+                return self.rowsets(row.data, "see", f.name, {**rest, **change})  # the same in everything else
+            except Broken:
+                return self.rowsets(row.data, "see", f.name, change)  # some apps want no two rows that look the same
+        first = read(row)
+        other = twin(self.new_value(row.data, f, old, row))
+        new = other.values[f.name]
+        if same(new, old):
+            raise Broken(f"there is no second value for {f.name}")
+        second = read(other)
+        if self.tally(second, name, new) <= self.tally(first, name, new):
+            return False
+        if verb == "see":  # two pages, each with its own value
+            return self.tally(first, name, old) > self.tally(second, name, old)
+        twin(old)  # a list, which now has the first value once more
+        return self.tally(read(row), name, old) > self.tally(second, name, old)
 
     def step(self, d, verb):
         return self.door.data.get(d.name, {}).get(verb)
@@ -549,12 +630,12 @@ class World:
             return wish
         return next((p for p in self.cast if self.may(p, "add", None, data=d)), None)
 
-    def make(self, d, wish=None, deep=0):
+    def make(self, d, wish=None, deep=0, change=None):
         """A new row that must work, or Broken."""
         p = self.adder(d, wish)
         if not p:
             raise Broken(f"nobody in the plan can add {one(d.name)}, so there is no row to try things on")
-        row, reply = self.add(p, d, deep=deep)
+        row, reply = self.add(p, d, change, deep)
         if not row:
             why = "" if reply.status >= 400 else f'. The answer has no "{self.step(d, "add").get("id", "id")}", which {DOOR} calls the id'
             raise Broken(f"{p.name} ({p.what}) could not add {one(d.name)}: {p.sent} answered {reply.status}: {short(reply.body)}{why}")
@@ -585,11 +666,31 @@ class World:
             step = self.step(row.data, verb)
             if step:
                 reply = p.send(step, {**v, "id": row.id})
+                reply.asked = p.sent
+                if reply.ok and not self.pages:
+                    self.pages = reply.json is None
                 out.append((reply, p.sent))
         return out
 
     def sees(self, p, row, field=None):
-        return any(self.holds(r, row, field, p) for r, _ in self.look(p, row))
+        found = [(r, self.holds(r, row, field, p)) for r, _ in self.look(p, row)]
+        fs = [f for f in row.data.fields if f.name == field] if field else self.plain(row, p)
+        return any(x or x is None and bool(self.sure(p, row, fs, v, r)) for v, (r, x) in zip(self.ways(row.data), found))
+
+    def ways(self, d):
+        """The requests that show rows of this kind, in the order of look."""
+        return [v for v in ("see", "list") if self.step(d, v)]
+
+    def shows(self, p, row):
+        """How much of a row each answer shows. Only good to compare with the same question later."""
+        found = [(r, self.holds(r, row, None, p)) for r, _ in self.look(p, row)] if p else []
+        return [sum(self.tally(r, None, row.values[f.name]) for f in self.plain(row, p)) if x is None else int(x) for r, x in found]
+
+    def gone(self, p, row, before, reply):
+        """Did this request delete the row? p looked before it, and looks again."""
+        if not any(before):
+            return self.took(None, reply)
+        return all(now < then for now, then in zip(self.shows(p, row), before) if then)
 
     def new_value(self, d, f, old, row=None):
         if f.type == "choice":
@@ -602,6 +703,9 @@ class World:
             v = self.value(d, f, row.by if row else self.cast[0], {})
             if v is not LEAVE and v != old:
                 return v
+        if f.type in ("int", "number"):  # a range with very few numbers
+            low, high = self.plan.ranges.get((d.name, f.name), (None, None))[:2]
+            return next((v for v in (old - 1, old + 1) if (low is None or v >= low) and (high is None or v <= high)), None)
         return None
 
     def opened(self, p, row):
@@ -644,10 +748,23 @@ class World:
         if not whole:
             names = self.names(row.data)
             values["changes"] = {names.get(f.name, f.name): value}
+        self.note(row, f, value)
         reply = p.send(step, values, more)
         if reply.ok:
             self.moved(p, row, step, reply)
         return reply
+
+    def note(self, row, f, value):
+        """What the pages show before a change. A number that was there already proves nothing afterwards."""
+        row.before = None
+        q = self.reader(row, f)
+        if self.pages is not False and q and f.type not in ("text", "long", "email", "url"):
+            said = q.sent
+            row.before = [(self.tally(r, None, value), self.tally(r, None, row.values.get(f.name))) if r.ok and r.json is None else None for r, _ in self.look(q, row)]
+            q.sent = said
+
+    def reader(self, row, f):
+        return next((p for p in [row.by, *self.cast] if self.may(p, "see", row, f.name) is not False and self.may(p, "see", row)), None)
 
     def moved(self, p, row, step, reply):
         """Some apps give a row a new address when its title changes, and a person a new token when their name does."""
@@ -667,7 +784,7 @@ class World:
         said = q.sent
 
         def there():  # not in the list, which shows the row wherever it is
-            return self.holds(q.send(look, {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id}), row, None, q)
+            return self.holds(q.send(look, {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id}), row, None, q) is not False
         if not there():
             row.id = new
             if not there():
@@ -683,7 +800,7 @@ class World:
 
     def has(self, row, f, value):
         """Reads the row as someone who may see it. True, False, or None when nobody may."""
-        p = next((p for p in [row.by, *self.cast] if self.may(p, "see", row, f.name) is not False and self.may(p, "see", row)), None)
+        p = self.reader(row, f)
         if not p or not (self.step(row.data, "see") or self.step(row.data, "list")):
             return None
         probe = Row(row.data, row.id, row.by, {**row.values, f.name: value}, row.members)
@@ -691,14 +808,21 @@ class World:
         if isinstance(value, str) and f.type in ("text", "long", "email", "url"):
             return any(self.holds(r, probe, f.name) for r, _ in looked)
         name = self.names(row.data).get(f.name, f.name)
-        for r, _ in looked:
+        old = row.values.get(f.name)
+        for i, (r, _) in enumerate(looked):
             mine = self.mine(r.json, row)
             if mine is not None:
-                return self.finds(mine, name, value)
-            if r.json is None and r.ok and self.holds(r, row):  # a page. The value counts when it took the place of the old one
-                new, old = (on_page(v, r.body) for v in (value, row.values.get(f.name)))
-                if new != old:
-                    return new
+                return any(same(x, value) for x in said(mine, name))
+            if r.json is None and r.ok and (not self.marks(row) or self.holds(r, row)):  # a page. The value counts when it took the place of the old one
+                new, was = self.tally(r, None, value), self.tally(r, None, old)
+                before = row.before[i] if row.before and not same(old, value) else None
+                if before:
+                    if new > before[0]:
+                        return True
+                    if was and was >= before[1] and (not new or f.type in ("int", "number")):  # a page can list all choices
+                        return False
+                elif bool(new) != bool(was):
+                    return bool(new)
         return None
 
     def took(self, now, reply):
@@ -712,17 +836,29 @@ class World:
             self.result("unproven", (None, DOOR), text, None, reply)
         return False
 
+    def key(self, d):
+        """What the answers of the app call the id of such a row."""
+        where = (self.step(d, "add") or {}).get("id", "id")
+        return "id" if where.startswith("re:") else where.split(".")[-1]
+
     def mine(self, o, row):
-        """The part of an answer that is this row. Another number that happens to be the same is not its id."""
-        where = (self.step(row.data, "add") or {}).get("id", "id")
-        key = "id" if where.startswith("re:") else where.split(".")[-1]
-        if isinstance(o, dict):
-            if key in o and same(o[key], row.id):
-                return o
-            return next((x for x in (self.mine(v, row) for v in o.values()) if x is not None), None)
-        if isinstance(o, list):
-            return next((x for x in (self.mine(v, row) for v in o) if x is not None), None)
-        return None
+        """The part of an answer that is this row. Something else can have the same id, such as room 3 inside booking 8 when we look for booking 3.
+        So the part that looks most like the row wins, and a part inside another row has to look like it at all."""
+        if row.id is None:
+            return None
+        key = self.key(row.data)
+        fields = {self.names(row.data).get(k, k): v for k, v in row.values.items()}
+        best, most, todo = None, (-1, -1), [(o, False)]
+        for x, inside in todo:  # the outer parts come first
+            if isinstance(x, dict):
+                if key in x and same(x[key], row.id):
+                    looks = (sum(k in x and same(x[k], v) for k, v in fields.items()), sum(k in x for k in fields))
+                    if looks > most and (looks[1] or not inside or len(x) == 1):
+                        best, most = x, looks
+                todo += [(v, inside or key in x) for v in x.values()]
+            elif isinstance(x, list):
+                todo += [(v, inside) for v in x]
+        return best
 
     # ---- the checks ----
     def result(self, state, rule, what, p=None, reply=None, row=None, field=None):
@@ -906,9 +1042,9 @@ class World:
             return
         self.result("broken", rule, "a stranger made an account without an invitation", p, r)
 
-    def rowsets(self, d, verb, field=None):
+    def rowsets(self, d, verb, field=None, change=None):
         """A fresh row with its members, for one rule."""
-        row = self.make(d, self.cast[0])
+        row = self.make(d, self.cast[0], change=change)
         for r in {id(r): r for r in (self.plan.rule(verb, d.name, field), self.plan.rule("see", d.name)) if r}.values():
             for w in r.who:
                 if w in self.plan.data and self.member and self.member is not row.by and self.member not in row.members:
@@ -954,7 +1090,7 @@ class World:
         if not self.marks(row) or not self.step(row.data, "list"):
             return False
         p = next((p for p in self.cast if self.plan.roles and p.roles or self.may(p, "see", row)), None)
-        return bool(p) and self.holds(p.send(self.step(row.data, "list"), {k: v for k, v in row.values.items() if v is not LEAVE}), row)
+        return bool(p) and bool(self.holds(p.send(self.step(row.data, "list"), {k: v for k, v in row.values.items() if v is not LEAVE}), row))
 
     def settle(self, rule, refused, worked, verb, d, field=None):
         """Refusals only count when the same request worked for someone."""
@@ -981,27 +1117,33 @@ class World:
             if f and row.values.get(field) is LEAVE:
                 self.result("unproven", rule, f"the check cannot fill in the field {field}")
                 continue
-            worked, refused, ways = None, [], None
+            worked, refused, ways, verbs = None, [], None, self.ways(d)
             for p in self.cast:
                 may = self.may(p, "see", row, field)
                 looked = self.look(p, row)
                 shown = [self.holds(r, row, field, p) for r, _ in looked]
+                shown = [self.sure(p, row, [f] if f else self.plain(row, p), v, r) if x is None else x for v, x, (r, _) in zip(verbs, shown, looked)]
                 hit = next((x for x, yes in zip(looked, shown) if yes), None)
                 if may:
-                    ways = [a or b for a, b in zip(ways or [False] * len(shown), shown)]
+                    ways = [a or bool(b) for a, b in zip(ways or [False] * len(shown), shown)]
                 r, p.sent = hit or looked[0]
                 thing = f"the {field.replace('_', ' ')} of {row.by.name}'s {words(d.name)}" if field else f"{row.by.name}'s {words(d.name)}" if p is not row.by else f"their own {words(d.name)}"
                 if may and hit:
                     worked = p
                     self.result("holds", rule, f"{p.name} can see {thing}", p, r)
+                elif may and any(x.ok and x.json is None for x, _ in looked) and not self.marks(row, field):
+                    self.result("unproven", rule, f"{p.name} gets a page, and V++ does not find {thing} on it. It looks for numbers, dates and choices the way they were sent", p, r)
                 elif may:
                     self.result("broken", rule, f"{p.name}, {p.what}, may see {thing} but cannot", p, r)
                 elif hit:
                     self.result("broken", rule, f"{p.name}, {p.what}, saw {thing}", p, r, row, field)
+                elif None in shown:
+                    r, p.sent = looked[shown.index(None)]
+                    self.result("unproven", rule, f"{p.name}, {p.what}, gets an answer with the same value as {thing}, and V++ cannot tell if it comes from there", p, r)
                 else:
                     refused.append((p, r, p.sent))
             self.settle(rule, refused, worked or rule.who == ["nobody"], "see", d, field and field.replace("_", " "))
-            for verb, yes in zip([v for v in ("see", "list") if self.step(d, v)], ways or []):
+            for verb, yes in zip(verbs, ways or []):
                 if worked and not yes and refused:
                     self.result("unproven", rule, f"{self.step(d, verb)['send']} showed it to nobody, not even to those who may see it. So its refusals prove nothing")
 
@@ -1064,10 +1206,10 @@ class World:
             row = self.rowsets(d, "delete")
             may = self.may(p, "delete", row)
             reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
-            before = bool(reader) and self.sees(reader, row)
+            before = self.shows(reader, row)
             reply = self.remove(p, row)
             sent = p.sent
-            gone = not self.sees(reader, row) if before else self.took(None, reply)
+            gone = self.gone(reader, row, before, reply)
             p.sent = sent
             thing = f"{row.by.name}'s {words(d.name)}" if p is not row.by else f"their own {words(d.name)}"
             if may and gone:
@@ -1123,10 +1265,11 @@ class World:
                     self.result("broken", rule, f"{p.name}, {p.what}, changed the {f.name} of {one(d.name)} back from {stop}", p, reply)
                     self.change(p, row, f, stop)
             if self.may(p, "delete", row) and self.step(d, "delete"):
+                reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
+                before = self.shows(reader, row)
                 reply = self.remove(p, row)
                 sent = p.sent
-                reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
-                gone = not self.sees(reader, row) if reader else self.took(None, reply)
+                gone = self.gone(reader, row, before, reply)
                 p.sent = sent
                 self.result("broken" if gone else "holds", rule, f"{p.name}{', ' + p.what + ',' if gone else ''} {'deleted' if gone else 'cannot delete'} {one(d.name)} that is {stop}", p, reply)
                 if gone:
@@ -1182,9 +1325,11 @@ class World:
                 continue
             if verb == "delete":
                 for p in (ben, self.cast[-1]):
+                    reader = ann if self.may(ann, "see", row) else None
+                    before = self.shows(reader, row)
                     reply = p.send(step, {"id": row.id})
                     sent = p.sent
-                    gone = not (self.sees(ann, row) if self.may(ann, "see", row) and (self.step(d, "see") or self.step(d, "list")) else not reply.ok)
+                    gone = self.gone(reader, row, before, reply)
                     p.sent = sent
                     if self.may(p, verb, row):
                         continue
@@ -1199,7 +1344,11 @@ class World:
                 may = self.may(p, verb, row, field)
                 if verb == "see":
                     looked = self.look(p, row)
-                    hit = next(((r, s) for r, s in looked if self.holds(r, row, f.name, p)), None)
+                    seen = [self.holds(r, row, f.name, p) for r, _ in looked]
+                    hit = next((x for x, yes in zip(looked, seen) if yes), None)
+                    if not hit and None in seen:  # there is no second Ann to compare with
+                        self.result("unproven", rule, f"{p.name} gets an answer with the same {f.name.replace('_', ' ')} as Ann's account, and V++ cannot tell if it is hers", p, looked[seen.index(None)][0])
+                        continue
                     reply, p.sent = hit or looked[0]
                     did = bool(hit)
                 else:
@@ -1235,19 +1384,31 @@ def same(a, b):
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return a == b
     if isinstance(a, (int, float, str)) and isinstance(b, (int, float, str)):
-        x, y = str(a), str(b)
+        x, y = (re.sub(r"^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(\.0+)?(Z|\+00:00)?$", r"\1T\2", str(v)) for v in (a, b))  # one moment, written in two ways
+        if re.fullmatch(r"\d{4}-\d\d-\d\d(T00:00:00)?", x) and re.fullmatch(r"\d{4}-\d\d-\d\d(T00:00:00)?", y):
+            return x[:10] == y[:10]
         return x == y or bool(re.fullmatch(r"-?\d+(\.\d+)?", x) and re.fullmatch(r"-?\d+(\.\d+)?", y)) and float(x) == float(y)
     return a == b
 
 
+def said(part, name):
+    """What a part of an answer says about a field. The outermost place counts, because rows inside it have fields of their own."""
+    level = [part]
+    while level:
+        if got := [x[name] for x in level if isinstance(x, dict) and name in x]:
+            return got
+        level = [v for x in level for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ())]
+    return []
+
+
 def on_page(v, text):
-    """Is this value on a page, and not a part of another one? Pages write 1234 as 1,234.00 too."""
+    """How often is this value on a page, and not a part of another one? Pages write 1234 as 1,234.00 too."""
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         whole, _, rest = str(abs(v)).partition(".")
         digits = re.sub(r"(?<=\d)(?=(\d{3})+$)", "#", whole).replace("#", "[,.'\\s]?")
         rest = rest.rstrip("0")
-        return bool(re.search(rf"(?<![\w])(?<!\d[.,]){'-' if v < 0 else '(?<!-)'}{digits}{f'[.,]{rest}0*' if rest else '(?:[.,]0{1,2})?'}(?!\w|[.,]\d)", text))
-    return bool(re.search(rf"(?<![\w.-]){re.escape(str(v))}(?!{'[0-9]' if re.match(r'[0-9]{4}-', str(v)) else '[a-zA-Z0-9_-]'})", text))
+        return len(re.findall(rf"(?<![\w])(?<!\d[.,]){'-' if v < 0 else '(?<!-)'}{digits}{f'[.,]{rest}0*' if rest else '(?:[.,]0{1,2})?'}(?!\w|[.,]\d)", text))
+    return len(re.findall(rf"(?<![\w.-]){re.escape(str(v))}(?!{'[0-9]' if re.match(r'[0-9]{4}-', str(v)) else '[a-zA-Z0-9_-]'})", text))
 
 
 # ---- addresses that the door does not mention ----

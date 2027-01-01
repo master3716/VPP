@@ -89,7 +89,7 @@ BROKEN delete(Project).by(owner)
 
 This app said no, and deleted the project anyway. And when a request is refused for *everyone*, V++ calls that unproven and not safe, because the address may just be wrong.
 
-We put 27 mistakes into three test apps, one at a time: a list that shows everyone's rows, a private message in an invisible part of a page, someone who makes themselves an admin. It found all 27, and reported nothing on the apps without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
+We put 34 mistakes into four test apps, one at a time: a list that shows everyone's rows, a private message in an invisible part of a page, someone who makes themselves an admin. It found all 34, and reported nothing on the apps without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
 
 It also works on [an app that you have already](https://master3716.github.io/VPP/#/existing).
 

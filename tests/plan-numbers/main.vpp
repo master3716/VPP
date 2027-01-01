@@ -1,0 +1,29 @@
+app("Rooms", "People book seats in the rooms of a library")
+
+data Room:
+    places: number
+
+data Booking:
+    room: Room
+    day: date
+    seats: number
+    fee: number
+
+with people:
+    sign-up(anyone)
+    role(librarian)
+
+with rules:
+    add(Room).by(signed-in)
+    see(Room).by(everyone)
+    change(Room).by(nobody)
+    delete(Room).by(nobody)
+    range(Room, places).from(1).to(4)
+
+    add(Booking).by(signed-in)
+    see(Booking).by(signed-in)
+    see(Booking, fee).by(owner, librarian)
+    change(Booking).by(owner)
+    delete(Booking).by(owner)
+    range(Booking, seats).from(1).to(4)
+    range(Booking, fee).from(0).to(9)

@@ -5,7 +5,7 @@ with web-ui:
         section("Plans"):
             list("""**Passing is not proof.** The check tries your rules with real requests. It does
                  not look for other kinds of holes. [What it cannot see](/check#what-it-cannot-see)""",
-                 """**New.** Plans came with 0.5. The check was tried on our own test apps, with 27
+                 """**New.** Plans came with 0.5. The check was tried on our own test apps, with 34
                  mistakes put in on purpose, on a server made by V++, and on two apps that Claude
                  wrote.""",
                  """**One app from other people.** We tried an open-source blog, a FastAPI server with

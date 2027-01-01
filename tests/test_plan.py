@@ -10,6 +10,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -275,6 +276,67 @@ class Check(Base):
                 self.assertEqual({r["rule"].split(".")[0] for r in got}, {rule})
                 if leak == "in-a-comment":
                     self.assertIn("<!-- mark", got[0]["answer"])
+
+    def test_another_row_with_the_same_number_is_no_leak(self):
+        """Ben sees his own budget. When Ann's is the same number, V++ said that he saw hers, in about one of 6000 checks."""
+        app, value = self.app(), probe.World.value
+        plan_ = work.of(app / "main.vpp")
+        same = lambda w, d, f, by, links: 42 if f.name == "budget" else value(w, d, f, by, links)  # noqa: E731
+        os.environ["LEAK"] = ""
+        self.addCleanup(os.environ.pop, "LEAK", None)
+        for leak, said in (("", []), ("hidden-field", ["Mia, with an account, saw the budget of Ann's project"])):
+            os.environ["LEAK"] = leak
+            with self.subTest(leak or "an app without mistakes"), mock.patch.object(probe.World, "value", same):
+                self.assertEqual([r.what for r in probe.check(plan_, app)[0] if r.state != "holds"], said)
+
+    def test_an_app_with_only_numbers(self):
+        """Every small number is on every page, rooms have the same ids as bookings, and a page that says no answers 200."""
+        app = self.app("plan-numbers")
+        text = (app / "main.vpp").read_text(encoding="utf-8")
+        for name in ("JSON", "PRIVATE"):
+            self.addCleanup(os.environ.pop, name, None)
+        fee = ["Ben, with an account, saw the fee of Ann's booking"]
+        both = lambda did: [f"{who}, {did} Ann's booking" for who in ("Ben, with an account", "Librarian, with the role librarian")]  # noqa: E731
+        seen = [*both("saw"), "Librarian, with the role librarian, saw the fee of Ann's booking"]
+        for private, leaks in (("", {"": [], "fee": fee, "loose-fee": fee, "change": both("changed"), "delete": both("deleted")}), ("1", {"": [], "list": seen, "page": seen, "delete": both("deleted")})):
+            (app / "main.vpp").write_text(text.replace("see(Booking).by(signed-in)", "see(Booking).by(owner)").replace("owner, librarian", "owner") if private else text, encoding="utf-8")
+            for as_json in ("", "1"):
+                os.environ.update(JSON=as_json, PRIVATE=private)
+                with ThreadPoolExecutor(4) as pool:
+                    got = list(pool.map(lambda leak: check(app, leak), leaks))
+                for (leak, said), g in zip(leaks.items(), got):
+                    with self.subTest(leak or "an app without mistakes", json=as_json, private=private):
+                        self.assertEqual([r["what"] for r in g["results"]], said)
+        for as_json in ("", "1"):
+            os.environ["JSON"] = as_json
+            self.assertEqual({r["rule"].split(",")[0] for r in check(app, "range")["results"]}, {"range(Booking", "range(Room"})
+
+    def test_what_cannot_be_compared_is_not_called_safe(self):
+        """No second row can be made. A value inside another row is not Ann's, and a value next to the rows may be hers."""
+        p = work.of(self.app() / "main.vpp")
+        w, d = probe.World.__new__(probe.World), p.data["Project"]
+        w.plan, w.door = p, probe.Door(self.dir / "app" / "door.json", p)
+        w.compare = mock.Mock(side_effect=probe.Broken("no"))
+        row, budget = probe.Row(d, 7, None, {"budget": 42}), next(f for f in d.fields if f.name == "budget")
+        for body, held, sure in (([{"id": 8, "budget": 42}], None, False), ([{"id": 8}, {"budget": 42}], None, None), ([{"id": 7, "budget": 42}], True, None), ([{"id": 7, "budget": 41}], False, False), ([{"id": 42}], False, False)):
+            with self.subTest(body):
+                reply = probe.Reply(200, json.dumps(body))
+                self.assertIs(w.holds(reply, row, "budget"), held)
+                if held is None:
+                    self.assertIs(w.sure(mock.Mock(), row, [budget], "list", reply), sure)
+        for a, b, yes in (("2031-05-03", "2031-05-03T00:00:00.000Z", True), ("2031-05-03T10:00:00Z", "2031-05-03T10:00:00+00:00", True), ("2031-05-03", "2031-05-04", False), ("2031-05-03", "2031-05-03T10:00:00Z", False), (5, "5.0", True), ("a", "a", True)):
+            self.assertEqual(probe.same(a, b), yes, (a, b))
+
+    def test_an_answer_that_repeats_the_address(self):
+        """"There is no mark1" shows nothing that the person did not send."""
+        p = work.of(self.app("plan-names") / "main.vpp")
+        w, d = probe.World.__new__(probe.World), p.data["Recipe"]
+        w.plan, w.door = p, probe.Door(self.dir / "app" / "door.json", p)
+        row = probe.Row(d, "mark1", None, {"title": "mark1"})
+        for status, asked, seen in ((404, "GET /recipes/mark1", False), (404, "GET /recipes", True), (200, "GET /recipes/mark1", True)):
+            reply = probe.Reply(status, "there is no mark1")
+            reply.asked = asked
+            self.assertEqual(w.holds(reply, row), seen, (status, asked))
 
     def test_an_app_where_names_are_addresses(self):
         """A new title gives a recipe a new address, and a new nick gives a person a new token. Neither is a broken rule."""

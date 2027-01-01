@@ -1,0 +1,23 @@
+{
+  "start": "python3 app.py",
+  "url": "http://localhost:{port}",
+  "people": {
+    "join": [{"send": "POST /join", "form": {"email": "{email}"}, "keep": {"token": "token"}}],
+    "headers": {"Authorization": "{token}"},
+    "roles": {"librarian": [{"send": "POST /librarian", "form": {"email": "{email}"}}]}
+  },
+  "data": {
+    "Room": {
+      "add": {"send": "POST /rooms", "form": {"places": "{places}"}, "id": "re:Location: /rooms/(\\d+)"},
+      "see": {"send": "GET /rooms/{id}"},
+      "list": {"send": "GET /rooms"}
+    },
+    "Booking": {
+      "add": {"send": "POST /bookings", "form": {"room": "{room}", "day": "{day}", "seats": "{seats}", "fee": "{fee}"}, "id": "re:Location: /bookings/(\\d+)"},
+      "see": {"send": "GET /bookings/{id}"},
+      "list": {"send": "GET /bookings"},
+      "change": {"send": "POST /bookings/{id}", "form": "{changes}"},
+      "delete": {"send": "DELETE /bookings/{id}"}
+    }
+  }
+}

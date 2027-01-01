@@ -11,7 +11,7 @@ Prompting has no structure, so a beginner and an expert get very different apps 
 1. **People decide, V++ asks.** A guess is never silent. What nobody decided stays visibly open.
 2. **Questions come from code** (`gaps.py`), not from an AI. Everyone gets the same ones. Five good questions, not a form.
 3. **The code is theirs.** Any language, nothing from V++ in it.
-4. **Believe what happened, not what the app says.** "Refused" counts only when the same request works for someone who may. A false alarm is as bad as a missed hole.
+4. **Believe what happened, not what the app says.** "Refused" counts only when the same request works for someone who may. "Seen" counts only when it cannot be a coincidence: another row can have the same number (`follows` in `probe.py`). A false alarm is as bad as a missed hole.
 5. **A plan fits on one page**, and someone who cannot program can read it.
 
 V++ can also write an app itself. Those are the **ready-made apps**: one script becomes a Rust server with PostgreSQL, a React site, a Helm chart or a terminal app. They came first, and they keep working. These ideas decide questions about them:
@@ -45,7 +45,7 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/draft.py` | The prompt that turns a sentence into a plan, the plan in plain words, the brief, and the text of `VPP.md` |
 | `vpp/probe.py` | Reads `door.json`, starts the app, makes people, and tries every rule |
 | `vpp/work.py` | `vpp plan`, `check`, `build` and `run` for plans |
-| `tests/plan/`, `tests/plan-forms/`, `tests/plan-names/` | Three apps: one with JSON, one with pages and forms, and one where names are addresses. `LEAK=name` switches on one of 27 mistakes, and `tests/test_plan.py` says which rule must catch it |
+| `tests/plan/`, `tests/plan-forms/`, `tests/plan-names/`, `tests/plan-numbers/` | Four apps: one with JSON, one with pages and forms, one where names are addresses, and one with only small numbers, which are everywhere. `LEAK=name` switches on one of 34 mistakes, and `tests/test_plan.py` says which rule must catch it |
 | `tests/people.md` | How to find out if beginners are better off with V++. The most important test there is |
 | `examples/training/` | A plan with the app that belongs to it |
 

@@ -21,6 +21,18 @@ with web-ui:
                 be wrong. V++ does not count that as safe.
             """)
 
+        section("When two values are the same"):
+            text("""
+                Ben may see the price of his own invoice. When Ann's invoice has the same price, V++
+                must not say that he saw hers. So it looks at which row a number, a date or a choice
+                belongs to. If the answer does not say that, V++ adds another row with another value
+                and looks again. Only when the answer changes with it, Ben really saw it.
+            """)
+            text("""
+                On a page, V++ looks for numbers, dates and choices the way it sent them. If your page
+                writes `2031-05-03` as "3 May", V++ may not find it. Then it says `?`, and not `BROKEN`.
+            """)
+
         section("door.json"):
             text("""
                 V++ knows nothing about how your app is made. This file says which requests to use.
