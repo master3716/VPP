@@ -1,0 +1,28 @@
+app("Recipes", "People write recipes, and others say what they think")
+
+data User: nick, about: text?
+
+data Recipe:
+    title: text
+    steps: long
+
+data Remark:
+    recipe: Recipe
+    text: long
+
+with people:
+    sign-up(anyone)
+
+with rules:
+    see(User).by(everyone)
+    change(User).by(owner)
+
+    add(Recipe).by(signed-in)
+    see(Recipe).by(everyone)
+    change(Recipe).by(owner)
+    delete(Recipe).by(owner)
+
+    add(Remark).by(signed-in)
+    see(Remark).by(everyone)
+    change(Remark).by(nobody)
+    delete(Remark).by(owner)

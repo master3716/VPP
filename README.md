@@ -89,7 +89,7 @@ BROKEN delete(Project).by(owner)
 
 This app said no, and deleted the project anyway. And when a request is refused for *everyone*, V++ calls that unproven and not safe, because the address may just be wrong.
 
-We put 24 mistakes into two test apps, one at a time: a list that shows everyone's rows, a private message in an invisible part of a page, someone who makes themselves an admin. It found all 24, and reported nothing on the apps without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
+We put 27 mistakes into three test apps, one at a time: a list that shows everyone's rows, a private message in an invisible part of a page, someone who makes themselves an admin. It found all 27, and reported nothing on the apps without mistakes. These were our own test apps, so [read what it cannot see](https://master3716.github.io/VPP/#/check). A check that passes is not a proof that an app is safe.
 
 It also works on [an app that you have already](https://master3716.github.io/VPP/#/existing).
 
@@ -363,7 +363,7 @@ They have a tutorial, the [language of plans](https://master3716.github.io/VPP/#
 
 V++ 0.5 is an early prototype. The main gaps:
 
-- Plans are new. The check has not been tried on apps from other people yet, and the whole way from a sentence to an app only twice, with Claude Code and two small apps.
+- Plans are new. The check was tried on one app from other people, an open-source blog, where it first reported mistakes that were not there. That is repaired, but one app says little about the next one. We tried the whole way from a sentence to an app only twice, with Claude Code and two small apps.
 - `vpp check` tries the rules of your plan. It does not look for other kinds of holes.
 - Claude is the agent that is tested and supported. The others are best effort.
 - Tests cover servers, not pages or terminal apps.

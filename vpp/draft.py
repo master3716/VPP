@@ -199,6 +199,10 @@ DOOR_GUIDE = """`door.json` tells `vpp check` how to reach the app. Write it, an
 - `keep` reads the answer: a path such as `user.id`, `cookie:NAME`, or `re:` and a pattern with one group. Cookies are kept by themselves. Keep `user_id` when the plan has a link to User.
 - `keep` on `see` reads the row again before each change and delete. An app that refuses a change to an old version needs it: `"see": {"send": "GET /api/invoices/{id}", "keep": {"version": "version"}}`,
   and then `{version}` in `change`, in the body or in `"headers": {"If-Match": "{version}"}`. Never let the app skip its own rule so that the check passes.
+  This is for versions only. The token of a form belongs to one person, so keep that in `join` and `guest`.
+- `keep` on `change` is for an app whose answer replaces something, such as a new token after someone changes their name: `"keep": {"token": "user.token", "user_id": "user.name"}`.
+  When the address of a row changes with its title, V++ takes the new one from the same place as the `id` of `add`. Write `"id"` in `change` if it is somewhere else.
+- When a list has pages, ask for enough rows: `"list": {"send": "GET /api/invoices?limit=1000"}`.
 - `form` instead of `json` sends a form. `run` is a command. `"as": "admin"` lets an admin do a step, such as sending an invitation.
 - `"guest"` holds steps for someone without an account, such as opening a page to get the token of its form. An app with form tokens needs it, or the check only proves that the token is missing.
 - With `sign-up(invited)`, add `"open"`: the steps of a stranger who tries to make an account without an invitation.

@@ -45,7 +45,7 @@ Python 3.10 or newer, **standard library only**. `vpp` must start without `pip i
 | `vpp/draft.py` | The prompt that turns a sentence into a plan, the plan in plain words, the brief, and the text of `VPP.md` |
 | `vpp/probe.py` | Reads `door.json`, starts the app, makes people, and tries every rule |
 | `vpp/work.py` | `vpp plan`, `check`, `build` and `run` for plans |
-| `tests/plan/`, `tests/plan-forms/` | Two apps, one with JSON and one with pages and forms. `LEAK=name` switches on one of 24 mistakes, and `tests/test_plan.py` says which rule must catch it |
+| `tests/plan/`, `tests/plan-forms/`, `tests/plan-names/` | Three apps: one with JSON, one with pages and forms, and one where names are addresses. `LEAK=name` switches on one of 27 mistakes, and `tests/test_plan.py` says which rule must catch it |
 | `tests/people.md` | How to find out if beginners are better off with V++. The most important test there is |
 | `examples/training/` | A plan with the app that belongs to it |
 
@@ -130,7 +130,7 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 
 ## Known gaps
 
-- `vpp check` was tried on our own apps and on two that Claude Code wrote from plans, both small Node.js servers with JSON. `tests/live.py plans` runs it on a server that V++ made.
+- `vpp check` was tried on our own apps and on two that Claude Code wrote from plans, both small Node.js servers with JSON, and on one from other people: the FastAPI RealWorld example, commit 029eb77, with a plan and a `door.json` by us. Four checks were taken out of it, one at a time, and each was found. Its follows and favorites were not in the plan, because `door.json` cannot describe a row without an id. `tests/live.py plans` runs it on a server that V++ made.
 - `vpp plan`, `build` and the repair round were run by hand with a real Claude Code on Linux, on the two apps of `tests/people.md`. No test repeats that, so try it again after a change to `draft.py`.
 - No question asks who may invite people, or how someone gets a role. Both real agents had to decide that.
 - Claude is the agent we support. The others are best effort: real sign-ins were not tested for each of them.

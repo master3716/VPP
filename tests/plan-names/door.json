@@ -1,0 +1,75 @@
+{
+  "start": "python3 app.py",
+  "url": "http://localhost:{port}",
+  "people": {
+    "join": [
+      {
+        "send": "POST /people",
+        "json": {
+          "nick": "{username}"
+        },
+        "keep": {
+          "user_id": "nick",
+          "nick": "nick",
+          "token": "token"
+        }
+      }
+    ],
+    "headers": {
+      "Authorization": "{token}"
+    }
+  },
+  "data": {
+    "User": {
+      "see": {
+        "send": "GET /people/{id}"
+      },
+      "change": {
+        "send": "PUT /me",
+        "json": "{changes}",
+        "keep": {
+          "user_id": "nick",
+          "token": "token"
+        }
+      }
+    },
+    "Recipe": {
+      "add": {
+        "send": "POST /recipes",
+        "json": {
+          "title": "{title}",
+          "steps": "{steps}"
+        },
+        "id": "recipe.slug"
+      },
+      "see": {
+        "send": "GET /recipes/{id}"
+      },
+      "change": {
+        "send": "PUT /recipes/{id}",
+        "json": "{changes}"
+      },
+      "delete": {
+        "send": "DELETE /recipes/{id}"
+      },
+      "list": {
+        "send": "GET /recipes"
+      }
+    },
+    "Remark": {
+      "add": {
+        "send": "POST /recipes/{recipe}/remarks",
+        "json": {
+          "text": "{text}"
+        },
+        "id": "id"
+      },
+      "list": {
+        "send": "GET /recipes/{recipe}/remarks"
+      },
+      "delete": {
+        "send": "DELETE /recipes/{recipe}/remarks/{id}"
+      }
+    }
+  }
+}

@@ -177,6 +177,12 @@ class Draft(Base):
         self.assertIn("brief.md", self.vpp("build"))
         self.assertIn("Whoever added the note can see a note.", (self.dir / ".vpp" / "brief.md").read_text(encoding="utf-8"))
 
+    def test_a_file_is_not_a_wish(self):
+        """vpp check takes a file, so people write vpp plan FILE too. That must never reach the agent as a wish."""
+        (self.dir / "other.vpp").write_text(DATA + PEOPLE, encoding="utf-8")
+        self.assertIn("Who can add a note?", self.vpp("plan", "other.vpp", "--with", "exit 1"))
+        self.assertIn("there is no file nope.vpp", self.vpp("plan", "nope.vpp", "--with", "exit 1", ok=False))
+
     def test_a_lost_rule_is_shown(self):
         old = DATA + PEOPLE + "with rules:\n    see(Note).by(owner)\n    delete(Note).by(nobody)\n"
         new = DATA + PEOPLE + "with rules:\n    see(Note).by(signed-in)\n"
@@ -270,6 +276,27 @@ class Check(Base):
                 if leak == "in-a-comment":
                     self.assertIn("<!-- mark", got[0]["answer"])
 
+    def test_an_app_where_names_are_addresses(self):
+        """A new title gives a recipe a new address, and a new nick gives a person a new token. Neither is a broken rule."""
+        app = self.app("plan-names")
+        got = check(app, "", "--all")
+        self.assertTrue(got["ok"], [r for r in got["results"] if r["state"] != "holds"])
+        self.assertTrue(any(r["what"] == "Ann can change their own recipe" for r in got["results"]))
+        for leak, said in (("edit", "Ben, with an account, changed Ann's recipe"), ("delete", "Ben, with an account, deleted Ann's recipe"), ("remark", "Ben, with an account, deleted Ann's remark")):
+            with self.subTest(leak):  # one mistake, one sentence, and nothing that is not true
+                self.assertEqual([r["what"] for r in check(app, leak)["results"]], [said])
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        del door["data"]["User"]["change"]["keep"]
+        self.save(door)
+        got = [(r["state"], r["what"]) for r in check(app)["results"]]  # the door is wrong, and not the app. One sentence says so
+        self.assertEqual([x[0] for x in got], ["unproven"], got)
+        self.assertIn("no longer knows Ann", got[0][1])
+
+    def test_a_refusal_for_another_reason_proves_nothing(self):
+        """When nobody can add a recipe, nobody can add one in the name of someone else either. That says nothing about the rule."""
+        got = check(self.app("plan-names"), "no-recipes", "--all")["results"]
+        self.assertFalse([r for r in got if r["state"] == "holds" and "in Ben's name" in r["what"]])
+
     def test_an_admin_by_sign_up(self):
         app = self.app()
         text = (app / "main.vpp").read_text(encoding="utf-8").replace("sign-up(invited)", "sign-up(anyone)")
@@ -296,6 +323,23 @@ class Check(Base):
         for leak, rule in (("change", "change(Project)"), ("says-no-but-does", "delete(Project)"), ("frozen", "freeze(Project)")):
             with self.subTest(leak):
                 self.assertTrue(any(r["state"] == "broken" and r["rule"].startswith(rule) for r in check(app, leak)["results"]))
+
+    def test_a_token_of_someone_else_proves_nothing(self):
+        """Ben may not see Ann's project. With the token from Ann's page he is refused for the token, which hides that he could change it."""
+        app = self.app()
+        os.environ["FORMS"] = "1"
+        self.addCleanup(os.environ.pop, "FORMS")
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        door["data"]["Project"]["see"]["keep"] = {"form": "form"}
+        door["data"]["Project"]["change"]["headers"] = {"X-Form": "{form}"}
+        text = (app / "main.vpp").read_text(encoding="utf-8")
+        for plan_, name in ((text, "others see it too"), (text.replace("see(Project).by(owner, Member, admin)", "see(Project).by(owner)").replace("change(Project, phase).by(owner, admin)", "change(Project, phase).by(owner)"), "only Ann sees it")):
+            (app / "main.vpp").write_text(plan_, encoding="utf-8")
+            self.save(door)
+            with self.subTest(name):
+                got = check(app, "change")
+                self.assertFalse(got["ok"])
+                self.assertTrue(any(r["state"] == "unproven" and "looks like a token" in r["what"] for r in got["results"]), got["results"])
 
     def test_a_door_to_nowhere_proves_nothing(self):
         app = self.app()
@@ -368,6 +412,8 @@ class Check(Base):
         app = self.app()
         (app / "server.ts").write_text('app.delete("/projects/:id/force", x);\napp.get("/tasks/:id", y);\n', encoding="utf-8")
         (app / "table.js").write_text("const routes = {\n  'POST /tasks': add,\n  'POST /tasks/:id/steal': steal,\n  \"GET /secrets\": ({ user }) => all(),\n};\n", encoding="utf-8")
+        (app / "tests").mkdir()
+        (app / "tests" / "test_it.py").write_text('@app.get("/only-in-a-test")\ndef x(): pass\n', encoding="utf-8")
         (app / "app" / "api" / "wipe").mkdir(parents=True)
         (app / "app" / "api" / "wipe" / "route.ts").write_text("export async function POST() {}\n", encoding="utf-8")
         got = probe.forgotten(app, probe.Door(app / "door.json", work.of(app / "main.vpp")))

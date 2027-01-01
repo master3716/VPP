@@ -58,6 +58,10 @@ with web-ui:
                            "headers": {"If-Match": "{version}"}}
             """)
             text("""
+                `keep` works for `change` too. Some apps give you a new token when you change your
+                name, and V++ needs the new one.
+            """)
+            text("""
                 Your app gets `PORT`, and `VPP_CHECK=1` to know that it should use an empty database
                 and send no real emails.
             """)

@@ -606,14 +606,28 @@ class World:
 
     def opened(self, p, row):
         """What the page of a row gives for the next request, such as its version. People open a row before they change it.
-        Someone who may not see it gets what the others see, so that they are not refused only because of an old version."""
+        Someone who may not see it gets the version that others see, so that they are not refused only because of an old one."""
         step = self.step(row.data, "see")
         if not step or not step.get("keep"):
             return {}
-        v = {**{k: x for k, x in row.values.items() if x is not LEAVE}, "id": row.id}
-        q = next((q for q in [p, row.by, *self.cast] if self.may(q, "see", row)), None)
-        reply = q and q.send(step, v)
-        return q.read(step, reply) if reply and reply.ok else {}
+
+        def read(q, r=row):
+            reply = q.send(step, {**{k: x for k, x in r.values.items() if x is not LEAVE}, "id": r.id})
+            return q.read(step, reply) if reply.ok else {}
+        if self.may(p, "see", row):
+            return read(p)
+        readers = [q for q in {id(q): q for q in [row.by, *self.cast]}.values() if self.may(q, "see", row)]
+        if not readers:
+            return {}
+        got = {k: v for k, v in read(readers[0]).items() if k not in p.kept}
+        if not got:
+            return {}
+        # A token belongs to one person. With the token of another, everyone is refused, and that would look like a rule that holds.
+        again = read(readers[-1])  # someone else, or the same person once more
+        for k, v in got.items():
+            if again.get(k) != v or len(readers) == 1 and len(str(v)) > 9 and read(row.by, self.make(row.data, row.by)).get(k) == v:
+                raise Broken(f'the {k} that {DOOR} keeps when it sees {one(row.data.name)} looks like a token of one person, and {p.name} cannot see that page. Keep it in "join" and "guest" instead, so that everyone has their own')
+        return got
 
     def remove(self, p, row):
         """p tries to delete a row. Returns the reply."""
@@ -630,7 +644,42 @@ class World:
         if not whole:
             names = self.names(row.data)
             values["changes"] = {names.get(f.name, f.name): value}
-        return p.send(step, values, more)
+        reply = p.send(step, values, more)
+        if reply.ok:
+            self.moved(p, row, step, reply)
+        return reply
+
+    def moved(self, p, row, step, reply):
+        """Some apps give a row a new address when its title changes, and a person a new token when their name does."""
+        if p is row.by or "{id}" not in step["send"]:  # never the token of someone else
+            try:
+                p.kept.update(p.read(step, reply))
+            except VppError:
+                pass  # this answer has none, so the old one stays
+        if row.data.name == "User":
+            row.id = row.by.kept.get("user_id", row.id)
+            return
+        new, old, sent = self.rid(step if "id" in step else self.step(row.data, "add") or {}, reply), row.id, p.sent
+        q = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
+        look = self.step(row.data, "see")
+        if new is None or same(new, old) or not q or not look:
+            return
+        said = q.sent
+
+        def there():  # not in the list, which shows the row wherever it is
+            return self.holds(q.send(look, {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id}), row, None, q)
+        if not there():
+            row.id = new
+            if not there():
+                row.id = old
+        q.sent = said
+        p.sent = sent
+
+    def renew(self, p):
+        """A new account for the same person."""
+        p.jar.clear()
+        p.kept = self.fresh(p.name, p.what).kept
+        self.do(p, self.door.people["join"], "people.join")
 
     def has(self, row, f, value):
         """Reads the row as someone who may see it. True, False, or None when nobody may."""
@@ -740,17 +789,23 @@ class World:
             return
         row, reply = self.add(ann, d, more={k: ben.kept["user_id"] for k in OWNERS if k not in {f.name for f in d.fields} | set(self.names(d).values())})
         sent = ann.sent
+        if not row:
+            self.make(d, ann)  # when she cannot add any, being refused means nothing
         if row and self.may(ben, rule.verb, row) is False:
-            if rule.verb == "see":
-                theirs = self.sees(ben, row)
-            else:
-                f = self.changeable(d)
-                new = f and self.step(d, "change") and self.new_value(d, f, row.values[f.name], row)
-                if not new:
-                    return
-                answer = self.change(ben, row, f, new)
-                now = self.has(row, f, new)
-                theirs = self.took(now, answer)
+            f = self.changeable(d)
+            if rule.verb == "change" and not (f and self.step(d, "change") and self.new_value(d, f, row.values[f.name], row)):
+                return
+
+            def can(x):
+                if rule.verb == "see":
+                    return self.sees(ben, x)
+                new = self.new_value(d, f, x.values[f.name], x)
+                answer = self.change(ben, x, f, new)
+                now = self.has(x, f, new)
+                return self.took(now, answer)
+            theirs = can(row)
+            if theirs and can(self.make(d, ann)):
+                return  # he can do it with every row, which the other checks have said, so it is not because of the name
         elif row:
             return
         else:
@@ -899,7 +954,7 @@ class World:
         if not self.marks(row) or not self.step(row.data, "list"):
             return False
         p = next((p for p in self.cast if self.plan.roles and p.roles or self.may(p, "see", row)), None)
-        return bool(p) and self.holds(p.send(self.step(row.data, "list"), {}), row)
+        return bool(p) and self.holds(p.send(self.step(row.data, "list"), {k: v for k, v in row.values.items() if v is not LEAVE}), row)
 
     def settle(self, rule, refused, worked, verb, d, field=None):
         """Refusals only count when the same request worked for someone."""
@@ -1161,6 +1216,10 @@ class World:
                 if may and did:
                     worked = p
                     self.result("holds", rule, f"{p.name} can {verb} {thing}", p, reply)
+                elif may and verb == "change" and reply.ok and not any(r.ok for r, _ in self.look(p, row)):
+                    p.sent = sent
+                    self.result("unproven", rule, f'the app no longer knows {p.name} after she changed {thing}. If it answers with a new token or id, {DOOR} has to keep it: "change": {{..., "keep": {{"token": "..."}}}}', p, reply)
+                    return self.renew(p)
                 elif may:
                     self.result("broken", rule, f"{p.name}, {p.what}, may {verb} {thing} but cannot", p, reply)
                 elif did:
@@ -1206,7 +1265,7 @@ def forgotten(folder, door):
             p = Path(root) / name
             kinds = [r for r, ends in FOUND if p.suffix in ends]
             nextjs = re.fullmatch(r"route\.(ts|js|tsx)", name) and "app" in p.relative_to(folder).parts
-            if not kinds and not nextjs or p.stat().st_size > 2_000_000 or re.search(r"\.(test|spec)\.", name):
+            if not kinds and not nextjs or p.stat().st_size > 2_000_000 or re.search(r"\.(test|spec)\.|^test_|^conftest\.", name) or not nextjs and {"tests", "__tests__"} & set(p.relative_to(folder).parts):
                 continue
             text = p.read_text(encoding="utf-8", errors="replace")
             hits = [(m[1].upper(), m[2]) for r in kinds for m in r.finditer(text)]

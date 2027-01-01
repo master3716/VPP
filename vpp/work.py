@@ -108,6 +108,10 @@ def careful(file):
 
 
 def plan(a, ask):
+    if len(a.wish) == 1 and a.wish[0].endswith(".vpp") and " " not in a.wish[0]:  # a file, as in "vpp check FILE", and not a wish
+        if not Path(a.wish[0]).exists():
+            raise VppError(f"there is no file {a.wish[0]}", hint='say what you want in your own words: vpp plan "a page where my football team says who comes to training"')
+        a.file, a.wish = a.wish[0], []
     try:
         file = project.find(a.file)
     except VppError:

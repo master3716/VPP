@@ -21,6 +21,10 @@ def member(me, p):
     return any(m["project"] == p["id"] and m["person"] == me["id"] for m in rows["members"].values())
 
 
+def form(me):
+    return f"form-of-{me['id']}-{me['email']}"
+
+
 def sees(me, p):
     return LEAK == "outsider" or bool(me) and (p["owner"] == me["id"] or me["admin"] or member(me, p))
 
@@ -114,7 +118,7 @@ class App(BaseHTTPRequestHandler):
                 raise No(404, "nothing here")
             if not sees(me, p):
                 raise No(404, "nothing here")
-            return show_project(me, x) if kind == "projects" else show_task(me, x) if kind == "tasks" else x
+            return {**show_project(me, x), "form": form(me)} if kind == "projects" else show_task(me, x) if kind == "tasks" else x
         if method == "PATCH":
             return self.change(kind, x, p, b, me)
         mine = p["owner"] == me["id"] or kind == "tasks" and x["owner"] == me["id"]
@@ -162,6 +166,8 @@ class App(BaseHTTPRequestHandler):
                     raise No(403, "not yours")
             if x["phase"] == "closed" and LEAK != "frozen":
                 raise No(409, "closed")
+            if os.environ.get("FORMS") and self.headers.get("X-Form") != form(me):  # a token that belongs to one person, as in a form
+                raise No(403, "this form is not yours")
             if os.environ.get("VERSIONS") and self.headers.get("If-Match") != str(x["version"]):  # an app that wants to hear which version someone saw
                 raise No(412, "someone else changed this project")
             check_project(b)
