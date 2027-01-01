@@ -6,10 +6,13 @@ with web-ui:
             list("""**Passing is not proof.** The check tries your rules with real requests. It does
                  not look for other kinds of holes. [What it cannot see](/check#what-it-cannot-see)""",
                  """**New.** Plans came with 0.5. The check was tried on our own test apps, with 24
-                 mistakes put in on purpose, and on a server made by V++. It has not been tried on
-                 apps from other people yet.""",
-                 """**The whole way with a real agent** was tried in parts, and not yet from the first
-                 sentence to the finished app.""",
+                 mistakes put in on purpose, on a server made by V++, and on two apps that Claude
+                 wrote. It has not been tried on apps from other people yet.""",
+                 """**The whole way with a real agent** was tried twice, both times with Claude Code
+                 on Linux: a small app for invoices and one for a dance school. Other agents,
+                 larger apps and other systems are not tried yet.""",
+                 """**Questions that are missing.** V++ does not ask who may invite people, or how
+                 someone gets a role. Your agent may ask, or decide it. Read what it says.""",
                  "**One file.** `vpp plan` can only change a plan that is in one file.",
                  """**Your agent can cheat.** It writes `door.json` itself. V++ names addresses that it
                  leaves out, but does not find all of them.""")

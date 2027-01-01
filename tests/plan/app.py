@@ -134,7 +134,7 @@ class App(BaseHTTPRequestHandler):
         rid = secrets.randbelow(10**9) + 10**6
         if kind == "projects":
             check_project(b)
-            x = {"title": str(b["title"]), "budget": b["budget"], "phase": b.get("phase", "planned")}
+            x = {"title": str(b["title"]), "budget": b["budget"], "phase": b.get("phase", "planned"), "version": 1}
         else:
             p = rows["projects"].get(b.get("project"))
             if not p or not sees(me, p):
@@ -162,10 +162,13 @@ class App(BaseHTTPRequestHandler):
                     raise No(403, "not yours")
             if x["phase"] == "closed" and LEAK != "frozen":
                 raise No(409, "closed")
+            if os.environ.get("VERSIONS") and self.headers.get("If-Match") != str(x["version"]):  # an app that wants to hear which version someone saw
+                raise No(412, "someone else changed this project")
             check_project(b)
+            x["version"] += 1
         else:
             check_task(b)
-        x.update({k: v for k, v in b.items() if k in x and k not in ("id", "owner", "project")})
+        x.update({k: v for k, v in b.items() if k in x and k not in ("id", "owner", "project", "version")})
         return {"ok": True}
 
 

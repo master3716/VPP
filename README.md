@@ -363,7 +363,7 @@ They have a tutorial, the [language of plans](https://master3716.github.io/VPP/#
 
 V++ 0.5 is an early prototype. The main gaps:
 
-- Plans are new. The check has not been tried on apps from other people yet, and the whole way with a real agent only in parts.
+- Plans are new. The check has not been tried on apps from other people yet, and the whole way from a sentence to an app only twice, with Claude Code and two small apps.
 - `vpp check` tries the rules of your plan. It does not look for other kinds of holes.
 - Claude is the agent that is tested and supported. The others are best effort.
 - Tests cover servers, not pages or terminal apps.

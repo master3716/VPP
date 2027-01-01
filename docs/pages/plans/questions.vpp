@@ -7,7 +7,7 @@ with web-ui:
                 line("does not say who joins", "Who can make an account?")
                 line("has data without a rule", "Who can add, see, change and delete it?")
                 line("shows rows with an email, a phone number, a salary or a note to more people", "Who can see that field?")
-                line("has a state such as paid, done or approved", "Can it still change after that?")
+                line("has a state such as paid, done or approved", "Can it still change after that? With `draft | sent | paid` it asks about paid.")
                 line("has an amount, a price or a stock", "Can it be below 0?")
                 line("has rows that belong to others", "What happens to them when the other is deleted?")
                 line("lets several people change a row", "What if two do it at once?")

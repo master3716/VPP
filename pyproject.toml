@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vpp-lang"
-version = "0.5.0"
+version = "0.5.1"
 description = "V++: say what you want, decide what matters, and check that the app keeps it"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

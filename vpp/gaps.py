@@ -7,6 +7,7 @@ ENOUGH = 5  # after this many, people may take the careful answer for the rest
 PRIVATE = re.compile(r"(^|_)(e?mail|phone|mobile|address|birth(day|date)?|born|salary|income|iban|bank|card|passport|ssn|health|diagnosis|medication|password|secret|token|note|notes)($|_)")
 COUNTED = re.compile(r"(^|_)(amount|price|cost|total|quantity|qty|count|stock|points|score|age|hours|minutes|weight|size|seats|balance|fee)($|_)")
 FINAL = ("paid", "done", "sent", "approved", "closed", "published", "signed", "finished", "completed", "cancelled", "canceled", "shipped", "submitted", "archived", "final")
+GIVEN_UP = ("cancelled", "canceled", "archived")
 
 
 class Question:
@@ -42,13 +43,16 @@ def questions(plan):
 
     def people(d, verb):
         """The choices for one rule, careful ones first."""
-        got = [] if alone else [["owner"], *([["owner", boss]] if boss else [])]
+        got = [] if alone else [["owner"], *([["owner", *roles]] if boss else [])]
         for g in plan.groups(d) if verb != "add" else []:
             got.append([*(["owner"]), g.name])
         for f in plan.links(d):
+            see = plan.rule("see", f.type)
+            if verb in ("see", "add") and see and see.who in (["signed-in"], ["everyone"]):
+                continue  # everyone sees those, so this would only be another name for everyone
             got.append([f.name] if verb in ("see", "add") else [f"{f.name}-owner"])
-        if boss and verb != "see":
-            got.append([boss])
+        if verb != "see":
+            got += [[r] for r in roles] + ([roles] if len(roles) > 1 else [])
         return got + ([] if alone else [["signed-in"]]) + ([["everyone"]] if verb == "see" or alone else []) + ([["nobody"]] if verb != "see" else [])
 
     def pick(d, verbs, sets):
@@ -71,7 +75,7 @@ def questions(plan):
         if ("see", d.name, None) not in plan.rules:
             sets, adds = people(d, "see"), plan.rule("add", d.name)
             if adds and set(adds.who) <= set(roles):  # what only coaches add is there for the others to see
-                sets = [["signed-in"], *([boss] for _ in [0]), *(w for w in sets if w != ["signed-in"] and "owner" not in w)]
+                sets = [["signed-in"], *([r] for r in roles), *(w for w in sets if w != ["signed-in"] and "owner" not in w)]
             out.append(Question(f"see:{d.name}", f"Who can see {one(d.name)}?", "This is the mistake that leaks people's data most often.", pick(d, ["see"], sets), d.loc))
         open_ = [v for v in ("change", "delete") if (v, d.name, None) not in plan.rules]
         if open_:
@@ -94,7 +98,7 @@ def questions(plan):
     for d in own:
         change = plan.rule("change", d.name)
         for f in d.fields:
-            last = next((o for o in f.options if o in FINAL), None)
+            last = next((o for o in reversed(f.options) if o in FINAL and o not in GIVEN_UP), None) or next((o for o in f.options if o in FINAL), None)  # sent comes before paid
             fine = f"{one(d.name).capitalize()} can still change after it is {last}"
             if last and d.name not in plan.frozen and not plan.says(fine) and not (change and change.who == ["nobody"]):
                 out.append(Question(f"freeze:{d.name}", f"Can {one(d.name)} change after it is {last}?", "Records that change afterwards are hard to trust.",

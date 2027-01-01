@@ -77,7 +77,7 @@ def ask_all(file):
         if not left:
             return True
         if asked and asked % gaps.ENOUGH == 0:
-            go = pick.choose(f"{len(left)} smaller question(s) left.", ["Take the careful answer for the rest", "Ask me", "Stop here"])
+            go = pick.choose(f"{len(left)} question(s) left.", ["Take the careful answer for the rest", "Ask me", "Stop here"])
             if go.startswith("Take"):
                 careful(file)
                 return True
@@ -163,7 +163,7 @@ def plan(a, ask):
         return
     if left and pick.interactive() and not a.careful and not a.answer:
         one_file(now)
-        print(f"\nThe plan does not say {len(left)} thing(s) yet.")
+        print("\nThe plan leaves some things open. V++ asks about them now, and saves each answer at once.")  # no number: an answer can open more questions
         ask_all(file)
         now = of(file)
         left = gaps.questions(now)
@@ -214,7 +214,7 @@ def report(now, results, unknown, count, full=False):
         out.append("The plan has no rules that can be tried.")
     elif not bad:
         out.append(f"Everything holds. {len(by)} rule(s), tried with {count} requests.")
-    rest = [f"it says must(\"{t}\"), which needs a test of its own" for t, _ in now.musts] + unknown
+    rest = [f"it says must(\"{t}\"), which needs a test of its own" for t, _ in now.musts] + [f"it says decided(\"{t}\"), which V++ did not try" for t, _ in now.decided] + unknown
     open_ = gaps.questions(now)
     rest += [f"not decided: {q.ask}" for q in open_]
     if rest:
@@ -237,7 +237,7 @@ def check(a, now):
     results, unknown, count = try_rules(a.file, now, a.mine, a.json)
     text, good = report(now, results, unknown, count, a.all)
     if a.json:
-        print(json.dumps({"ok": good, "app": True, "requests": count, "results": [r.as_dict() for r in results if a.all or r.state != "holds"], "not_checked": unknown + [t for t, _ in now.musts],
+        print(json.dumps({"ok": good, "app": True, "requests": count, "results": [r.as_dict() for r in results if a.all or r.state != "holds"], "not_checked": unknown + [t for t, _ in now.musts + now.decided],
                           "questions": [q.as_dict() for q in gaps.questions(now)]}, indent=2, ensure_ascii=False))
     else:
         print(text)

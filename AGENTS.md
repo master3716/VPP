@@ -130,6 +130,7 @@ python -m vpp review app.vpp --prepare reviews     # one folder for each reviewe
 
 ## Known gaps
 
-- `vpp check` was tried on our own apps only. `tests/live.py plans` runs it on a server that V++ made.
-- `vpp build` with a plan opens a real agent, and that was tested without one: only the command and the brief are.
+- `vpp check` was tried on our own apps and on two that Claude Code wrote from plans, both small Node.js servers with JSON. `tests/live.py plans` runs it on a server that V++ made.
+- `vpp plan`, `build` and the repair round were run by hand with a real Claude Code on Linux, on the two apps of `tests/people.md`. No test repeats that, so try it again after a change to `draft.py`.
+- No question asks who may invite people, or how someone gets a role. Both real agents had to decide that.
 - Claude is the agent we support. The others are best effort: real sign-ins were not tested for each of them.

@@ -112,6 +112,33 @@ class Questions(Base):
         q = next(q for q in gaps.questions(self.rules("add(Note).by(admin)")) if q.key == "see:Note")
         self.assertEqual(q.choices[0][2], ["see(Note).by(signed-in)"])
 
+    def test_a_state_on_the_way_is_not_the_last_one(self):
+        """An invoice is sent and then paid. One that freezes when it is sent can never be paid."""
+        for options, last in (("draft | sent | paid", "paid"), ("open | approved | shipped | cancelled", "shipped"), ("planned | done | cancelled", "done"), ("new | cancelled", "cancelled")):
+            with self.subTest(options):
+                p = draft.read('app("X")\ndata Bill:\n    state: ' + options + "\n" + PEOPLE + "with rules:\n    change(Bill).by(owner)\n")
+                q = next(q for q in gaps.questions(p) if q.key == "freeze:Bill")
+                self.assertEqual(q.choices[0][2], [f"freeze(Bill).when(state: {last})"])
+
+    def test_two_answers_never_mean_the_same(self):
+        """Everyone with an account sees every customer, so "whoever can see its customer" is the same people."""
+        data = 'app("X")\ndata Customer: name\ndata Bill:\n    customer: Customer\n    title: text\n'
+        rules = ("add(Customer).by(signed-in)", "change(Customer).by(owner)", "delete(Customer).by(owner)")
+        for who, there in (("signed-in", False), ("owner", True)):
+            for q in gaps.questions(self.rules(f"see(Customer).by({who})", *rules, data=data)):
+                if q.key in ("add:Bill", "see:Bill"):
+                    self.assertEqual("Whoever can see its customer" in [c[0] for c in q.choices], there, (who, q.key))
+
+    def test_every_role_can_be_chosen(self):
+        """In a school with a parent and a teacher, the teacher must be among the choices too."""
+        p = self.rules(people="with people:\n    sign-up(anyone)\n    role(parent)\n    role(teacher)\n")
+        for q in gaps.questions(p):
+            if q.key in ("add:Note", "edit:Note", "see:Note"):
+                with self.subTest(q.key):
+                    said = [c[0] for c in q.choices]
+                    self.assertTrue(any("every teacher" in x.lower() for x in said), said)
+                    self.assertEqual(len(said), len(set(said)))
+
     def test_private_fields(self):
         p = self.rules("see(User).by(signed-in)", data='app("X")\ndata User: name, email, phone: text\n')
         self.assertIn("private:User.phone", self.keys(p))
@@ -177,6 +204,29 @@ def check(folder, leak="", *more):
     return json.loads(r.stdout) if r.stdout else r.stderr
 
 
+class Pages(Base):
+    def test_sentences_are_english(self):
+        self.assertEqual([plan.an(w) for w in ("amount", "price", "hour", "user", "order line")], ["an amount", "a price", "an hour", "a user", "an order line"])
+
+    def test_a_number_on_a_page_is_not_part_of_another(self):
+        """A price of 5 is not on a page that shows 50, 1.5 or 2035."""
+        p = draft.read('app("X")\ndata Tool:\n    name: text\n    price: number\n' + PEOPLE + "with rules:\n    see(Tool).by(everyone)\n")
+        d = p.data["Tool"]
+        w = probe.World.__new__(probe.World)
+        w.plan, w.cast = p, []
+        w.door = type("Door", (), {"data": {"Tool": {"see": {"send": "GET /"}}}})()
+        ann = type("Ann", (), {"account": True, "roles": set()})()
+        row = probe.Row(d, "9", ann, {"name": "mark1", "price": 7})
+        for page, new in (("mark1 <b>50</b>", None), ("mark1 <b>1.5</b>", None), ("mark1 <b>7</b> since 2035", False), ("mark1 <b>5</b>", True), ("mark1 costs 5.", True), ("mark1 <b>$5.00</b>", True), ("mark1 <b>-5</b>", None)):
+            with self.subTest(page):
+                w.look = lambda *_, page=page: [(probe.Reply(200, page), "GET /")]
+                self.assertEqual(w.has(row, d.fields[1], 5), new)
+        for value, page, yes in ((1234, "1,234.00", True), (1234, "1.234,00 €", True), (1234, "1 234", True), (1234, "11,234", False), (1234, "1,234,567", False), (-1, "-1.00", True), (-1, "1", False),
+                                 ("paid", "unpaid", False), ("paid", "<b>paid</b>", True), ("2035-01-02", "2035-01-02T10:00", True), ("2035-01-02", "2035-01-021", False)):
+            with self.subTest(page, value=value):
+                self.assertEqual(probe.on_page(value, page), yes)
+
+
 class Check(Base):
     def app(self, name="plan"):
         """A test app, started with this Python."""
@@ -205,6 +255,7 @@ class Check(Base):
         self.assertEqual(r["what"], "Ben, with an account, deleted Ann's project")
         self.assertRegex(r["request"], r"^DELETE /projects/\d+$")
         self.assertTrue(r["answer"].startswith("403"))  # it said no, and did it
+        self.assertTrue(any("does not accept a budget of -1" in r["what"] for r in check(self.dir / "app", "", "--all")["results"]))
 
     def test_an_app_with_pages_and_forms(self):
         """It answers 200 when it says no, so only what people see afterwards counts."""
@@ -230,6 +281,21 @@ class Check(Base):
         os.environ["LEAK2"] = "1"
         self.addCleanup(os.environ.pop, "LEAK2")
         self.assertEqual([r["what"] for r in check(app, "open-sign-up")["results"]], ["Mallory made an account and made herself admin with it"])
+
+    def test_an_app_that_wants_the_newest_version(self):
+        """Ann changes a project and then the admin does. An app that refuses old versions is right, and the admin has seen the new one."""
+        app = self.app()
+        os.environ["VERSIONS"] = "1"
+        self.addCleanup(os.environ.pop, "VERSIONS")
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        door["data"]["Project"]["see"]["keep"] = {"version": "version"}
+        door["data"]["Project"]["change"]["headers"] = {"If-Match": "{version}"}
+        self.save(door)
+        got = check(app)
+        self.assertTrue(got["ok"], got["results"])
+        for leak, rule in (("change", "change(Project)"), ("says-no-but-does", "delete(Project)"), ("frozen", "freeze(Project)")):
+            with self.subTest(leak):
+                self.assertTrue(any(r["state"] == "broken" and r["rule"].startswith(rule) for r in check(app, leak)["results"]))
 
     def test_a_door_to_nowhere_proves_nothing(self):
         app = self.app()
@@ -301,10 +367,20 @@ class Check(Base):
     def test_addresses_that_the_door_forgot(self):
         app = self.app()
         (app / "server.ts").write_text('app.delete("/projects/:id/force", x);\napp.get("/tasks/:id", y);\n', encoding="utf-8")
+        (app / "table.js").write_text("const routes = {\n  'POST /tasks': add,\n  'POST /tasks/:id/steal': steal,\n  \"GET /secrets\": ({ user }) => all(),\n};\n", encoding="utf-8")
         (app / "app" / "api" / "wipe").mkdir(parents=True)
         (app / "app" / "api" / "wipe" / "route.ts").write_text("export async function POST() {}\n", encoding="utf-8")
         got = probe.forgotten(app, probe.Door(app / "door.json", work.of(app / "main.vpp")))
-        self.assertEqual(got, ["POST /api/wipe in app/api/wipe/route.ts", "DELETE /projects/:id/force in server.ts"])
+        self.assertEqual(got, ["POST /api/wipe in app/api/wipe/route.ts", "DELETE /projects/:id/force in server.ts", "GET /secrets in table.js", "POST /tasks/:id/steal in table.js"])
+
+    def test_one_reason_is_said_once(self):
+        """When no project can be added, every rule about projects fails for the same reason."""
+        app = self.app()
+        door = json.loads((app / "door.json").read_text(encoding="utf-8"))
+        door["data"]["Project"]["add"]["json"]["phase"] = "gone"
+        self.save(door)
+        said = [r["what"] for r in check(app)["results"] if "could not add a project" in r["what"]]
+        self.assertEqual(len(said), len({r.split(" (")[0] for r in said}), said)
 
     @unittest.skipUnless(shutil.which("node") and int(subprocess.run(["node", "-p", "process.versions.node.split('.')[0]"], capture_output=True, text=True).stdout or 0) >= 24
                          or shutil.which("node") and subprocess.run(["node", "-e", "require('node:sqlite')"], capture_output=True).returncode == 0, "needs Node.js with SQLite")
@@ -312,6 +388,7 @@ class Check(Base):
         got = check(ROOT / "examples" / "training", "", "--all")
         self.assertTrue(got["ok"], got)
         self.assertEqual(got["questions"], [])
+        self.assertIn("A session cannot be deleted while it has answers", got["not_checked"])  # a promise that nobody tried is never silent
 
 
 if __name__ == "__main__":

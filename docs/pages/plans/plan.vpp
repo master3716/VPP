@@ -105,7 +105,7 @@ with web-ui:
             text("""
                 `must` is something else that has to be true. The agent writes a test for it, and
                 every check reminds you that V++ did not try it. `decided` is a choice, so that
-                nobody guesses it or asks again.
+                nobody guesses it or asks again. The check does not try it either, and says so.
             """)
 
         section("Pages"):

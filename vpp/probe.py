@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 from .parser import Name, VppError
-from .plan import DOOR, VERBS, many, one, words
+from .plan import DOOR, VERBS, an, many, one, words
 
 LOCAL = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 START = 180  # seconds that an app may take to start
@@ -241,6 +241,11 @@ class Person:
         return any(k not in values and not k.startswith("env.") for k in re.findall(r"\{([\w.]+)\}", str(template)))
 
     def keep(self, step, reply):
+        self.kept.update(self.read(step, reply))
+
+    def read(self, step, reply):
+        """What the step wants to keep of its answer."""
+        out = {}
         for name, where in step.get("keep", {}).items():
             if where.startswith("cookie:"):
                 got = next((urllib.parse.unquote(c.value) for c in self.jar if c.name == where[7:]), None)
@@ -251,7 +256,8 @@ class Person:
                 got = dig(reply.json, where)
             if got is None:
                 raise VppError(f"{DOOR}: {step['send']} gave no {name} ({where})", hint=f"it answered {reply.status}: {short(reply.body)}")
-            self.kept[name] = got
+            out[name] = got
+        return out
 
 
 def short(text, n=200):
@@ -598,6 +604,21 @@ class World:
                 return v
         return None
 
+    def opened(self, p, row):
+        """What the page of a row gives for the next request, such as its version. People open a row before they change it.
+        Someone who may not see it gets what the others see, so that they are not refused only because of an old version."""
+        step = self.step(row.data, "see")
+        if not step or not step.get("keep"):
+            return {}
+        v = {**{k: x for k, x in row.values.items() if x is not LEAVE}, "id": row.id}
+        q = next((q for q in [p, row.by, *self.cast] if self.may(q, "see", row)), None)
+        reply = q and q.send(step, v)
+        return q.read(step, reply) if reply and reply.ok else {}
+
+    def remove(self, p, row):
+        """p tries to delete a row. Returns the reply."""
+        return p.send(self.step(row.data, "delete"), {**{k: v for k, v in row.values.items() if v is not LEAVE}, **self.opened(p, row), "id": row.id})
+
     def change(self, p, row, f, value, more=None):
         """p tries to change one field. Returns the reply."""
         step = self.step(row.data, "change")
@@ -605,7 +626,7 @@ class World:
         only = {g.name: LEAVE for g in row.data.fields}
         body = step.get("json", step.get("form"))
         whole = isinstance(body, dict) and "{changes}" not in body.values()
-        values = {**(now if whole else only), f.name: value, "id": row.id}
+        values = {**self.opened(p, row), **(now if whole else only), f.name: value, "id": row.id}
         if not whole:
             names = self.names(row.data)
             values["changes"] = {names.get(f.name, f.name): value}
@@ -626,7 +647,7 @@ class World:
             if mine is not None:
                 return self.finds(mine, name, value)
             if r.json is None and r.ok and self.holds(r, row):  # a page. The value counts when it took the place of the old one
-                new, old = (bool(re.search(rf"(?<![\\w.-]){re.escape(str(v))}(?![\\w-]|\\.\\d)", r.body)) for v in (value, row.values.get(f.name)))
+                new, old = (on_page(v, r.body) for v in (value, row.values.get(f.name)))
                 if new != old:
                     return new
         return None
@@ -696,7 +717,8 @@ class World:
                     check(d)
                 except Broken as e:
                     loc = next((r.loc for k, r in self.plan.rules.items() if k[1] == d.name), d.loc)
-                    if not any(r.what == str(e) for r in self.results):
+                    reason = re.sub(r"\d+", "#", str(e))  # the same reason comes back with other test values
+                    if not any(re.sub(r"\d+", "#", r.what) == reason for r in self.results):
                         self.result("unproven", (loc, f"data {d.name}"), str(e))
                 except VppError as e:
                     if not self.results:
@@ -988,7 +1010,7 @@ class World:
             may = self.may(p, "delete", row)
             reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
             before = bool(reader) and self.sees(reader, row)
-            reply = p.send(step, {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id})
+            reply = self.remove(p, row)
             sent = p.sent
             gone = not self.sees(reader, row) if before else self.took(None, reply)
             p.sent = sent
@@ -1046,7 +1068,7 @@ class World:
                     self.result("broken", rule, f"{p.name}, {p.what}, changed the {f.name} of {one(d.name)} back from {stop}", p, reply)
                     self.change(p, row, f, stop)
             if self.may(p, "delete", row) and self.step(d, "delete"):
-                reply = p.send(self.step(d, "delete"), {**{k: v for k, v in row.values.items() if v is not LEAVE}, "id": row.id})
+                reply = self.remove(p, row)
                 sent = p.sent
                 reader = next((q for q in [row.by, *self.cast] if self.may(q, "see", row)), None)
                 gone = not self.sees(reader, row) if reader else self.took(None, reply)
@@ -1061,7 +1083,7 @@ class World:
         for (name, fname), (low, high, loc, text) in self.plan.ranges.items():
             if name == d.name:
                 f = next(f for f in d.fields if f.name == fname)
-                bad += [(f, v, (loc, text), f"a {fname.replace('_', ' ')} of {v}") for v in ([low - 1] if low is not None else []) + ([high + 1] if high is not None else [])]
+                bad += [(f, v, (loc, text), f"{an(fname.replace('_', ' '))} of {v}") for v in ([low - 1] if low is not None else []) + ([high + 1] if high is not None else [])]
         known = self.plan.rule("add", d.name) or self.plan.rule("change", d.name)
         bad += [(f, "not-a-choice", (f.loc, f"{f.name}: {' | '.join(f.options)}"), f"the {f.name} \"not-a-choice\"") for f in d.fields if f.options and known]
         if not bad or not self.step(d, "add"):
@@ -1159,9 +1181,20 @@ def same(a, b):
     return a == b
 
 
+def on_page(v, text):
+    """Is this value on a page, and not a part of another one? Pages write 1234 as 1,234.00 too."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        whole, _, rest = str(abs(v)).partition(".")
+        digits = re.sub(r"(?<=\d)(?=(\d{3})+$)", "#", whole).replace("#", "[,.'\\s]?")
+        rest = rest.rstrip("0")
+        return bool(re.search(rf"(?<![\w])(?<!\d[.,]){'-' if v < 0 else '(?<!-)'}{digits}{f'[.,]{rest}0*' if rest else '(?:[.,]0{1,2})?'}(?!\w|[.,]\d)", text))
+    return bool(re.search(rf"(?<![\w.-]){re.escape(str(v))}(?!{'[0-9]' if re.match(r'[0-9]{4}-', str(v)) else '[a-zA-Z0-9_-]'})", text))
+
+
 # ---- addresses that the door does not mention ----
 FOUND = [(re.compile(r"""\b(?:app|router|server|api|fastify|route|r)\.(get|post|put|patch|delete)\(\s*["'`](/[^"'`]*)["'`]""", re.I), {".js", ".ts", ".mjs", ".cjs", ".tsx", ".jsx"}),
-         (re.compile(r"""@\w+\.(get|post|put|patch|delete)\(\s*["'](/[^"']*)["']"""), {".py"})]
+         (re.compile(r"""@\w+\.(get|post|put|patch|delete)\(\s*["'](/[^"']*)["']"""), {".py"}),
+         (re.compile(r"""["'`](GET|POST|PUT|PATCH|DELETE) (/[^"'`\s]*)["'`]\s*:"""), {".js", ".ts", ".mjs", ".cjs", ".tsx", ".jsx"})]  # a table of addresses
 
 
 def forgotten(folder, door):

@@ -34,8 +34,11 @@ def many(name):
 def one(name):
     if name == "User":
         return "an account"
-    w = words(name)
-    return ("an " if w[0] in "aeio" or re.match("u(?!se|ni)", w) else "a ") + w
+    return an(words(name))
+
+
+def an(w):
+    return ("an " if w[0] in "aeio" or re.match("u(?!se|ni)|hour", w) else "a ") + w
 
 
 class Rule:
